@@ -1,0 +1,4 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+E221,حسن علي,Carpenter,Riverside Tower,2024-01-08,1990-04-02,M,employee,yes
+E222,ريم سامح,Engineer,Riverside Tower,2024-02-01,1993-07-05,F,employee,yes
+E223,Peter Novak,Welder,North Depot,2024-03-04,1988-01-30,M,employee,yes

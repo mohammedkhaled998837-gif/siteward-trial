@@ -1,0 +1,7 @@
+permit_id,type,site,location,company_id,issued_by,starts_at,ends_at,state,workers,controls,closed_at,close_note
+,hot_work,Riverside Tower,Yard,OWN,Layla,2027-04-06T08:00,2027-04-06T16:00,open,W03,fire watch,,
+P-X1,hot_work,Riverside Tower,Yard,OWN,Layla,2027-04-06T16:00,2027-04-06T08:00,open,W03,fire watch,,
+P-X2,confined_space,Riverside Tower,Tank,OWN,Sup H,2027-04-08T09:00,2027-04-08T13:00,open,W09,no attendant named,,
+P-X3,hot_work,Riverside Tower,Level 4,OWN,Layla,2027-04-06T08:00,2027-04-06T16:00,closed,W03,fire watch ends 16:35,2027-04-06T16:10,closed early
+P-HW1,hot_work,Riverside Tower,Yard,OWN,Layla,2027-04-07T08:00,2027-04-07T16:00,open,W03,duplicate id,,
+P-X4,lifting,Riverside Tower,Crane pad,SUB-A,Sup I,2027-04-25T08:00,2027-04-25T12:00,open,W05,operator crane certificate expired 2027-04-20,,

@@ -1,0 +1,10 @@
+worker_id,name_ar,name_en,company_id,trade,started_on
+W01,أحمد سمير,Ahmed Samir,OWN,carpenter,2026-01-05
+W02,سارة خليل,Sara Khalil,OWN,forklift operator,05/01/2026
+W03,عمر فاروق,Omar Farouk,OWN,ironworker,2026-02-02
+W04,منى سامح,Mona Sameh,OWN,first aider,2026-02-02
+W05,حسام عادل,Hossam Adel,SUB-A,crane operator,2026-03-01
+W06,كريم ناصر,Karim Nasser,SUB-A,scaffolder,2026-03-01
+W07,يوسف حنا,Youssef Hanna,SUB-A,signal person,2026-03-15
+W08,مينا سمير,Mina Samir,SUB-B,electrician,2026-04-01
+W09,طارق عزيز,Tarek Aziz,SUB-B,electrician helper,2026-04-01

@@ -1,0 +1,28 @@
+occurrence,plan_item,due_date,outcome,completed_date,note
+P1-20270201,P1,2027-02-01,completed on time,2027-02-01,
+P1-20270208,P1,2027-02-08,completed late,2027-02-09,one day late
+P1-20270215,P1,2027-02-15,completed on time,2027-02-15,
+P1-20270222,P1,2027-02-22,completed on time,2027-02-22,
+P2-20270201,P2,2027-02-01,completed on time,2027-02-01,
+P2-20270202,P2,2027-02-02,completed on time,2027-02-02,
+P2-20270203,P2,2027-02-03,completed on time,2027-02-03,
+P2-20270204,P2,2027-02-04,completed on time,2027-02-04,
+P2-20270205,P2,2027-02-05,completed on time,2027-02-05,
+P2-20270208,P2,2027-02-08,completed on time,2027-02-08,
+P2-20270209,P2,2027-02-09,completed on time,2027-02-09,
+P2-20270210,P2,2027-02-10,missed,,escalated; work exposure recorded by manager
+P2-20270211,P2,2027-02-11,completed on time,2027-02-11,
+P2-20270212,P2,2027-02-12,completed on time,2027-02-12,
+P3-20270215,P3,2027-02-15,completed on time,2027-02-15,
+P3-20270216,P3,2027-02-16,completed on time,2027-02-16,
+P3-20270217,P3,2027-02-17,completed on time,2027-02-17,
+P3-20270218,P3,2027-02-18,completed on time,2027-02-18,
+P3-20270219,P3,2027-02-19,completed on time,2027-02-19,
+P3-20270222,P3,2027-02-22,completed on time,2027-02-22,
+P3-20270223,P3,2027-02-23,completed on time,2027-02-23,
+P3-20270224,P3,2027-02-24,completed on time,2027-02-24,
+P3-20270225,P3,2027-02-25,completed on time,2027-02-25,
+P3-20270226,P3,2027-02-26,completed on time,2027-02-26,
+P4-20270219,P4,2027-02-19,completed late,2027-02-22,documented monthly inspection; equipment-use decision recorded
+P5-20270203,P5,2027-02-03,completed on time,2027-02-03,
+P5-20270217,P5,2027-02-17,missed,,escalated

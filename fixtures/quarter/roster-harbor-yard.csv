@@ -1,0 +1,6 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+H001,إبراهيم خليل,Carpenter,Harbor Yard,2021-01-15,1980-04-12,M,employee,yes
+H002,Anna Kowalski,Welder,Harbor Yard,05/01/2024,1981-04-12,M,employee,yes
+H003,طارق محمود,Steel fixer,Harbor Yard,2023-03-15,1982-04-12,M,employee,yes
+H004,Peter Novak,"Foreman, steel",Harbor Yard,2024-04-15,1983-04-12,F,employee,yes
+H005,مريم سامي,Site engineer,Harbor Yard,2025-05-15,1984-04-12,M,subcontractor,yes

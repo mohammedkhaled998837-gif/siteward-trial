@@ -1,0 +1,10 @@
+permit_id,type,company_id,state_at_month_end,note
+P-HW1,hot_work,OWN,closed,
+P-HW2,hot_work,SUB-A,expired_unclosed,named on report face
+P-HW3,hot_work,SUB-A,cancelled,"rain, before start"
+P-CS1,confined_space,OWN,closed,
+P-CS2,confined_space,SUB-B,terminated,oxygen reading fell
+P-EL1,electrical,SUB-B,closed,
+P-EL2,electrical,SUB-B,open,started 2027-04-30T22:00
+P-LF1,lifting,SUB-A,closed,
+P-LF2,lifting,SUB-A,closed,"suspended for wind, resumed"

@@ -1,0 +1,7 @@
+record_id,worker_id,topic,standard,training_date,trainer_or_evaluator,expiry_kind,expiry_or_review_date,trigger_event,trigger_date,evidence
+T20,,fall protection,1926.503,2026-05-10,A,trigger,,,,record
+T21,W99,fall protection,1926.503,2026-05-10,A,trigger,,,,record
+T22,W01,crane operator,1926.1427,2027-04-20,Org,osha_calendar,2027-04-19,,,certificate
+T01,W01,fall protection,1926.503,2026-05-10,A,trigger,,,,duplicate id
+T23,W03,fall protection,1926.503,2026-05-10,A,osha_calendar,2027-05-10,,,expiry claimed as OSHA
+T24,W04,first aid,1926.50,13/02/2027,G,card_expiry,2029-02-13,,,card

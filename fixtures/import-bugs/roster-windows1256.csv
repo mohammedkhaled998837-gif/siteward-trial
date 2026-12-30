@@ -1,0 +1,5 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+E201,ãÍãæÏ ÚÈÏ ÇáÑÍãä,äÌÇÑ,Riverside Tower,2024-01-08,1990-04-02,M,employee,yes
+E202,ÓÇÑÉ äÇÕÑ,ãåäÏÓÉ ÓáÇãÉ,North Depot,2024-02-01,1993-07-05,F,employee,yes
+E203,íæÓİ ÅÈÑÇåíã,ÍÏÇÏ ÊÓáíÍ,Riverside Tower,2024-03-04,1988-01-30,M,employee,yes
+E204,ãäì ÇáÔÇĞáí,ãÔÑİÉ ãæŞÚ,North Depot,2024-04-01,1995-09-07,F,subcontractor,yes

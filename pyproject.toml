@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "siteward"
+version = "0.1.0"
+description = "Construction site safety records: inspections, corrective actions, OSHA 300/300A/301 recordkeeping, TRIR/DART rates, ITA files"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Trial Author", email = "trial@example.invalid" }]
+dependencies = ["structlog==26.1.0"]
+
+[project.scripts]
+siteward = "siteward.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["siteward*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ISC", "BLE", "PLR1704"]
+# RUF001: multiplication signs, en dashes and minus signs in
+# user-facing report text are intentional typography.
+ignore = ["RUF001"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+
+[tool.coverage.run]
+source = ["siteward"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true

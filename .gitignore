@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.db-journal
+siteward.db
+build/
+*.egg-info/
+.ruff_cache/
+.env
+worktrees/

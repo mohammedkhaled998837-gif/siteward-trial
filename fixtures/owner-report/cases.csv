@@ -1,0 +1,3 @@
+case_id,date,classification,days_away_k,restricted_l,m_type,payroll_employer,recording_employer,privacy_case
+C1,2027-04-09,H,6,0,M1,OWN,OWN,no
+C2,2027-04-21,J,0,0,M1,SUB-A,OWN,no

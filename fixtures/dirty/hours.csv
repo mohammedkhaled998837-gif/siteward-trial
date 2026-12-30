@@ -1,0 +1,13 @@
+employee_id,site,period_start,period_end,hours_worked
+E001,Riverside Tower,2026-01-01,2026-01-31,160
+E001,Riverside Tower,2026-01-01,2026-01-31,160
+E999,Riverside Tower,2026-01-01,2026-01-31,160
+E002,South Yard,2026-01-01,2026-01-31,160
+E003,Riverside Tower,2026-01-01,2026-01-31,
+E004,Riverside Tower,2026-01-01,2026-01-31,-8
+E005,Riverside Tower,2026-01-01,2026-01-31,forty
+E006,Riverside Tower,2026-01-31,2026-01-01,160
+E007,Riverside Tower,2026-02-01,2026-02-31,160
+E008,Riverside Tower,2026-01-15,2026-02-14,160
+E008,Riverside Tower,2026-01-01,2026-01-31,160.5
+E009,Riverside Tower,05/01/2026,31/01/2026,160

@@ -1,0 +1,4 @@
+company_id,name_ar,name_en,kind,workers_on_roster,hours_2027_04
+OWN,الشركة الرئيسية,Own Company,own,4,3200
+SUB-A,ستيل فيكس,SteelFix,subcontractor,3,2400
+SUB-B,فولت إيدج,VoltEdge,subcontractor,2,1600

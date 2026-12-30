@@ -1,0 +1,5 @@
+setting,value,chosen_by,chosen_on,source_or_owner
+training_alert_horizon_days,30,Layla Mansour,2027-03-01,owner decision - no OSHA period
+hot_work_fire_watch_minutes_after,30,Layla Mansour,2027-03-01,"1910.252(a)(2)(iii)(B) general industry; construction 1926.352(e) sufficient period - owner adopts 30"
+permit_max_validity,shift,Layla Mansour,2027-03-01,owner decision except confined space duration limited by 1926.1205(d)
+import_date_format,MDY,Layla Mansour,2027-03-01,"owner choice: slash dates month-first MM/DD/YYYY; ISO always accepted; never reinterpreted"

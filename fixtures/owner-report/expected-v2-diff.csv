@@ -1,0 +1,9 @@
+figure,v1,v2,cause
+cases_I,0,1,C2 reclassified J to I
+cases_J,1,0,C2 reclassified J to I
+days_L,0,4,C2 restricted days
+dart_site_HI,27.78,55.56,DART cases 1 to 2
+dart_SUB-A,0.00,83.33,C2 now DART case
+trir_site_HIJ,55.56,55.56,unchanged
+hours_total,7200,7200,unchanged
+all_other_sections,as v1,as v1,unchanged - stated on diff face

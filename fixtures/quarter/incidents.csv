@@ -1,0 +1,13 @@
+story_id,incident_date,learned_date,site,employee_id,description,body_part,object_substance,case_type,privacy_case,new_case,work_related,death,days_away,restricted,restriction_days,medical_beyond_first_aid,special_criterion,expected_at_issue,expected_final,source_section,note
+Q1-R1,2027-01-08,2027-01-08,Riverside Tower,R002,Sprained right ankle,ankle,uneven deck plate,injury,0,1,1,0,6,1,2,1,,H,H,1904.7(b)(3),January days-away case
+Q1-R0,2027-01-12,2027-01-12,Riverside Tower,R005,Laceration requiring sutures,left hand,cutting disc,injury,0,1,1,0,0,0,0,1,,J,H,1904.7(b)(5)(ii)(D),Reclassified in March when 4 days away and 1 restricted day are learned
+Q1-N1,2027-01-19,2027-01-19,North Depot,N003,Back strain,lower back,crate,injury,0,1,1,0,0,1,5,1,,I,I,1904.7(b)(4),January restriction case
+Q1-Q1,2027-01-25,2027-01-25,Quarry Ridge,Q002,Contact dermatitis,hands,solvent,skin,1,1,1,0,0,0,0,1,,J,J,1904.7(b)(5),Privacy case
+Q1-R2,2027-02-11,2027-02-11,Riverside Tower,R007,Occupational hearing loss,left ear,compressor noise,hearing_loss,0,1,1,0,0,0,0,0,hearing_loss,J,J,1904.10(a),February hearing-loss case
+Q1-H1,2027-02-20,2027-02-20,Harbor Yard,H002,Fractured wrist,wrist,falling scaffold tube,injury,0,1,1,0,3,0,0,1,,H,H,1904.7(b)(3),Harbor Yard first case after opening 2027-02-16
+Q1-N0,2027-02-24,2027-02-24,North Depot,N004,Cut cleaned and bandaged,finger,banding strap,injury,0,1,1,0,0,0,0,0,,not recordable,not recordable,1904.7(b)(5)(ii),First aid only
+Q1-Q2,2027-03-06,2027-03-06,Quarry Ridge,Q004,Work-aggravated asthma,lungs,stone dust,respiratory,0,1,1,0,0,1,7,1,,I,I,1904.7(b)(4),March restriction case
+Q1-NU,2027-03-10,2027-03-10,North Depot,N006,Forearm cut under review,forearm,sheet edge,injury,0,,,,,,,,,undecided,not recordable,1904.7(b)(5)(ii),Saved undecided; decided first aid only before North Depot closure
+Q1-N2,2027-03-12,2027-03-13,North Depot,N005,Laceration requiring sutures,right forearm,metal edge,injury,0,1,1,0,0,0,0,1,,J,J,1904.29(b)(3),Inside 7-day entry window when closure is attempted 2027-03-16
+Q1-H2,2027-03-18,2027-03-18,Harbor Yard,H004,Carbon monoxide poisoning,whole body,engine exhaust,poisoning,0,1,1,0,0,0,0,1,,J,J,1904.7(b)(5),March poisoning case
+Q1-R3,2027-03-22,2027-03-22,Riverside Tower,R009,Fatal fall from leading edge,whole body,leading edge,injury,0,1,1,1,0,0,0,1,,G,G,1904.7(b)(2),Death shown separately; TRIR numerator chosen H+I+J

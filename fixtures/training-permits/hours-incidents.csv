@@ -1,0 +1,4 @@
+company_id,month,hours,recordable_cases,classification,payroll_employer,recording_employer,note
+OWN,2027-04,3200,1,H,OWN,OWN,case C1 days away
+SUB-A,2027-04,2400,1,J,SUB-A,OWN,case C2 other recordable own company supervises day-to-day
+SUB-B,2027-04,1600,0,,SUB-B,SUB-B,no recordable case

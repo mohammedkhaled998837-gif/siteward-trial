@@ -1,0 +1,14 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+E101,أحمد سامي,Carpenter,Riverside Tower,2024-01-08,1990-04-02,M,employee,yes
+E101,أحمد سامي,Carpenter,Riverside Tower,2024-01-08,1990-04-02,M,employee,yes
+E102,,Welder,Riverside Tower,2024-02-01,1991-05-03,M,employee,yes
+E103,John Reed,Laborer,South Yard,2024-03-04,1992-06-04,M,employee,yes
+E104,سارة عمر,Engineer,Riverside Tower,31/02/2024,1993-07-05,F,employee,yes
+E105,Mark Hall,Driver,North Depot,01/13/2024,1989-08-06,M,employee,yes
+E106,Lena Fox,Doriver,North Depot,2024-04-01,1995-09-07,X,employee,yes
+,No Id,Laborer,Riverside Tower,2024-05-06,1996-10-08,M,employee,yes
+E101,Ahmed Samy,Foreman,Riverside Tower,2024-01-08,1990-04-02,M,employee,yes
+E107,"Hassan, Omar","Foreman, steel",Riverside Tower,05/01/2024,1988-11-09,M,employee,yes
+E108,Volunteer Vic,Laborer,North Depot,2024-06-03,2000-12-10,M,volunteer,yes
+E109,Future Kid,Laborer,North Depot,2024-07-01,2030-01-01,M,employee,yes
+E110,No Site,Laborer,,2024-08-05,1994-01-11,F,employee,yes

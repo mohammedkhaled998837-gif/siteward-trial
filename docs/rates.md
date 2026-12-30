@@ -1,0 +1,69 @@
+# Siteward — Rates
+
+## Rates
+
+    rate = (number of cases × 200,000) ÷ total hours worked
+
+200,000 hours is 100 full-time workers (40 hours × 50 weeks). DART
+counts cases with days away, restriction, or transfer (columns H + I).
+Beside the DART rate the month-end report and its CSV
+(`days_away_cases`, `dafw_rate`) show the DAFW rate: days-away
+cases only (column H, with or without later restriction)
+× 200,000 ÷ hours worked, the case type BLS publishes beside
+DART (<https://www.bls.gov/news.release/archives/osh_01222026.pdf>);
+the death, restricted-only and other recordable cases never
+enter it, undefined at zero hours, never 0, and no good/bad
+band is built in. Beside it the same report and CSV
+(`restricted_cases`, `restricted_rate`) show the restricted
+rate: job-transfer-or-restriction-only cases (column I)
+× 200,000 ÷ hours worked, the other case type BLS publishes
+beside DART, so DAFW plus restricted is the DART rate; the
+death, days-away and other recordable cases never enter it,
+undefined at zero hours, never 0, and no good/bad band is
+built in. Beside them the month-end report and its CSV (`lost_time_cases`,
+`ltifr`) show the LTIFR (lost-time injury frequency rate) clients
+outside the US ask for: fatalities plus days-away cases (columns
+G + H) × 1,000,000 ÷ hours worked, the per-million-hours frequency
+base of the ILO 16th ICLS resolution (1998); restricted (I) and other
+recordable (J) cases are excluded. Lost-time definitions differ by
+country, so the numerator is named in the row itself; undefined at
+zero hours, never 0, and no good/bad band is built in.
+Beside it the same report and CSV (`trifr`) show the TRIFR (total
+recordable injury frequency rate): the same numerator you chose for
+TRIR × 1,000,000 ÷ hours worked, on the same per-million-hours base;
+when the numerator is not chosen and deaths exist, both numerators
+are shown as for TRIR and the CSV says so instead of guessing.
+Undefined at zero hours, never 0, and no good/bad band is built in.
+The severity rate puts the days themselves over the same base:
+severity rate = (days away + restricted days, columns K + L) × 200,000
+÷ total hours worked, shown beside TRIR/DART on the month-end report
+and its CSV (`severity_days`, `severity_rate`); undefined at zero
+hours, never 0, and no good/bad band is built in. Beside it the
+median DART days per case (columns K + L over the H + I cases, CSV
+`median_dart_days`) shows the typical case length, the median BLS
+uses to summarise how long cases last
+(<https://www.bls.gov/iif/nonfatal-injuries-and-illnesses-tables/soii-case-and-demographic-characteristics-historical-data/days-of-job-transfer-or-restriction.htm>);
+undefined when there is no DART case, never 0. Beside it the
+mean DART days per case (columns K + L over the H + I cases, CSV
+`mean_dart_days`) shows the average case length, the mean BLS
+publishes in the same table, so a few long cases are not hidden
+behind the median; undefined when there is no DART case, never 0.
+The near-miss rate beside TRIR/DART is live near-miss reports reported
+in the period × 200,000 ÷ hours worked, on the month-end screen and
+the report CSV (`near_misses`, `near_miss_rate`); hazard reports and
+withdrawn reports are excluded, a near miss never enters TRIR or
+DART, and at zero recorded hours the rate is undefined, never 0, with
+the count still shown. No near-miss band or target is built in. The same report
+also shows rolling 12-month TRIR and DART rate over the 12 months
+ending at the period end (for example a period ending 2027-04-30
+reads 2026-05-01 to 2027-04-30, window stated on screen and in the
+CSV as `rolling12_start`/`rolling12_end` with `rolling12_hours`,
+`rolling12_recordable_cases`, `rolling12_dart_cases`,
+`rolling12_trir`, `rolling12_dart_rate`), on the same 200,000-hour
+base with the same chosen TRIR numerator; undefined at zero window
+hours, never 0.
+TRIR counts recordable cases with the numerator you chose in Settings
+(see above). Sources:
+<https://www.osha.gov/sites/default/files/OSHA-RK-Forms-Package.pdf> and
+<https://www.bls.gov/iif/overview/compute-nonfatal-incidence-rates.htm>.
+The report always shows hours and case counts beside the rates.

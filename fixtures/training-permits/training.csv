@@ -1,0 +1,11 @@
+record_id,worker_id,topic,standard,training_date,trainer_or_evaluator,expiry_kind,expiry_or_review_date,trigger_event,trigger_date,evidence
+T01,W01,fall protection,1926.503,2026-05-10,Competent Person A,owner_review,2027-05-10,,,signed certification record
+T02,W05,crane operator certification,1926.1427(d),2022-04-20,Accredited Testing Org,osha_calendar,2027-04-20,,,certificate type and capacity on file
+T03,W02,forklift evaluation,1910.178(l),2024-03-15,Evaluator B,osha_calendar,2027-03-15,,,evaluation record
+T04,W08,respirator fit test,1910.134(f) via 1926.103,2026-04-25,Fit Tester C,osha_calendar,2027-04-25,,,fit test record
+T05,W09,confined space entrant,1926.1207,2026-11-01,Trainer D,trigger,,,,training record with trainer name
+T06,W06,scaffold user,1926.454,2026-06-01,Qualified Person E,trigger,,new scaffold type on site,2027-03-28,training record
+T07,W03,fall protection,1926.503,2026-05-10,Competent Person A,trigger,,inadequacy observed,2027-03-30,signed certification record
+T08,W07,signal person,1926.1428,2026-09-01,Qualified Evaluator F,trigger,,,,documentation at site hand signals
+T09,W04,first aid,1926.50,2025-04-01,First Aid Provider G,card_expiry,2027-04-01,,,certificate card
+T10,W08,electrical qualified person,1926.405,2026-09-01,VoltEdge Supervisor,owner_review,2027-09-01,,,employer determination on file

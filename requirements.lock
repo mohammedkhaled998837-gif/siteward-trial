@@ -1,0 +1,2 @@
+# Runtime dependencies, pinned exactly.
+structlog==26.1.0

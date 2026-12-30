@@ -1,0 +1,10 @@
+permit_id,type,site,location,company_id,issued_by,starts_at,ends_at,state,workers,controls,closed_at,close_note
+P-HW1,hot_work,Riverside Tower,Level 4 grid C4,OWN,Layla Mansour,2027-04-06T08:00,2027-04-06T16:35,closed,W03,combustibles moved 35ft; fire watch W01; extinguisher checked,2027-04-06T16:35,fire watch completed 30 min after work ended 16:05
+P-HW2,hot_work,Riverside Tower,Level 5 grid A2,SUB-A,Layla Mansour,2027-04-12T08:00,2027-04-12T16:00,expired_unclosed,W06,fire watch named; extinguisher checked,,no closure recorded - flagged
+P-HW3,hot_work,Riverside Tower,Yard,SUB-A,Layla Mansour,2027-04-13T08:00,2027-04-13T16:00,cancelled,W06,area inspected,,cancelled before start rain
+P-CS1,confined_space,Riverside Tower,Water tank T1,OWN,Entry Supervisor H,2027-04-08T09:00,2027-04-08T13:00,cancelled_retained,W09,attendant W04; atmosphere tested; rescue plan RP-1,2027-04-08T12:40,all entrants out permit cancelled
+P-CS2,confined_space,Riverside Tower,Sump S2,SUB-B,Entry Supervisor H,2027-04-15T09:00,2027-04-15T13:00,terminated,W08,attendant W04; continuous monitoring,,terminated oxygen reading fell entrants evacuated
+P-EL1,electrical,Riverside Tower,Panel DB-3,SUB-B,Mina Samir,2027-04-10T07:00,2027-04-10T15:00,closed,W08,lock L-114 applied; verified de-energized,2027-04-10T14:20,lock removed by W08 who applied it
+P-EL2,electrical,Riverside Tower,Panel DB-4,SUB-B,Mina Samir,2027-04-30T22:00,2027-05-01T06:00,open,W08,lock L-115 applied; verified de-energized,,
+P-LF1,lifting,Riverside Tower,Crane pad,SUB-A,Lift Supervisor I,2027-04-18T08:00,2027-04-18T12:00,closed,W05,operator W05; signal W07; qualified rigger named; slings inspected,2027-04-18T11:30,lift complete
+P-LF2,lifting,Riverside Tower,Crane pad,SUB-A,Lift Supervisor I,2027-04-22T08:00,2027-04-22T16:00,closed,W05,operator W05; signal W07; suspended for wind 10:00-11:00,2027-04-22T15:00,suspension and resumption recorded

@@ -1,0 +1,82 @@
+"""Site deletion correction page."""
+
+from .. import store
+from .common import Connection, Fields, Files, PageMixin, Response, esc
+from .correct_records_common import identity_key
+
+
+class CorrectSiteMixin(PageMixin):
+    def site_delete(
+        self,
+        conn: Connection,
+        method: str,
+        q: Fields,
+        f: Fields,
+        files: Files,
+        site_id: str,
+    ) -> Response:
+        if method != "POST":
+            return self.redirect("/sites")
+        site = conn.execute("SELECT name FROM sites WHERE id=?", (site_id,)).fetchone()
+        if site is None:
+            return self.html(
+                "Not found", f"<h1>Site {esc(site_id)} not found</h1>", "404 Not Found"
+            )
+        refs = 0
+        for table in (
+            "workers",
+            "hours_entries",
+            "inspections",
+            "observations",
+            "actions",
+            "incidents",
+            "annual_summaries",
+            "plan_items",
+        ):
+            refs += conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE site_id=?", (site_id,)
+            ).fetchone()[0]
+        # Permits name the site as text and an issued owner report
+        # scopes to the site ID as text, so neither is counted by
+        # the site_id tables above — deleting would leave an open
+        # permit naming a site that no longer exists.
+        permits = sum(
+            1
+            for r in conn.execute("SELECT site FROM permits")
+            if identity_key(r["site"] or "") == identity_key(site["name"])
+        )
+        issued = conn.execute(
+            "SELECT COUNT(*) FROM issued_reports WHERE scope=?", (str(site_id),)
+        ).fetchone()[0]
+        # Short-term sites keeping records with this site's log
+        # name it as text; deleting the holder would leave them
+        # pointing at an establishment that no longer exists and
+        # their cases on no 300 Log (1904.30).
+        dependents = self._shared_log_dependents(conn, int(site_id), site["name"])
+        if refs or permits or issued or dependents:
+            attached: list[str] = []
+            if refs:
+                attached.append(f"{refs} record(s)")
+            if permits:
+                attached.append(f"{permits} permit(s)")
+            if issued:
+                attached.append(f"{issued} issued report(s)")
+            if dependents:
+                attached.append(
+                    f"{len(dependents)} shared-log site(s) keeping "
+                    f"records with its log ({', '.join(dependents)})"
+                )
+            return self.html(
+                "Sites",
+                self.errors_block(
+                    [
+                        f"'{site['name']}' has "
+                        + ", ".join(attached)
+                        + " attached and cannot be deleted. Rename or "
+                        "correct it instead; nothing was deleted."
+                    ]
+                ),
+            )
+        conn.execute("DELETE FROM sites WHERE id=?", (site_id,))
+        store.audit(conn, "site", site_id, "deleted", site["name"] if site else "")
+        return self.redirect("/sites")

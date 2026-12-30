@@ -1,0 +1,8 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+E211,,Carpenter,Riverside Tower,2024-01-08,1990-04-02,M,employee,yes
+E212,ليلى حسن,Welder,,2024-02-01,1991-05-03,F,employee,yes
+,Omar Nasser,Laborer,North Depot,2024-03-04,1992-06-04,M,employee,yes
+E213,كريم عادل,Driver,Riverside Tower,2024-04-01,1989-08-06,M,,yes
+E214,هبة سامي,Engineer,North Depot,2024-05-06,1994-01-11,F,employee,
+E215,   ,Laborer,Riverside Tower,2024-06-03,1996-10-08,M,employee,yes
+E216,طارق منصور,Steel fixer,Riverside Tower,2024-03-04,1992-06-04,,employee,yes

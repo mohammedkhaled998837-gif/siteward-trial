@@ -1,0 +1,25 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+R001,أحمد الشريف,Carpenter,Riverside Tower,2021-01-15,1980-04-12,M,employee,yes
+R002,Omar Hassan,Welder,Riverside Tower,05/01/2024,1981-04-12,M,employee,yes
+R003,محمود عبد الرحمن,Steel fixer,Riverside Tower,2023-03-15,1982-04-12,M,employee,yes
+R004,James Miller,"Foreman, steel",Riverside Tower,2024-04-15,1983-04-12,F,employee,yes
+R005,سارة ناصر,Site engineer,Riverside Tower,2025-05-15,1984-04-12,M,employee,yes
+R006,David O'Brien,Laborer,Riverside Tower,2021-06-15,1985-04-12,M,employee,yes
+R007,يوسف ناصر,Scaffolder,Riverside Tower,2022-07-15,1986-04-12,M,employee,yes
+R008,Michael Brown,Safety officer,Riverside Tower,2023-08-15,1987-04-12,F,employee,yes
+R009,ليلى حسن,Crane operator,Riverside Tower,2024-09-15,1988-04-12,M,employee,yes
+R010,Carlos Garcia,Electrician,Riverside Tower,2025-01-15,1989-04-12,M,subcontractor,yes
+N001,سامي منصور,Carpenter,North Depot,2021-01-15,1980-04-12,M,employee,yes
+N002,Emily Clark,Welder,North Depot,05/01/2024,1981-04-12,M,employee,yes
+N003,سامي رزق,Steel fixer,North Depot,2023-03-15,1982-04-12,M,employee,yes
+N004,Daniel Moore,"Foreman, steel",North Depot,2024-04-15,1983-04-12,F,employee,yes
+N005,رنا وليد,Site engineer,North Depot,2025-05-15,1984-04-12,M,employee,yes
+N006,Kevin Taylor,Laborer,North Depot,2021-06-15,1985-04-12,M,employee,yes
+N007,عمر فاروق,Scaffolder,North Depot,2022-07-15,1986-04-12,M,employee,yes
+N008,Laura Bennett,Safety officer,North Depot,2023-08-15,1987-04-12,F,subcontractor,yes
+Q001,وليد سعيد,Carpenter,Quarry Ridge,2021-01-15,1980-04-12,M,employee,yes
+Q002,Mark Evans,Welder,Quarry Ridge,05/01/2024,1981-04-12,M,employee,yes
+Q003,دينا كامل,Steel fixer,Quarry Ridge,2023-03-15,1982-04-12,M,employee,yes
+Q004,Chris Walker,"Foreman, steel",Quarry Ridge,2024-04-15,1983-04-12,F,employee,yes
+Q005,هبة مصطفى,Site engineer,Quarry Ridge,2025-05-15,1984-04-12,M,employee,yes
+Q006,Paul Reed,Laborer,Quarry Ridge,2021-06-15,1985-04-12,M,subcontractor,yes

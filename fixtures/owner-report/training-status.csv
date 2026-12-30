@@ -1,0 +1,11 @@
+record_id,worker_id,company_id,topic,expiry_kind,date_or_trigger,state_at_2027_04_30
+T01,W01,OWN,fall protection,owner_review,2027-05-10,expiring_within_30d
+T02,W05,SUB-A,crane operator certification,osha_calendar,2027-04-20,expired
+T03,W02,OWN,forklift evaluation,osha_calendar,2027-03-15,expired
+T04,W08,SUB-B,respirator fit test,osha_calendar,2027-04-25,expired
+T05,W09,SUB-B,confined space entrant,trigger,,current
+T06,W06,SUB-A,scaffold user,trigger,new scaffold type 2027-03-28,trigger_due
+T07,W03,OWN,fall protection,trigger,inadequacy observed 2027-03-30,trigger_due
+T08,W07,SUB-A,signal person,trigger,,current
+T09,W04,OWN,first aid,card_expiry,2027-04-01,expired
+T10,W08,SUB-B,electrical qualified person,owner_review,2027-09-01,current

@@ -1,0 +1,41 @@
+employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,employment_type,day_to_day_supervised
+E001,أحمد الشريف,Site manager,Riverside Tower,2021-03-01,1982-04-12,M,employee,yes
+E002,Omar Hassan,Carpenter,Riverside Tower,05/01/2024,1990-08-23,M,employee,yes
+E003,محمود عبد الرحمن,Steel fixer,Riverside Tower,2023-06-15,1988-01-30,M,employee,yes
+E004,James Miller,"Foreman, steel",Riverside Tower,17/09/2022,1979-11-05,M,employee,yes
+E005,سارة ناصر,Site engineer,Riverside Tower,2024-02-01,1995-05-17,F,employee,yes
+E006,David O'Brien,Electrician,Riverside Tower,2022-10-03,1985-07-19,M,employee,yes
+E007,يوسف ناصر,Welder,Riverside Tower,12/04/2023,1992-03-08,M,employee,yes
+E008,Michael Brown,Laborer,Riverside Tower,2025-01-06,1998-09-14,M,employee,yes
+E009,ليلى حسن,QA engineer,Riverside Tower,2023-08-21,1993-12-02,F,employee,yes
+E010,Carlos Garcia,Concrete finisher,Riverside Tower,2021-11-15,1987-06-25,M,employee,yes
+E011,حسن علي,Scaffolder,Riverside Tower,03/07/2024,1991-02-11,M,employee,yes
+E012,Robert Smith,Crane operator,Riverside Tower,2020-05-04,1976-10-27,M,employee,yes
+E013,مريم سامي,Surveyor,Riverside Tower,2024-09-02,1996-04-03,F,employee,yes
+E014,John Davis,Plumber,Riverside Tower,2022-03-14,1984-08-16,M,employee,yes
+E015,كريم عادل,Laborer,Riverside Tower,2025-06-09,2000-01-21,M,employee,yes
+E016,Anna Kowalski,Electrician,Riverside Tower,19/02/2024,1990-05-09,F,employee,yes
+E017,طارق محمود,Carpenter,Riverside Tower,2023-01-16,1989-07-07,M,employee,yes
+E018,Peter Novak,Steel fixer,Riverside Tower,2024-05-27,1994-03-19,M,employee,yes
+E019,"Hassan, Nour El-Din",Laborer,Riverside Tower,2025-03-03,1999-11-30,M,employee,yes
+E020,Sarah Johnson,Safety officer,Riverside Tower,2021-08-02,1986-09-12,F,employee,yes
+E021,إبراهيم خليل,Mason,Riverside Tower,2022-07-18,1983-05-28,M,employee,yes
+E022,Thomas Wilson,Welder,Riverside Tower,08/11/2023,1991-10-06,M,employee,yes
+E023,هبة مصطفى,Document controller,Riverside Tower,2024-01-08,1997-02-24,F,employee,yes
+E024,George Haddad,Laborer,Riverside Tower,2025-09-01,1995-08-15,M,subcontractor,yes
+E025,سامي منصور,Warehouse keeper,North Depot,2021-04-12,1980-03-17,M,employee,yes
+E026,Emily Clark,Dispatcher,North Depot,2023-05-08,1992-07-29,F,employee,yes
+E027,سامي رزق,Forklift operator,North Depot,14/06/2022,1988-12-01,M,employee,yes
+E028,Daniel Moore,Mechanic,North Depot,2022-09-05,1990-04-22,M,employee,yes
+E029,رنا وليد,Storekeeper,North Depot,2024-03-11,1994-06-13,F,employee,yes
+E030,Kevin Taylor,Driver,North Depot,2021-10-25,1985-01-09,M,employee,yes
+E031,عمر فاروق,Laborer,North Depot,2025-02-17,2001-09-03,M,employee,yes
+E032,Laura Bennett,Logistics coordinator,North Depot,06/03/2023,1989-05-31,F,employee,yes
+E033,وليد سعيد,Mechanic,North Depot,2020-08-17,1978-11-18,M,employee,yes
+E034,Mark Evans,Yard foreman,North Depot,2022-01-10,1982-08-04,M,employee,yes
+E035,دينا كامل,Inventory clerk,North Depot,2024-07-01,1996-10-20,F,employee,yes
+E036,Chris Walker,Driver,North Depot,2023-11-20,1993-03-26,M,employee,yes
+E037,باسم نجيب,Laborer,North Depot,2025-05-05,1998-06-08,M,subcontractor,yes
+E038,Helen Wright,Dispatcher,North Depot,2021-06-07,1984-02-14,F,employee,yes
+E039,مصطفى كامل,Welder,North Depot,23/08/2023,1990-09-27,M,employee,yes
+E040,Paul Reed,Laborer,North Depot,2024-10-14,1997-12-05,M,employee,yes
