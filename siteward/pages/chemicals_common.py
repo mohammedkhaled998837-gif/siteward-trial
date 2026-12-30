@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from .common import Connection
+from .common import written_id_value as site_id_value
 
 COLUMNS = [
     "site",
@@ -46,13 +47,14 @@ def quantity_error(value: str, unit: str) -> str | None:
 
 
 def chemical_errors(
-    conn: Connection, site_id: str, values: dict[str, str]
+    conn: Connection, site_id: str, values: dict[str, str], today: date
 ) -> list[str]:
     errors = []
     site = None
-    if site_id.isdigit():
+    number = site_id_value(site_id)
+    if number is not None:
         site = conn.execute(
-            "SELECT id, name FROM sites WHERE id=?", (int(site_id),)
+            "SELECT id, name FROM sites WHERE id=?", (number,)
         ).fetchone()
     if site is None:
         errors.append("choose a site that exists")
@@ -66,6 +68,11 @@ def chemical_errors(
     rev = values["sds_revision_date"]
     if rev and not valid_date(rev):
         errors.append(f"SDS revision date {rev!r} is not YYYY-MM-DD")
+    elif rev and date.fromisoformat(rev) > today:
+        errors.append(
+            f"SDS revision date {rev} is after today ({today}); "
+            "the sheet cannot have been revised yet"
+        )
     if site is not None and values["product_identifier"]:
         for row in conn.execute(
             "SELECT product_identifier FROM chemicals"

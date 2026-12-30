@@ -16,7 +16,7 @@ named overdue with the days.
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
 from .safety_walk_actions import (
     FINDING_KEYS,
     SafetyWalkActionsMixin,
@@ -137,13 +137,12 @@ class SafetyWalkMixin(SafetyWalkActionsMixin):
             errors.append(
                 f"walk_date '{values['walk_date']}' is not a valid YYYY-MM-DD date."
             )
+        errors += self._walk_future_error("walk_date", values["walk_date"])
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if (
             site is not None
             and values["walk_date"]
@@ -162,7 +161,7 @@ class SafetyWalkMixin(SafetyWalkActionsMixin):
                     f"Walk ID '{existing['walk_id']}' is already "
                     "recorded; the same walk is not recorded twice."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Management safety walks",
                 self.errors_block(errors)
@@ -173,7 +172,7 @@ class SafetyWalkMixin(SafetyWalkActionsMixin):
             "walked_by, area, notes) VALUES(?,?,?,?,?,?)",
             (
                 values["walk_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["walk_date"],
                 values["walked_by"],
                 values["area"],

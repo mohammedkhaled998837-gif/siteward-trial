@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import cast
 
+from . import clock
 from .importing_common import (
     _check_headers,
     _identity_map,
@@ -66,7 +67,7 @@ def parse_training(
     # record; near-future planned/simulated dates stay importable.
     # Compared as a difference: building today + 3660 days would
     # overflow the calendar for a today near year 9999.
-    judged = today or date.today()
+    judged = today or clock.today()
     rows: list[dict[str, str]] = []
     seen: dict[str, tuple[int, str]] = {}
     _by_key, _ambiguous = _identity_map(worker_ids)
@@ -278,6 +279,17 @@ def parse_training(
                 f"trigger_date {trigger} is before training date "
                 f"{trained} — a retraining trigger cannot predate "
                 "the training it follows."
+            )
+        if trigger is not None and trigger > judged:
+            # The trigger is an event that happened; dated tomorrow
+            # (the one-day typo) it would read trigger-due before
+            # the event exists.
+            err(
+                f"trigger_date {trigger} is after today "
+                f"({judged}) — a retraining trigger is an event "
+                "that happened, so it cannot be dated in the "
+                "future. Correct the date; nothing was imported "
+                "from this row."
             )
         if row_errors:
             errors.extend(row_errors)

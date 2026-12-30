@@ -19,8 +19,7 @@ class WeatherStopsActionsMixin(PageMixin):
     def _weather_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
 
-    @staticmethod
-    def _value_errors(values: dict[str, str]) -> list[str]:
+    def _value_errors(self, values: dict[str, str]) -> list[str]:
         raise NotImplementedError
 
     def _weather_refusal(self, r: Row, errors: list[str]) -> Response:
@@ -33,22 +32,7 @@ class WeatherStopsActionsMixin(PageMixin):
     def _weather_action(self, conn: Connection, r: Row, f: Fields) -> Response:
         form = f.get("form", "")
         if form in ("withdraw", "restore"):
-            reason = f.get("reason", "").strip()
-            actor = f.get("actor", "").strip()
-            event_date = f.get("event_date", "").strip()
-            errors = [
-                f"{k} is empty; enter it — it is never filled in for you."
-                for k, v in (
-                    ("reason", reason),
-                    ("actor", actor),
-                    ("event_date", event_date),
-                )
-                if not v
-            ]
-            if event_date and not self.valid_date(event_date):
-                errors.append(
-                    f"event_date '{event_date}' is not a valid YYYY-MM-DD date."
-                )
+            reason, actor, event_date, errors = self._withdraw_fields(f)
             if form == "withdraw" and r["withdrawn"]:
                 errors.append(f"Stop {r['stop_id']} is already withdrawn.")
             if form == "restore" and not r["withdrawn"]:
@@ -110,23 +94,8 @@ class WeatherStopsActionsMixin(PageMixin):
                 "resumed_at": f.get("resumed_at", "").strip(),
                 "workers_affected": str(r["workers_affected"]),
             }
-            reason = f.get("reason", "").strip()
-            actor = f.get("actor", "").strip()
-            event_date = f.get("event_date", "").strip()
-            errors = self._value_errors(values)
-            errors += [
-                f"{k} is empty; enter it — it is never filled in for you."
-                for k, v in (
-                    ("reason", reason),
-                    ("actor", actor),
-                    ("event_date", event_date),
-                )
-                if not v
-            ]
-            if event_date and not self.valid_date(event_date):
-                errors.append(
-                    f"event_date '{event_date}' is not a valid YYYY-MM-DD date."
-                )
+            reason, actor, event_date, event_errors = self._withdraw_fields(f)
+            errors = self._value_errors(values) + event_errors
             if errors:
                 return self._weather_refusal(r, errors)
             note = (

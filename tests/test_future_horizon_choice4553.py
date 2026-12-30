@@ -85,10 +85,18 @@ class FutureHorizonChoice4553Tests(unittest.TestCase):
         # 5000 digits: past Python's int-string limit, so an
         # unguarded int(raw) 500s every horizon-checked page and
         # even the Settings save that would clear the choice.
-        status, _h, _b = self.c.post(
+        # The page must not crash and must say what is wrong:
+        # refused with a readable message, nothing saved.
+        status, _h, body = self.c.post(
             "/settings", {"future_date_horizon_days": "9" * 5000}
         )
-        self.assertTrue(status.startswith("303"), status)
+        self.assertTrue(status.startswith("200"), status)
+        self.assertIn("must be a whole number of days", body)
+        self.assertIn("Nothing was saved", body)
+        self.assertEqual(
+            self.sql("SELECT value FROM settings WHERE key='future_date_horizon_days'"),
+            [],
+        )
         status, _h, _b = self.post_site("Far4553", "2028-05-19")
         self.assertTrue(status.startswith("303"), status)
         self.assertEqual(self.sql("SELECT COUNT(*) FROM sites"), [(1,)])

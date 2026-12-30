@@ -389,6 +389,24 @@ class CorrectWorkerEditMixin(PageMixin):
                                     permit["id"],
                                 ),
                             )
+                    # PPE issues, toolbox attendance and equipment
+                    # assignments name the employee ID as text too;
+                    # they follow the corrected ID like training.
+                    for table in (
+                        "ppe_issues",
+                        "toolbox_attendance",
+                        "equipment_assignments",
+                    ):
+                        for rec in conn.execute(
+                            f"SELECT id, employee_id FROM {table}"
+                        ).fetchall():
+                            if importing.identity_key(
+                                rec["employee_id"]
+                            ) == importing.identity_key(employee_id):
+                                conn.execute(
+                                    f"UPDATE {table} SET employee_id=? WHERE id=?",
+                                    (new_id, rec["id"]),
+                                )
                     for batch in conn.execute(
                         "SELECT id, reversal FROM applied_files WHERE reversal LIKE ?",
                         (f'%"{employee_id}"%',),

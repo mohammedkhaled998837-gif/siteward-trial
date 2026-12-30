@@ -135,6 +135,9 @@ class LiftsActionsMixin(LiftChecklistMixin):
         value = f.get(date_field, "").strip()
         if value and not self.valid_date(value):
             errors.append(f"{date_field} '{value}' is not a valid YYYY-MM-DD date.")
+        future = self.future_event_date_error(value, date_field)
+        if future:
+            errors.append(future)
         return errors
 
     def _lift_approve(

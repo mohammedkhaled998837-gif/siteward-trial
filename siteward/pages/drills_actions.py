@@ -5,7 +5,7 @@ from drills.py by job; DrillsMixin inherits this.
 
 from typing import cast
 
-from .common import Connection, Fields, Response, Row
+from .common import Connection, Fields, Response, Row, interval_days_value
 from .drills_csv import DrillsCsvMixin, csv_cell, missing, next_due
 
 __all__ = ["DrillsActionsMixin", "csv_cell", "missing", "next_due"]
@@ -44,18 +44,23 @@ class DrillsActionsMixin(DrillsCsvMixin):
         errors = []
         for key in ("evacuation_seconds", "expected_headcount", "accounted_headcount"):
             value = values[key]
-            if not value.isdigit() or len(value.lstrip("0")) > 9:
+            # Decimal digits in any script count and leading zeros
+            # are padding, not size; a superscript is a digit
+            # int() cannot read.
+            if not value.isdecimal() or interval_days_value(value) > 999_999_999:
                 errors.append(
                     f"{key} '{value}' is not a whole number; enter the "
                     "count as measured — it is never filled in for you."
                 )
         if not errors:
-            if int(values["expected_headcount"]) < 1:
+            if interval_days_value(values["expected_headcount"]) < 1:
                 errors.append(
                     "expected_headcount is 0; enter how many people "
                     "were expected at the assembly point."
                 )
-            if int(values["accounted_headcount"]) > int(values["expected_headcount"]):
+            if interval_days_value(values["accounted_headcount"]) > interval_days_value(
+                values["expected_headcount"]
+            ):
                 errors.append(
                     f"accounted_headcount {values['accounted_headcount']} "
                     f"is more than expected_headcount "
@@ -63,6 +68,19 @@ class DrillsActionsMixin(DrillsCsvMixin):
                     "exceed expected — check the headcount."
                 )
         return errors
+
+    def _due_before_drill_error(self, d: Row, due: str) -> str | None:
+        # A finding cannot be due before the drill that found
+        # it (the year typed one early): it would read overdue
+        # from before the drill was held. Due on the drill
+        # date itself is fine.
+        if due and self.valid_date(due) and due < str(d["drill_date"]):
+            return (
+                f"due_date {due} is before the drill date "
+                f"{d['drill_date']}; a finding from this drill "
+                "cannot be due before the drill was held."
+            )
+        return None
 
     def _drill_refusal(self, d: Row, errors: list[str]) -> Response:
         return self.html(
@@ -82,6 +100,9 @@ class DrillsActionsMixin(DrillsCsvMixin):
         ]
         if due and not self.valid_date(due):
             errors.append(f"due_date '{due}' is not a valid YYYY-MM-DD date.")
+        problem = self._due_before_drill_error(d, due)
+        if problem:
+            errors.append(problem)
         if finding and owner and self.valid_date(due):
             existing = conn.execute(
                 "SELECT id FROM drill_findings WHERE drill_id=? "
@@ -130,6 +151,9 @@ class DrillsActionsMixin(DrillsCsvMixin):
         ]
         if due and not self.valid_date(due):
             errors.append(f"due_date '{due}' is not a valid YYYY-MM-DD date.")
+        problem = self._due_before_drill_error(d, due)
+        if problem:
+            errors.append(problem)
         if errors or finding is None:
             return self._drill_refusal(d, errors)
         cur = conn.execute(
@@ -174,39 +198,27 @@ class DrillsActionsMixin(DrillsCsvMixin):
                 "accounted_headcount",
             )
         }
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
-        errors = self._counts_errors(values)
-        errors += [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
-            )
-            if not v
-        ]
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+        reason, actor, event_date, event_errors = self._withdraw_fields(f)
+        errors = self._counts_errors(values) + event_errors
         if errors:
             return self._drill_refusal(d, errors)
         note = (
             f"Corrected {event_date} by {actor}: {reason} "
             f"(evacuation {d['evacuation_seconds']} to "
-            f"{values['evacuation_seconds']} seconds, expected "
-            f"{d['expected_headcount']} to {values['expected_headcount']}, "
+            f"{interval_days_value(values['evacuation_seconds'])} seconds, expected "
+            f"{d['expected_headcount']} to "
+            f"{interval_days_value(values['expected_headcount'])}, "
             f"accounted {d['accounted_headcount']} to "
-            f"{values['accounted_headcount']})."
+            f"{interval_days_value(values['accounted_headcount'])})."
         )
         conn.execute(
             "UPDATE emergency_drills SET evacuation_seconds=?, "
             "expected_headcount=?, accounted_headcount=?, "
             "correction_note=? WHERE id=?",
             (
-                int(values["evacuation_seconds"]),
-                int(values["expected_headcount"]),
-                int(values["accounted_headcount"]),
+                interval_days_value(values["evacuation_seconds"]),
+                interval_days_value(values["expected_headcount"]),
+                interval_days_value(values["accounted_headcount"]),
                 (d["correction_note"] + " " + note).strip(),
                 d["id"],
             ),
@@ -323,24 +335,10 @@ class DrillsActionsMixin(DrillsCsvMixin):
         self, conn: Connection, d: Row, f: Fields, form: str
     ) -> Response:
         entry = self._muster_entry(conn, d, f)
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
+        reason, actor, event_date, errors = self._withdraw_fields(f)
         status = f.get("status", "").strip()
-        errors = []
         if entry is None:
-            errors.append("That muster entry is not recorded for this drill.")
-        errors += [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
-            )
-            if not v
-        ]
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+            errors.insert(0, "That muster entry is not recorded for this drill.")
         if form == "muster_correct" and status not in ("accounted", "missing"):
             errors.append(
                 f"status '{status}' is not chosen; choose accounted or missing."

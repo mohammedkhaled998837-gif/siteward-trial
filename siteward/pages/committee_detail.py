@@ -1,5 +1,6 @@
 """Safety committee meeting detail page and its form dispatch."""
 
+from .app_helpers import withdraw_restore_form
 from .committee_actions import CommitteeActionsMixin
 from .committee_common import _next_due
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -101,22 +102,10 @@ class CommitteeDetailMixin(CommitteeActionsMixin):
                 "<label>Owner</label><input name='owner'>"
                 "<label>Due date (YYYY-MM-DD)</label><input name='due_date'>"
                 "<button>Add decision</button></form>"
-                "<form method='post' class='card'><h2>Withdraw meeting</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw meeting")
             )
         else:
-            body += (
-                "<form method='post' class='card'><h2>Restore meeting</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore meeting")
         return self.html(f"{m['meeting_id']} — safety committee", body)
 
     def _committee_action(self, conn: Connection, m: Row, f: Fields) -> Response:

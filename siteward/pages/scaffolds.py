@@ -26,6 +26,7 @@ from .common import Connection, Fields, Files, Response, Row, esc
 from .scaffolds_actions import (
     ScaffoldsActionsMixin,
     next_due,
+    scaffold_future_error,
     scaffold_status,
 )
 
@@ -215,6 +216,14 @@ class ScaffoldsMixin(ScaffoldsActionsMixin):
                 f"erected_date '{values['erected_date']}' is not a "
                 "valid YYYY-MM-DD date."
             )
+        elif values["erected_date"]:
+            future = scaffold_future_error(
+                "erected_date",
+                values["erected_date"],
+                self.today_fn().isoformat(),
+            )
+            if future:
+                errors.append(future)
         if self.valid_date(values["erected_date"]):
             errors += self._scaffold_interval_errors(
                 values["inspection_interval_days"], values["erected_date"]

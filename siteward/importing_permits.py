@@ -4,6 +4,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime, timedelta
 
+from . import clock
 from .importing_common import (
     _check_headers,
     _identity_map,
@@ -321,7 +322,7 @@ def parse_permits(
         # A wrong year (2099 for 2029) would read valid for decades
         # and never flag expired-unclosed. Same ten-year typo horizon
         # as training_date; no OSHA validity period is claimed.
-        horizon = (today or date.today()) + timedelta(days=3660)
+        horizon = (today or clock.today()) + timedelta(days=3660)
         if starts is not None and starts.date() > horizon:
             err(
                 f"starts_at {row['starts_at']} is more than ten years "
@@ -379,7 +380,7 @@ def parse_permits(
         if (
             closed is not None
             and future_horizon_days is not None
-            and (closed.date() - (today or date.today())).days > future_horizon_days
+            and (closed.date() - (today or clock.today())).days > future_horizon_days
         ):
             err(
                 f"closed_at {row['closed_at']} is more than "

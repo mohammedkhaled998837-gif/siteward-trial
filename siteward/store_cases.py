@@ -1,9 +1,9 @@
 """SQLite storage. One database file; photos/documents kept as blobs."""
 
 import sqlite3
-from datetime import date
 from typing import cast
 
+from . import clock
 from .importing import identity_key
 from .store_settings import get_setting
 
@@ -30,7 +30,7 @@ def log_action(
 ) -> None:
     conn.execute(
         "INSERT INTO action_history(action_id,event_date,event,detail) VALUES(?,?,?,?)",
-        (action_id, date.today().isoformat(), event, detail),
+        (action_id, clock.today().isoformat(), event, detail),
     )
 
 
@@ -76,7 +76,7 @@ def record_applied_file(
             kind,
             filename,
             content_hash,
-            date.today().isoformat(),
+            clock.today().isoformat(),
             rows_imported,
             reversal,
         ),
@@ -182,8 +182,9 @@ def site_records_outside(
     closed: str = "",
 ) -> list[tuple[str, str]]:
     """(kind, date) live records at a site dated before an opening
-    date or after a closure date. No hours, inspection, observation,
-    case, or new action can be dated outside the site's life, so
+    date or after a closure date. No happened record (hours,
+    inspection, observation, case, toolbox talk, meeting, drill,
+    and the rest below) can be dated outside the site's life, so
     moving the opening later or closing earlier must not strand the
     records already there."""
     found = []
@@ -203,12 +204,45 @@ def site_records_outside(
         ("incidents", "incident_date", "injury case", "withdrawn=0"),
         ("inspections", "inspection_date", "inspection", "withdrawn=0"),
         ("observations", "observed_date", "observation", "withdrawn=0"),
+        ("hazard_reports", "reported_date", "hazard report", "withdrawn=0"),
+        ("toolbox_talks", "talk_date", "toolbox talk", "withdrawn=0"),
+        ("committee_meetings", "meeting_date", "meeting", "withdrawn=0"),
+        ("emergency_drills", "drill_date", "drill", "withdrawn=0"),
+        ("exposure_samples", "sampled_date", "exposure sample", "withdrawn=0"),
+        ("job_hazard_analyses", "prepared_date", "JHA", "1=1"),
+        ("lone_worker_shifts", "work_date", "lone shift", "withdrawn=0"),
+        ("safety_walks", "walk_date", "safety walk", "withdrawn=0"),
+        (
+            "sub_orientation_sessions",
+            "session_date",
+            "orientation session",
+            "withdrawn=0",
+        ),
+        ("visitor_entries", "substr(entry_at,1,10)", "visitor entry", "withdrawn=0"),
+        ("weather_stops", "substr(stopped_at,1,10)", "weather stop", "withdrawn=0"),
+        ("loto_entries", "substr(applied_at,1,10)", "lockout", "withdrawn=0"),
+        ("emergency_cards", "verified_date", "emergency card", "withdrawn=0"),
+        ("visitor_inductions", "induction_date", "visitor induction", "withdrawn=0"),
+        ("scaffolds", "erected_date", "scaffold", "withdrawn=0"),
+        ("excavations", "opened_date", "excavation", "withdrawn=0"),
+        ("fall_areas", "opened_date", "fall area", "withdrawn=0"),
+        ("first_aid_kits", "placed_date", "first-aid kit", "withdrawn=0"),
+        ("gfci_items", "in_service_date", "GFCI item", "withdrawn=0"),
+        (
+            "electrical_installations",
+            "in_service_date",
+            "electrical installation",
+            "withdrawn=0",
+        ),
+        ("tools", "in_service_date", "tool", "withdrawn=0"),
+        ("heat_plan_checks", "check_date", "heat plan check", "withdrawn=0"),
+        ("heat_readings", "substr(measured_at,1,10)", "heat reading", "withdrawn=0"),
     ):
         for r in conn.execute(
             f"SELECT {column} AS day FROM {table} WHERE site_id=? AND {live}",
             (site_id,),
         ):
-            if outside(r["day"]):
+            if r["day"] and outside(r["day"]):
                 found.append((kind, r["day"]))
     if opened:
         # An action's lifecycle date is its due date; open actions

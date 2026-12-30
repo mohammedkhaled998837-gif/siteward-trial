@@ -29,7 +29,17 @@ in-service date) plus the entered months.
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    site_id_error,
+    written_whole_value,
+)
 from .gfci_actions import cap_flag, item_flags
 from .gfci_detail import KIND_LABELS, GfciDetailMixin
 
@@ -63,12 +73,10 @@ class GfciMixin(GfciDetailMixin):
 
     @staticmethod
     def _interval_months_errors(value: str) -> list[str]:
-        if (
-            not value.isascii()
-            or not value.isdigit()
-            or not value.strip("0")
-            or len(value.lstrip("0")) > 3
-        ):
+        # Decimal digits in any script count, leading zeros are
+        # padding not size, and zero in any script is below 1;
+        # superscripts are digits but not decimal.
+        if not value.isdecimal() or not 1 <= written_whole_value(value) <= 999:
             return [
                 (
                     f"test_interval_months '{value}' is not a whole "
@@ -284,28 +292,14 @@ class GfciMixin(GfciDetailMixin):
             )
         errors += self._interval_months_errors(values["test_interval_months"])
         if values["site_id"]:
-            site = None
-            if (
-                values["site_id"].isascii()
-                and values["site_id"].isdigit()
-                and len(values["site_id"]) <= 18
-            ):
-                site = conn.execute(
-                    "SELECT * FROM sites WHERE id=?",
-                    (int(values["site_id"]),),
-                ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
-        if values["item_id"]:
-            existing = conn.execute(
-                "SELECT item_id FROM gfci_items WHERE lower(item_id)=lower(?)",
-                (values["item_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Item ID '{existing['item_id']}' is already "
-                    "recorded; the same item is not recorded twice."
-                )
+            site_error = site_id_error(conn, values["site_id"])
+            if site_error:
+                errors.append(site_error)
+        duplicate = duplicate_id_error(
+            conn, "gfci_items", "item_id", values["item_id"], "Item ID", "item"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if errors:
             return self.html(
                 "GFCI / assured grounding tests",
@@ -326,7 +320,7 @@ class GfciMixin(GfciDetailMixin):
                 1 if values["fixed_not_exposed"] == "yes" else 0,
                 values["competent_person"],
                 values["in_service_date"],
-                int(values["test_interval_months"]),
+                written_whole_value(values["test_interval_months"]),
                 values["notes"],
             ),
         )

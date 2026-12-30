@@ -23,7 +23,8 @@ the plan before it is recorded complete.
 from decimal import Decimal
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .app_helpers import withdraw_restore_form
+from .common import Connection, Fields, Files, Response, Row, duplicate_id_error, esc
 from .lifts_actions import (
     LiftsActionsMixin,
     chart_error,
@@ -208,16 +209,11 @@ class LiftsMixin(LiftsActionsMixin):
                 ).fetchone()
             if site is None:
                 errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
-        if values["plan_id"]:
-            existing = conn.execute(
-                "SELECT plan_id FROM lift_plans WHERE lower(plan_id)=lower(?)",
-                (values["plan_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Plan ID '{existing['plan_id']}' is already "
-                    "recorded; the same plan is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn, "lift_plans", "plan_id", values["plan_id"], "Plan ID", "plan"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if errors:
             return self.html(
                 "Crane lift plans",
@@ -324,12 +320,7 @@ class LiftsMixin(LiftsActionsMixin):
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Correct</button></form>"
-                "<form method='post' class='card'><h2>Withdraw plan</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw plan")
             )
         if status == "approved":
             body += (
@@ -342,14 +333,7 @@ class LiftsMixin(LiftsActionsMixin):
                 "<button>Complete</button></form>"
             )
         if status == "withdrawn":
-            body += (
-                "<form method='post' class='card'><h2>Restore plan</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore plan")
         return self.html(f"{plan['plan_id']} — lift plan", body)
 
     def _lift_refusal(self, plan: Row, errors: list[str]) -> Response:

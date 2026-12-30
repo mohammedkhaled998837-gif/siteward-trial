@@ -15,7 +15,17 @@ import csv
 import io
 from decimal import Decimal, InvalidOperation
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    PageMixin,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    moment,
+)
 from .drills_actions import csv_cell
 
 
@@ -143,16 +153,11 @@ class HeatActionsMixin(PageMixin):
                 f"{work + rest}, not 60; a band divides the hour, so "
                 "the two must add to 60."
             )
-        if values["band_id"]:
-            existing = conn.execute(
-                "SELECT band_id FROM heat_bands WHERE lower(band_id)=lower(?)",
-                (values["band_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Band ID '{existing['band_id']}' is already "
-                    "recorded; the same band is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn, "heat_bands", "band_id", values["band_id"], "Band ID", "band"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if threshold is not None and not site_error and not unit_error:
             live = conn.execute(
                 "SELECT band_id, wbgt_at_least FROM heat_bands WHERE "
@@ -224,16 +229,16 @@ class HeatActionsMixin(PageMixin):
                 f"measured_at '{values['measured_at']}' is not a valid "
                 "YYYY-MM-DD HH:MM moment."
             )
-        if values["reading_id"]:
-            existing = conn.execute(
-                "SELECT reading_id FROM heat_readings WHERE lower(reading_id)=lower(?)",
-                (values["reading_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Reading ID '{existing['reading_id']}' is already "
-                    "recorded; the same reading is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn,
+            "heat_readings",
+            "reading_id",
+            values["reading_id"],
+            "Reading ID",
+            "reading",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if errors or wbgt is None or adjustment is None:
             return self._heat_refusal(errors)
         cur = conn.execute(
@@ -257,13 +262,10 @@ class HeatActionsMixin(PageMixin):
 
     @staticmethod
     def _heat_moment_ok(value: str) -> bool:
-        from datetime import datetime
-
-        try:
-            datetime.strptime(value, "%Y-%m-%d %H:%M")
-        except ValueError:
-            return False
-        return True
+        # The shared strict moment: YYYY-MM-DD HH:MM with its
+        # zeros, so the stored text orders and compares as the
+        # moment it names on every board that reads it.
+        return moment(value) is not None
 
     def _heat_band_action(self, conn: Connection, f: Fields, form: str) -> Response:
         pk = f.get("band_pk", "").strip()
@@ -280,6 +282,9 @@ class HeatActionsMixin(PageMixin):
         event_date = f.get("event_date", "").strip()
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+            future = self.future_event_date_error(event_date)
+            if future:
+                errors.append(future)
         if form == "band_withdraw" and band["withdrawn"]:
             errors.append(f"Band {band['band_id']} is already withdrawn.")
         if form == "band_restore" and not band["withdrawn"]:
@@ -325,6 +330,9 @@ class HeatActionsMixin(PageMixin):
         event_date = f.get("event_date", "").strip()
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+            future = self.future_event_date_error(event_date)
+            if future:
+                errors.append(future)
         if form == "correct":
             if reading["withdrawn"]:
                 errors.append(

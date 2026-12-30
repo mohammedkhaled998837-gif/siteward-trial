@@ -142,7 +142,8 @@ class ConfinedBoardMixin(PageMixin):
             f" · withdrawn: {counts['withdrawn']}"
             f" · attendants on duty: {len(attendants)}"
             f" · spaces occupied: {len(spaces)}</div>"
-            "<p><a href='/confined-board.csv'>Download board CSV</a></p>"
+            f"<p><a href='/confined-board.csv?asof={asof.isoformat()}'>"
+            "Download board CSV</a></p>"
         )
         for name in GROUPS:
             body += (

@@ -10,6 +10,7 @@ from .common import Connection, Fields, Files, PageMixin, Response, Row
 from .drills_actions import csv_cell
 from .incident_followups_common import (
     completion_days,
+    done_date_error,
     incident_label,
     median_completion_days,
     median_completion_text,
@@ -50,6 +51,10 @@ class IncidentFollowupsActionsMixin(PageMixin):
                 errors.append(
                     f"event_date '{event_date}' is not a valid YYYY-MM-DD date."
                 )
+            elif event_date:
+                future = self.future_event_date_error(event_date)
+                if future:
+                    errors.append(future)
             if form == "withdraw" and r["withdrawn"]:
                 errors.append(f"Item {r['followup_id']} is already withdrawn.")
             if form == "restore" and not r["withdrawn"]:
@@ -166,6 +171,12 @@ class IncidentFollowupsActionsMixin(PageMixin):
                 errors.append(
                     f"done_date '{done_date}' is not a valid YYYY-MM-DD date."
                 )
+            if done_date and self.valid_date(done_date):
+                refusal = done_date_error(
+                    done_date, r["incident_date"], self.today_fn()
+                )
+                if refusal:
+                    errors.append(refusal)
             if r["status"] == "done":
                 errors.append(f"Item {r['followup_id']} is already done.")
             if errors:

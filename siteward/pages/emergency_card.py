@@ -21,7 +21,16 @@ so the posted card never lists anyone twice.
 from datetime import date
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_value,
+    recorded_site,
+)
 from .emergency_card_actions import (
     EmergencyCardActionsMixin,
     card_status,
@@ -153,11 +162,9 @@ class EmergencyCardMixin(EmergencyCardActionsMixin):
         errors += self._card_field_errors(values)
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if (
             site is not None
             and values["verified_date"]
@@ -190,7 +197,7 @@ class EmergencyCardMixin(EmergencyCardActionsMixin):
                     "withdraw it before creating another — one live "
                     "card per site."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Emergency contacts & assembly point",
                 self.errors_block(errors)
@@ -203,12 +210,12 @@ class EmergencyCardMixin(EmergencyCardActionsMixin):
             "VALUES(?,?,?,?,?,?,?,?)",
             (
                 values["card_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["assembly_point"],
                 values["reporting_means"],
                 values["verified_date"],
                 values["verified_by"],
-                int(values["review_interval_days"]),
+                interval_days_value(values["review_interval_days"]),
                 values["notes"],
             ),
         )

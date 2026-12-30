@@ -14,7 +14,17 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from .. import importing
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    PageMixin,
+    Response,
+    Row,
+    esc,
+    interval_days_errors,
+    interval_days_value,
+)
 from .drills_actions import csv_cell
 
 identity_key = importing.identity_key
@@ -52,9 +62,18 @@ class TrainingMatrixMixin(PageMixin):
                         }
                     )
                     continue
-                expiry = date.fromisoformat(rec["training_date"]) + timedelta(
-                    days=int(req["interval_days"])
-                )
+                # A requirement stored before the interval was
+                # refused past the calendar must still read here,
+                # on the page that corrects it.
+                try:
+                    expiry_text = (
+                        date.fromisoformat(rec["training_date"])
+                        + timedelta(days=int(req["interval_days"]))
+                    ).isoformat()
+                    state = "expired" if expiry_text < today.isoformat() else "current"
+                except OverflowError:
+                    expiry_text = "after 9999-12-31"
+                    state = "current"
                 cells.append(
                     {
                         "employee_id": w["employee_id"],
@@ -63,15 +82,14 @@ class TrainingMatrixMixin(PageMixin):
                         "interval_days": str(req["interval_days"]),
                         "basis": req["basis"],
                         "training_date": rec["training_date"],
-                        "expiry": expiry.isoformat(),
-                        "state": "expired" if expiry < today else "current",
+                        "expiry": expiry_text,
+                        "state": state,
                     }
                 )
         return reqs, cells
 
-    @staticmethod
     def _requirement_errors(
-        conn: Connection, values: dict[str, str], exclude_id: int = 0
+        self, conn: Connection, values: dict[str, str], exclude_id: int = 0
     ) -> list[str]:
         errors = [
             f"{k} is empty; enter it — it is never filled in for you."
@@ -79,9 +97,17 @@ class TrainingMatrixMixin(PageMixin):
             if not values.get(k, "")
         ]
         interval = values.get("interval_days", "")
-        if interval and not (interval.isdigit() and int(interval) > 0):
-            errors.append(
-                f"interval_days '{interval}' is not a positive whole number of days."
+        if interval:
+            # Shared interval reading: leading zeros are padding,
+            # zero in any script and a superscript refuse by name,
+            # and an interval putting the expiry past the calendar
+            # refuses instead of bricking the matrix page.
+            errors += interval_days_errors(
+                interval,
+                self.today_fn().isoformat(),
+                "interval_days",
+                "expiry",
+                "",
             )
         for r in conn.execute(
             "SELECT id, requirement_id, topic, withdrawn FROM training_requirements"
@@ -129,7 +155,7 @@ class TrainingMatrixMixin(PageMixin):
                 (
                     values["requirement_id"],
                     values["topic"],
-                    int(values["interval_days"]),
+                    interval_days_value(values["interval_days"]),
                     values["basis"],
                     values["decided_by"],
                 ),
@@ -275,7 +301,7 @@ class TrainingMatrixMixin(PageMixin):
                 " basis=?, correction_note=? WHERE id=?",
                 (
                     values["topic"],
-                    int(values["interval_days"]),
+                    interval_days_value(values["interval_days"]),
                     values["basis"],
                     note,
                     pk,

@@ -19,7 +19,7 @@ check record through the same validation.
 from typing import cast
 
 from .boards_common import share as ready_percent
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, interval_days_value
 from .fall_board_actions import CATEGORIES, FallBoardActionsMixin, board_state
 
 
@@ -212,7 +212,7 @@ class FallBoardMixin(FallBoardActionsMixin):
                 values["location"],
                 values["protection_system"],
                 values["competent_person"],
-                int(values["check_interval_days"]),
+                interval_days_value(values["check_interval_days"]),
                 values["opened_date"],
                 values["notes"],
             ),

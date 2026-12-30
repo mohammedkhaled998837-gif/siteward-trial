@@ -2,7 +2,7 @@
 
 Hand example: area with NUL, title with BEL, owner with ESC and
 basis with DEL are each refused naming the field and the U+ code,
-plan_items stays 0. Clean Arabic area/title/owner with a tab in
+plan_items stays 0. Clean English area/title/owner with a tab in
 the area and a two-line basis records, plan_items 1, both basis
 lines stored whole.
 """
@@ -96,18 +96,18 @@ class PlanControlCharsTests(unittest.TestCase):
             self.assertIn("Nothing was saved", body)
             self.assertEqual(self.count(), 0)
 
-    def test_clean_arabic_tab_and_two_line_basis_records(self):
+    def test_clean_name_tab_and_two_line_basis_records(self):
         status, _h, _b = self.item(
-            area="ساحة\t2288",
-            title="تفتيش عام2288",
-            owner="ليلى2288",
-            basis="سطر أول2288\nسطر ثان2288",
+            area="Yard\t2288",
+            title="General inspection2288",
+            owner="Layla2288",
+            basis="First line2288\nsecond line2288",
         )
         self.assertTrue(status.startswith("303"), status)
         self.assertEqual(self.count(), 1)
         self.assertEqual(
             self.sql("SELECT basis FROM plan_items"),
-            [("سطر أول2288\nسطر ثان2288",)],
+            [("First line2288\nsecond line2288",)],
         )
 
 

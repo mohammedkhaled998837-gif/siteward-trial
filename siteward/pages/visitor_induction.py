@@ -15,7 +15,15 @@ pending, never counted as acknowledged.
 from typing import cast
 
 from .boards_common import share as ack_percent
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_value,
+)
 from .visitor_induction_actions import (
     VisitorInductionActionsMixin,
     record_status,
@@ -182,7 +190,7 @@ class VisitorInductionMixin(VisitorInductionActionsMixin):
                 values["acknowledgement"],
                 values["ack_date"],
                 values["ack_method"],
-                int(values["validity_days"]),
+                interval_days_value(values["validity_days"]),
                 values["notes"],
             ),
         )

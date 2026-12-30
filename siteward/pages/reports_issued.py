@@ -89,6 +89,13 @@ class ReportsIssuedMixin(ReportsBaseMixin):
                 "for a period that has not happened cannot be "
                 "issued. Nothing was saved."
             )
+        elif end > self.today_fn().isoformat():
+            errors.append(
+                f"The period {start} to {end} has not finished "
+                f"(today is {self.today_fn().isoformat()}); issuing "
+                "freezes the figures, so a period still running "
+                "cannot be issued yet. Nothing was saved."
+            )
         elif kind == "monthly":
             first = date.fromisoformat(start)
             month_end = date(

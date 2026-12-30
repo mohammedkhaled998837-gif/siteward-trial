@@ -178,6 +178,11 @@ class ExcavationsActionsMixin(PageMixin):
                 f"inspected_date {values['inspected_date']} is before "
                 f"the excavation was opened ({excavation['opened_date']})."
             )
+        future = self.future_event_date_error(
+            values["inspected_date"], "inspected_date"
+        )
+        if future:
+            errors.append(future)
         if values["result"] and values["result"] not in (
             "safe_to_enter",
             "hazard_found",
@@ -214,22 +219,13 @@ class ExcavationsActionsMixin(PageMixin):
     def _inspection_withdraw(
         self, conn: Connection, excavation: Row, f: Fields, form: str
     ) -> Response:
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
+        reason, actor, event_date, errors = self._withdraw_fields(f)
         inspection_id = f.get("inspection_id", "").strip()
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("inspection_id", inspection_id),
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
+        if not inspection_id:
+            errors.insert(
+                0,
+                "inspection_id is empty; enter it — it is never filled in for you.",
             )
-            if not v
-        ]
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
         inspection = None
         if (
             inspection_id.isascii()
@@ -296,6 +292,9 @@ class ExcavationsActionsMixin(PageMixin):
             errors.append(
                 f"event_date '{values['event_date']}' is not a valid YYYY-MM-DD date."
             )
+        future = self.future_event_date_error(values["event_date"])
+        if future:
+            errors.append(future)
         if errors:
             return self._excavation_refusal(excavation, errors)
         note = (

@@ -66,6 +66,16 @@ class ExposureMixin(ExposureIoMixin, ExposureDetailMixin):
                 f"sampled_date '{values['sampled_date']}' is not a valid "
                 "YYYY-MM-DD date."
             )
+        elif values["sampled_date"] > self.today_fn().isoformat():
+            # A sample records a measurement already taken: dated
+            # after today (one day late is the usual typo) it counts
+            # as a live result before anyone sampled anything.
+            errors.append(
+                f"sampled_date {values['sampled_date']} is after today "
+                f"{self.today_fn().isoformat()}; a sample is recorded "
+                "after it is taken, so enter the date it was sampled. "
+                "Nothing was saved."
+            )
         elif site is not None:
             problem = self.lifecycle_error(site, values["sampled_date"], "sample")
             if problem:

@@ -262,6 +262,13 @@ class ToolboxMixin(ToolboxDetailMixin):
             errors.append("Talk date is required — it is never filled in.")
         elif not self.valid_date(talk_date):
             errors.append(f"Talk date '{talk_date}' is not a valid YYYY-MM-DD date.")
+        elif talk_date > self.today_fn().isoformat():
+            errors.append(
+                f"Talk date {talk_date} is after today "
+                f"{self.today_fn().isoformat()}; a talk is recorded "
+                "with who attended, so it cannot be dated in the "
+                "future. Nothing was saved."
+            )
         topic, presenter, notes = self._talk_fields(f, errors)
         roster: list[Row] = []
         present: set[int] = set()

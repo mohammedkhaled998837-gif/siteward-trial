@@ -7,7 +7,7 @@ import csv
 import io
 from datetime import date, timedelta
 
-from .common import Connection, Fields, Files, Response, Row
+from .common import Connection, Fields, Files, Response, Row, interval_days_value
 from .drills_actions import csv_cell
 from .person_board_common import ReasonErrorsMixin
 
@@ -50,19 +50,46 @@ class EmergencyCardActionsMixin(ReasonErrorsMixin):
                 f"verified_date '{values['verified_date']}' is not a "
                 "valid YYYY-MM-DD date."
             )
+        elif (
+            values["verified_date"]
+            and date.fromisoformat(values["verified_date"]) > self.today_fn()
+        ):
+            # Numbers are verified on a day that happened: dated
+            # after today (one day late is the usual typo) it
+            # records a verification nobody has done and pushes
+            # the next review out past its real due date.
+            errors.append(
+                f"verified_date {values['verified_date']} is after "
+                f"today {self.today_fn().isoformat()}; enter the "
+                "date the numbers were verified."
+            )
         interval = values["review_interval_days"]
-        if interval and (not interval.isdigit() or not interval.strip("0")):
+        # Decimal digits in any script count and leading zeros are
+        # padding, not size; a superscript is a digit int() cannot
+        # read, and an Arabic-Indic zero is still zero.
+        if interval and (not interval.isdecimal() or interval_days_value(interval) < 1):
             errors.append(
                 f"review_interval_days '{interval}' is not a whole "
                 "number of days of at least 1; enter the review "
                 "interval your site uses."
             )
-        elif interval and len(interval.lstrip("0")) > 7:
-            errors.append(
-                f"review_interval_days '{interval}' puts the next "
-                "review beyond a recordable date; enter the review "
-                "interval your site uses."
-            )
+        elif interval:
+            # The next review must be a date the program can show;
+            # an interval that runs past the calendar is refused
+            # by name instead of breaking the card list.
+            try:
+                if interval_days_value(interval) > 9_999_999:
+                    raise OverflowError
+                if self.valid_date(values["verified_date"]):
+                    date.fromisoformat(values["verified_date"]) + timedelta(
+                        days=interval_days_value(interval)
+                    )
+            except OverflowError:
+                errors.append(
+                    f"review_interval_days '{interval}' puts the next "
+                    "review beyond a recordable date; enter the review "
+                    "interval your site uses."
+                )
         return errors
 
     # -- card correct / withdraw / restore ------------------------------
@@ -99,7 +126,7 @@ class EmergencyCardActionsMixin(ReasonErrorsMixin):
                 values["reporting_means"],
                 values["verified_date"],
                 values["verified_by"],
-                int(values["review_interval_days"]),
+                interval_days_value(values["review_interval_days"]),
                 self._note(card["correction_note"], note),
                 card["id"],
             ),

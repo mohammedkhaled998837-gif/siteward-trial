@@ -26,7 +26,15 @@ from datetime import date
 from urllib.parse import quote
 
 from .boards_common import share as _share
-from .common import Connection, Fields, Files, PageMixin, Response, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    PageMixin,
+    Response,
+    esc,
+    written_whole_value,
+)
 from .drills_actions import csv_cell
 
 
@@ -142,7 +150,7 @@ class HazardBoardMixin(PageMixin):
                 )
                 return None, None, self.html("Hazard board", body)
             return date.fromisoformat(text), None, None
-        if not age_text.isdigit():
+        if not age_text.isdecimal():
             body = (
                 self.errors_block(
                     [
@@ -157,7 +165,7 @@ class HazardBoardMixin(PageMixin):
                 + "<p><a href='/hazard-board'>Hazard board</a></p>"
             )
             return None, None, self.html("Hazard board", body)
-        return date.fromisoformat(text), int(age_text), None
+        return date.fromisoformat(text), written_whole_value(age_text), None
 
     def hazard_board(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files

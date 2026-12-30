@@ -2,7 +2,12 @@
 
 from .. import store
 from .common import Connection, Fields, Files, Response, Row
-from .equipment_common import EquipmentBaseMixin, _parse_date
+from .equipment_common import (
+    EquipmentBaseMixin,
+    inspection_errors,
+    inspection_fields,
+    record_inspection,
+)
 
 
 class EquipmentInspectionsMixin(EquipmentBaseMixin):
@@ -18,11 +23,7 @@ class EquipmentInspectionsMixin(EquipmentBaseMixin):
     ) -> Response:
         item = self._item(conn, pk)
         errors: list[str] = []
-        when_text = f.get("inspection_date", "").strip()
-        when = _parse_date(when_text)
-        inspector = f.get("inspector", "").strip()
-        result = f.get("result", "").strip()
-        notes = f.get("notes", "").strip()
+        when_text, when, inspector, result, notes = inspection_fields(f)
         if item is None:
             errors.append("Equipment item not found.")
         elif item["retired_reason"]:
@@ -30,41 +31,20 @@ class EquipmentInspectionsMixin(EquipmentBaseMixin):
                 f"{item['item_id']} is retired ({item['retired_reason']}); "
                 "restore it before recording an inspection."
             )
-        if when is None:
-            errors.append(f"inspection_date '{when_text}' is not a YYYY-MM-DD date.")
-        elif when > self.today_fn():
-            errors.append(
-                f"inspection_date {when_text} is in the future; an "
-                "inspection is recorded after it happens, nothing was saved."
-            )
-        if not inspector:
-            errors.append("inspector is required — who inspected it.")
-        elif len(inspector) > 200:
-            errors.append(
-                f"inspector is too long: {len(inspector)} characters; limit 200."
-            )
-        if result not in ("pass", "fail"):
-            errors.append(
-                "result must be chosen explicitly: pass or fail; no result "
-                "is preselected and nothing was saved."
-            )
-        if len(notes) > 10000:
-            errors.append(f"notes are too long: {len(notes)} characters; limit 10000.")
+        inspection_errors(
+            errors,
+            today=self.today_fn(),
+            when_text=when_text,
+            when=when,
+            inspector=inspector,
+            inspector_required="inspector is required — who inspected it.",
+            result=result,
+            notes=notes,
+        )
         if errors:
             return self._refuse(errors)
         assert item is not None and when is not None
-        conn.execute(
-            "INSERT INTO equipment_inspections(item_id,inspection_date,"
-            "inspector,result,notes) VALUES(?,?,?,?,?)",
-            (item["id"], when.isoformat(), inspector, result, notes),
-        )
-        store.audit(
-            conn,
-            "equipment",
-            item["item_id"],
-            f"inspection {result}",
-            f"{when.isoformat()} by {inspector}",
-        )
+        record_inspection(conn, item, when, inspector, result, notes)
         return self.redirect("/equipment")
 
     def equipment_inspection_void(

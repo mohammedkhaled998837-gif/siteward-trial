@@ -8,6 +8,7 @@ sample with a reason — each step kept in the sample history.
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
+from .app_helpers import withdraw_restore_form
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .exposure_io import _percent, _status
 
@@ -104,22 +105,10 @@ class ExposureDetailMixin(PageMixin):
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Correct</button></form>"
-                "<form method='post' class='card'><h2>Withdraw sample</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw sample")
             )
         else:
-            body += (
-                "<form method='post' class='card'><h2>Restore sample</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore sample")
         body += (
             "<h2>History</h2><table><tr><th>Date</th><th>Event</th>"
             "<th>Detail</th></tr>"
@@ -253,6 +242,9 @@ class ExposureDetailMixin(PageMixin):
         ]
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid date.")
+            future = self.future_event_date_error(event_date)
+            if future:
+                errors.append(future)
         return reason, actor, event_date, errors
 
     def _exposure_correct(self, conn: Connection, row: Row, f: Fields) -> Response:

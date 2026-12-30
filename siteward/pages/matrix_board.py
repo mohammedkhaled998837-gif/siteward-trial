@@ -13,7 +13,10 @@ that date — a cell takes the latest active training record
 trained on or before the date, expiry is that date plus the
 entered interval, and no such record is missing, never
 current — with the coverage share in Decimal (undefined when
-there are no cells). Withdrawn requirements and records
+there are no cells). A worker whose recorded hire date is
+after the entered date was not employed then and enters no
+cell; a blank hire date is unknown and stays counted.
+Withdrawn requirements and records
 trained after the entered date are counted apart, and the
 oldest expired cell and the next expiry are named. Correcting
 a requirement on the matrix screen moves the board.
@@ -47,14 +50,18 @@ class _TopicRow(TypedDict):
 class MatrixBoardMixin(BoardCommonMixin):
     def _matrix_board_data(
         self, conn: Connection, asof: date
-    ) -> tuple[list[_TopicRow], int, int, list[tuple[date, str, str]]]:
+    ) -> tuple[list[_TopicRow], int, int, list[tuple[date, str, str]], int]:
         reqs = conn.execute(
             "SELECT * FROM training_requirements WHERE withdrawn=0 ORDER BY topic, id"
         ).fetchall()
         withdrawn = conn.execute(
             "SELECT COUNT(*) FROM training_requirements WHERE withdrawn=1"
         ).fetchone()[0]
-        workers = conn.execute("SELECT * FROM workers ORDER BY employee_id").fetchall()
+        workers = conn.execute(
+            "SELECT * FROM workers WHERE hire_date='' OR hire_date<=? "
+            "ORDER BY employee_id",
+            (asof.isoformat(),),
+        ).fetchall()
         records = conn.execute(
             "SELECT * FROM training_records WHERE withdrawn=0"
             " AND superseded_by='' ORDER BY training_date, id"
@@ -101,7 +108,7 @@ class MatrixBoardMixin(BoardCommonMixin):
                 }
             )
         named = sorted(expired_cells)[:1] + sorted(current_expiries)[:1]
-        return rows, int(withdrawn), after, named
+        return rows, int(withdrawn), after, named, len(workers)
 
     def _matrix_board_asof(
         self, q: Fields, *, csv_export: bool
@@ -160,7 +167,7 @@ class MatrixBoardMixin(BoardCommonMixin):
                 + "</table>"
             )
             return self.html("Matrix board", body)
-        rows, withdrawn, after, named = self._matrix_board_data(conn, asof)
+        rows, withdrawn, after, named, workers = self._matrix_board_data(conn, asof)
         cells = sum(r["workers"] for r in rows)
         current = sum(r["current"] for r in rows)
         expired = sum(r["expired"] for r in rows)
@@ -213,7 +220,7 @@ class MatrixBoardMixin(BoardCommonMixin):
         if bad is not None:
             return bad
         assert asof is not None
-        rows, _withdrawn, _after, _named = self._matrix_board_data(conn, asof)
+        rows, _withdrawn, _after, _named, _workers = self._matrix_board_data(conn, asof)
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(

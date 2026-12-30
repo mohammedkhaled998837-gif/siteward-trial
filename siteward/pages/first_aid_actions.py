@@ -16,6 +16,7 @@ from .common import (
     Response,
     Row,
     interval_days_errors,
+    interval_days_value,
 )
 from .drills_actions import csv_cell
 
@@ -125,6 +126,16 @@ class FirstAidActionsMixin(PageMixin):
                 f"checked_date {values['checked_date']} is before "
                 f"the kit was placed ({kit['placed_date']})."
             )
+        elif values["checked_date"] > self.today_fn().isoformat():
+            # A kit is checked on a day that happened: dated after
+            # today (one day late is the usual typo) it records a
+            # check nobody has done and pushes the next due date
+            # out past the real one.
+            errors.append(
+                f"checked_date {values['checked_date']} is after "
+                f"today {self.today_fn().isoformat()}; enter the "
+                "date the kit was checked."
+            )
         if values["result"] and values["result"] not in ("complete", "missing"):
             errors.append(
                 f"result '{values['result']}' is not a check result; "
@@ -159,22 +170,12 @@ class FirstAidActionsMixin(PageMixin):
     def _check_withdraw(
         self, conn: Connection, kit: Row, f: Fields, form: str
     ) -> Response:
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
+        reason, actor, event_date, errors = self._withdraw_fields(f)
         check_id = f.get("check_id", "").strip()
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("check_id", check_id),
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
+        if not check_id:
+            errors.insert(
+                0, "check_id is empty; enter it — it is never filled in for you."
             )
-            if not v
-        ]
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
         check = None
         if check_id.isascii() and check_id.isdigit() and len(check_id) <= 18:
             check = cast(
@@ -228,11 +229,14 @@ class FirstAidActionsMixin(PageMixin):
             errors.append(
                 f"event_date '{values['event_date']}' is not a valid YYYY-MM-DD date."
             )
+        future = self.future_event_date_error(values["event_date"])
+        if future:
+            errors.append(future)
         if errors:
             return self._kit_refusal(kit, errors)
         note = (
             f"check_interval_days {kit['check_interval_days']} -> "
-            f"{int(values['check_interval_days'])} on "
+            f"{interval_days_value(values['check_interval_days'])} on "
             f"{values['event_date']} by {values['actor']}: "
             f"{values['reason']}"
         )
@@ -242,7 +246,7 @@ class FirstAidActionsMixin(PageMixin):
             (
                 values["location"],
                 values["contents"],
-                int(values["check_interval_days"]),
+                interval_days_value(values["check_interval_days"]),
                 note,
                 kit["id"],
             ),

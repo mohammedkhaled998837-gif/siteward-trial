@@ -16,7 +16,16 @@ from datetime import date, timedelta
 from .committee_common import _csv_cell, _empty_field_errors, _next_due
 from .committee_csv import CommitteeCsvMixin
 from .committee_detail import CommitteeDetailMixin
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_value,
+    recorded_site,
+)
 
 __all__ = ["CommitteeMixin", "_csv_cell", "_next_due"]
 
@@ -106,7 +115,10 @@ class CommitteeMixin(CommitteeDetailMixin, CommitteeCsvMixin):
             (k, values[k]) for k in ("meeting_id", "site_id", "meeting_date", "chair")
         )
         cadence = values["cadence_days"]
-        if not cadence.isdigit() or not cadence.strip("0"):
+        # Decimal digits in any script count and leading zeros are
+        # padding, not size; a superscript is a digit int() cannot
+        # read, and an Arabic-Indic zero is still zero.
+        if not cadence.isdecimal() or interval_days_value(cadence) < 1:
             errors.append(
                 f"cadence_days '{cadence}' is not a whole number of "
                 "days of at least 1; enter the cadence your committee "
@@ -117,10 +129,10 @@ class CommitteeMixin(CommitteeDetailMixin, CommitteeCsvMixin):
             # show; a cadence that runs past the calendar is
             # refused by name instead of breaking the list.
             try:
-                if len(cadence.lstrip("0")) > 7:
+                if interval_days_value(cadence) > 9_999_999:
                     raise OverflowError
                 date.fromisoformat(values["meeting_date"]) + timedelta(
-                    days=int(cadence)
+                    days=interval_days_value(cadence)
                 )
             except OverflowError:
                 errors.append(
@@ -130,15 +142,23 @@ class CommitteeMixin(CommitteeDetailMixin, CommitteeCsvMixin):
                 )
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if values["meeting_date"] and not self.valid_date(values["meeting_date"]):
             errors.append(
                 f"meeting_date '{values['meeting_date']}' is not a "
                 "valid YYYY-MM-DD date."
+            )
+        elif values["meeting_date"] > self.today_fn().isoformat():
+            # A meeting records who was there and what was decided:
+            # dated after today (one day late is the usual typo) it
+            # reads held and pushes the next due date out before
+            # anyone has met.
+            errors.append(
+                f"meeting_date {values['meeting_date']} is after today "
+                f"{self.today_fn().isoformat()}; a meeting is recorded "
+                "after it is held, so enter the date it was held."
             )
         if site is not None and self.valid_date(values["meeting_date"]):
             problem = self.lifecycle_error(site, values["meeting_date"], "meeting")
@@ -155,7 +175,7 @@ class CommitteeMixin(CommitteeDetailMixin, CommitteeCsvMixin):
                     f"Meeting ID '{existing['meeting_id']}' is already "
                     "recorded; the same meeting is not recorded twice."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Safety committee meetings",
                 self.errors_block(errors)
@@ -166,10 +186,10 @@ class CommitteeMixin(CommitteeDetailMixin, CommitteeCsvMixin):
             "meeting_date, chair, cadence_days, notes) VALUES(?,?,?,?,?,?)",
             (
                 values["meeting_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["meeting_date"],
                 values["chair"],
-                int(cadence),
+                interval_days_value(cadence),
                 values["notes"],
             ),
         )

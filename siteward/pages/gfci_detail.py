@@ -7,6 +7,7 @@ real _gfci_refusal below overrides the stub in gfci_actions.py.
 
 from typing import TYPE_CHECKING
 
+from .app_helpers import withdraw_restore_form
 from .common import Connection, Fields, Files, Response, Row, esc
 from .gfci_actions import GfciActionsMixin, cap_flag, item_flags, last_test
 
@@ -145,25 +146,10 @@ class GfciDetailMixin(GfciActionsMixin):
                 "<label>Date (YYYY-MM-DD)</label>"
                 "<input name='event_date'>"
                 "<button>Correct</button></form>"
-                "<form method='post' class='card'>"
-                "<h2>Withdraw item</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label>"
-                "<input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw item")
             )
         else:
-            body += (
-                "<form method='post' class='card'><h2>Restore item</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label>"
-                "<input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore item")
         for test in tests:
             form = "restore_test" if test["withdrawn"] else "withdraw_test"
             label = "Restore" if test["withdrawn"] else "Withdraw"

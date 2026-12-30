@@ -1,0 +1,13 @@
+# Text files are stored with LF endings on every platform, so a
+# checkout on Windows does not rewrite the whole tree as CRLF.
+* text=auto eol=lf
+
+# CSV files are import fixtures, not source text: some carry CRLF
+# endings or Windows-1256 bytes on purpose, and the import tests read
+# them byte for byte. Never normalise them.
+*.csv -text
+
+# Photos used by the inspection tests are binary.
+*.jpg binary
+*.jpeg binary
+*.png binary

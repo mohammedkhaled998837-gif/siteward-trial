@@ -22,12 +22,13 @@ heat screens moves the board.
 
 import csv
 import io
+from datetime import datetime
 from typing import cast
 from urllib.parse import quote
 
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
-from .common import MOMENT_FMT, Connection, Fields, Files, Response, Row, esc
+from .common import MOMENT_FMT, Connection, Fields, Files, Response, Row, esc, moment
 from .drills_actions import csv_cell
 from .heat_actions import heat_band_for, heat_effective
 
@@ -49,6 +50,22 @@ class _Site:
         return _share(self.in_band, self.live)
 
 
+def _measured_moment(text: str) -> datetime | None:
+    """The moment a stored reading names.
+
+    New readings store the strict YYYY-MM-DD HH:MM text; a
+    record stored without its zeros before that check still
+    counts at its real moment instead of ordering by its text.
+    """
+    parsed = moment(text)
+    if parsed is not None:
+        return parsed
+    try:
+        return datetime.strptime(text, MOMENT_FMT)
+    except ValueError:
+        return None
+
+
 class HeatBoardMixin(BoardCommonMixin):
     def _heat_board_band(self, bands: list[Row], reading: Row) -> Row | None:
         return heat_band_for(bands, reading)
@@ -63,11 +80,21 @@ class HeatBoardMixin(BoardCommonMixin):
             list[Row], conn.execute("SELECT * FROM heat_bands ORDER BY id").fetchall()
         )
         after = 0
-        rows = conn.execute(
-            "SELECT * FROM heat_readings ORDER BY measured_at, id"
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM heat_readings ORDER BY id").fetchall()
+        rows.sort(
+            key=lambda row: (
+                _measured_moment(str(row["measured_at"])) or datetime.min,
+                int(row["id"]),
+            )
+        )
+        as_of_moment = moment(as_of) if as_of is not None else None
         for row in rows:
-            if as_of is not None and row["measured_at"] > as_of:
+            measured = _measured_moment(str(row["measured_at"]))
+            if (
+                as_of_moment is not None
+                and measured is not None
+                and measured > as_of_moment
+            ):
                 after += 1
                 continue
             site = sites.get(int(row["site_id"]))

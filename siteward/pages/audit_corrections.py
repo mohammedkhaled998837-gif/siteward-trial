@@ -18,10 +18,22 @@ class AuditCorrectionsMixin(PageMixin):
     ) -> Response:
         # Permit close/cancel history shows the entered closed_at,
         # including rows audited before it was part of the detail.
+        # The permit's current closed_at belongs to its latest
+        # close only: an earlier close (reopened since) must not
+        # borrow the later date.
         permit_closed: dict[str, str] = {
             r["permit_id"]: r["closed_at"]
             for r in conn.execute(
                 "SELECT permit_id, closed_at FROM permits WHERE closed_at<>''"
+            )
+        }
+        latest_close: dict[str, int] = {
+            r["entity_id"]: r["latest_id"]
+            for r in conn.execute(
+                "SELECT entity_id, MAX(id) AS latest_id FROM audit_log "
+                "WHERE entity='permit' AND event IN "
+                "('closed','cancelled','cancelled_retained','terminated') "
+                "GROUP BY entity_id"
             )
         }
 
@@ -31,8 +43,7 @@ class AuditCorrectionsMixin(PageMixin):
             if (
                 r["entity"] == "permit"
                 and closed_at
-                and r["event"]
-                in ("closed", "cancelled", "cancelled_retained", "terminated")
+                and latest_close.get(r["entity_id"]) == r["id"]
                 and closed_at not in text
             ):
                 text = f"closed_at: {closed_at} — {text}"

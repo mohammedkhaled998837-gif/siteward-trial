@@ -141,6 +141,9 @@ class CommitteeActionsMixin(CommitteeCommonMixin):
         )
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+            future = self.future_event_date_error(event_date)
+            if future:
+                errors.append(future)
         if form == "withdraw" and m["withdrawn"]:
             errors.append(f"Meeting {m['meeting_id']} is already withdrawn.")
         if form == "restore" and not m["withdrawn"]:

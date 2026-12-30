@@ -61,9 +61,15 @@ __all__ = [
 ]
 
 
-# Arabic-Indic and Extended Arabic-Indic digits, read as ASCII.
-# The one definition every reader of typed numbers shares.
-ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+# Arabic-Indic (U+0660-U+0669) and Extended Arabic-Indic
+# (U+06F0-U+06F9) digits, read as ASCII. The one definition every
+# reader of typed numbers shares. Written as escapes so the program
+# text itself stays English; the characters read are unchanged.
+ARABIC_DIGITS = str.maketrans(
+    "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669"
+    "\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9",
+    "01234567890123456789",
+)
 
 
 def canonical_whole_number(value: str | None) -> str | None:

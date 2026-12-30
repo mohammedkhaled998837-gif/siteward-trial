@@ -19,7 +19,7 @@ counted twice in an evacuation headcount.
 from datetime import datetime
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
 from .visitors_actions import _FMT, VisitorsActionsMixin, _moment, _status
 
 _KINDS = ("visitor", "contractor")
@@ -286,11 +286,9 @@ class VisitorsMixin(VisitorsActionsMixin):
             )
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if site is not None and entered is not None:
             problem = self.lifecycle_error(
                 site, values["entry_at"][:10], "visitor entry"
@@ -318,7 +316,7 @@ class VisitorsMixin(VisitorsActionsMixin):
                     f"since {present['entry_at']}; sign that entry "
                     "out first — one person is not counted twice."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Visitors & contractors",
                 self.errors_block(errors)
@@ -330,7 +328,7 @@ class VisitorsMixin(VisitorsActionsMixin):
             "induction_by, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
                 values["entry_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["person_name"],
                 values["kind"],
                 values["company"],

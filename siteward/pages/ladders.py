@@ -20,7 +20,8 @@ from .. import store
 from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
-from .equipment import _parse_date, _validate_item, equipment_state
+from .equipment import _validate_item, equipment_state
+from .equipment_common import inspection_errors, inspection_fields, record_inspection
 
 
 def _is_ladder(item: Row) -> bool:
@@ -290,11 +291,7 @@ class LaddersMixin(PageMixin):
             "SELECT * FROM equipment_items WHERE id=?", (int(pk),)
         ).fetchone()
         errors: list[str] = []
-        when_text = f.get("inspection_date", "").strip()
-        when = _parse_date(when_text)
-        inspector = f.get("inspector", "").strip()
-        result = f.get("result", "").strip()
-        notes = f.get("notes", "").strip()
+        when_text, when, inspector, result, notes = inspection_fields(f)
         if item is None:
             errors.append("Ladder not found.")
         elif not _is_ladder(item):
@@ -308,46 +305,24 @@ class LaddersMixin(PageMixin):
                 f"{item['item_id']} is retired ({item['retired_reason']}); "
                 "restore it before recording an inspection."
             )
-        if when is None:
-            errors.append(f"inspection_date '{when_text}' is not a YYYY-MM-DD date.")
-        elif when > self.today_fn():
-            errors.append(
-                f"inspection_date {when_text} is in the future; an "
-                "inspection is recorded after it happens, nothing was saved."
-            )
-        if not inspector:
-            errors.append("inspector is required — the competent person.")
-        elif len(inspector) > 200:
-            errors.append(
-                f"inspector is too long: {len(inspector)} characters; limit 200."
-            )
-        if result not in ("pass", "fail"):
-            errors.append(
-                "result must be chosen explicitly: pass or fail; no result "
-                "is preselected and nothing was saved."
-            )
-        elif result == "fail" and not notes:
-            errors.append(
+        inspection_errors(
+            errors,
+            today=self.today_fn(),
+            when_text=when_text,
+            when=when,
+            inspector=inspector,
+            inspector_required="inspector is required — the competent person.",
+            result=result,
+            notes=notes,
+            fail_notes_error=(
                 "A failed ladder is tagged Do Not Use, so the defect is "
                 "required in notes — what is wrong with it; nothing was saved."
-            )
-        if len(notes) > 10000:
-            errors.append(f"notes are too long: {len(notes)} characters; limit 10000.")
+            ),
+        )
         if errors:
             return self._ladder_refuse(errors)
         assert item is not None and when is not None
-        conn.execute(
-            "INSERT INTO equipment_inspections(item_id,inspection_date,"
-            "inspector,result,notes) VALUES(?,?,?,?,?)",
-            (item["id"], when.isoformat(), inspector, result, notes),
-        )
-        store.audit(
-            conn,
-            "equipment",
-            item["item_id"],
-            f"inspection {result}",
-            f"{when.isoformat()} by {inspector}",
-        )
+        record_inspection(conn, item, when, inspector, result, notes)
         return self.redirect("/ladders")
 
     def ladder_inspection_void(

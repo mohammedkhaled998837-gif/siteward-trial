@@ -21,7 +21,18 @@ interval entered.
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .app_helpers import withdraw_restore_form
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    interval_days_value,
+    site_id_error,
+)
 from .first_aid_actions import (
     FirstAidActionsMixin,
     kit_flags,
@@ -225,6 +236,16 @@ class FirstAidMixin(FirstAidActionsMixin):
             errors.append(
                 f"placed_date '{values['placed_date']}' is not a valid YYYY-MM-DD date."
             )
+        elif values["placed_date"] > self.today_fn().isoformat():
+            # A kit is placed on a day that happened: dated after
+            # today (one day late is the usual typo) it records a
+            # kit nobody has placed and pushes its first check
+            # due date out past the real one.
+            errors.append(
+                f"placed_date {values['placed_date']} is after "
+                f"today {self.today_fn().isoformat()}; enter the "
+                "date the kit was placed."
+            )
         if self.valid_date(values["placed_date"]):
             errors += kit_interval_errors(
                 values["check_interval_days"], values["placed_date"]
@@ -235,28 +256,14 @@ class FirstAidMixin(FirstAidActionsMixin):
                 "your site uses — none is preselected."
             )
         if values["site_id"]:
-            site = None
-            if (
-                values["site_id"].isascii()
-                and values["site_id"].isdigit()
-                and len(values["site_id"]) <= 18
-            ):
-                site = conn.execute(
-                    "SELECT * FROM sites WHERE id=?",
-                    (int(values["site_id"]),),
-                ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
-        if values["kit_id"]:
-            existing = conn.execute(
-                "SELECT kit_id FROM first_aid_kits WHERE lower(kit_id)=lower(?)",
-                (values["kit_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Kit ID '{existing['kit_id']}' is already "
-                    "recorded; the same kit is not recorded twice."
-                )
+            site_error = site_id_error(conn, values["site_id"])
+            if site_error:
+                errors.append(site_error)
+        duplicate = duplicate_id_error(
+            conn, "first_aid_kits", "kit_id", values["kit_id"], "Kit ID", "kit"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if errors:
             return self.html(
                 "First-aid kits",
@@ -274,7 +281,7 @@ class FirstAidMixin(FirstAidActionsMixin):
                 values["contents"],
                 values["responsible"],
                 values["placed_date"],
-                int(values["check_interval_days"]),
+                interval_days_value(values["check_interval_days"]),
                 values["notes"],
             ),
         )
@@ -382,25 +389,10 @@ class FirstAidMixin(FirstAidActionsMixin):
                 "<label>Date (YYYY-MM-DD)</label>"
                 "<input name='event_date'>"
                 "<button>Correct</button></form>"
-                "<form method='post' class='card'>"
-                "<h2>Withdraw kit</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label>"
-                "<input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw kit")
             )
         else:
-            body += (
-                "<form method='post' class='card'><h2>Restore kit</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label>"
-                "<input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore kit")
         for check in checks:
             form = "restore_check" if check["withdrawn"] else "withdraw_check"
             label = "Restore" if check["withdrawn"] else "Withdraw"

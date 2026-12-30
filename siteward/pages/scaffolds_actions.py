@@ -23,6 +23,17 @@ def next_due(scaffold: Row, latest: Row | None) -> str:
         return "after 9999-12-31"
 
 
+def scaffold_future_error(field: str, value: str, today: str) -> str | None:
+    """Erecting and inspecting already happened; tomorrow is a typo."""
+    if value > today:
+        return (
+            f"{field} {value} is after today {today}; it records "
+            "something that already happened, so it cannot be dated "
+            "tomorrow."
+        )
+    return None
+
+
 def scaffold_status(scaffold: Row, latest: Row | None, today: str) -> str:
     if scaffold["withdrawn"]:
         return "withdrawn"
@@ -109,6 +120,14 @@ class ScaffoldsActionsMixin(PageMixin):
                 f"inspected_date {values['inspected_date']} is before "
                 f"the erected date {scaffold['erected_date']}."
             )
+        elif values["inspected_date"]:
+            future = scaffold_future_error(
+                "inspected_date",
+                values["inspected_date"],
+                self.today_fn().isoformat(),
+            )
+            if future:
+                errors.append(future)
         if values["inspected_date"] and values["competent_person"]:
             duplicate = conn.execute(
                 "SELECT id FROM scaffold_inspections WHERE scaffold_pk=? "
@@ -204,21 +223,9 @@ class ScaffoldsActionsMixin(PageMixin):
 
     def _scaffold_correct(self, conn: Connection, scaffold: Row, f: Fields) -> Response:
         value = f.get("inspection_interval_days", "").strip()
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
-            )
-            if not v
-        ]
-        errors += self._scaffold_interval_errors(value, scaffold["erected_date"])
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+        reason, actor, event_date, errors = self._withdraw_fields(
+            f, self._scaffold_interval_errors(value, scaffold["erected_date"])
+        )
         if errors:
             return self._scaffold_refusal(scaffold, errors)
         note = (

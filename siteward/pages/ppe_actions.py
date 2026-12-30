@@ -52,6 +52,21 @@ class PpeActionsMixin(PageMixin):
     def _ppe_refusal(self, issue: Row, errors: list[str]) -> Response:
         raise NotImplementedError
 
+    def _ppe_future_error(self, field: str, value: str) -> list[str]:
+        # Issuing, replacing and returning PPE all happened, so a
+        # date typed after today (one day late is the usual typo)
+        # is refused naming the date and today.
+        today = self.today_fn().isoformat()
+        if self.valid_date(value) and value > today:
+            return [
+                (
+                    f"{field} {value} is after today ({today}); "
+                    "it records something that happened, so it "
+                    "cannot be dated in the future. Nothing was saved."
+                )
+            ]
+        return []
+
     def _ppe_action(self, conn: Connection, issue: Row, f: Fields) -> Response:
         form = f.get("form", "")
         status = issue_status(issue)
@@ -97,6 +112,7 @@ class PpeActionsMixin(PageMixin):
                 f"issued_date '{values['issued_date']}' is not a valid YYYY-MM-DD date."
             )
         if self.valid_date(values["issued_date"]):
+            errors += self._ppe_future_error("issued_date", values["issued_date"])
             errors += ppe_interval_errors(
                 values["replacement_interval_days"], values["issued_date"]
             )
@@ -155,11 +171,13 @@ class PpeActionsMixin(PageMixin):
         ]
         if returned and not self.valid_date(returned):
             errors.append(f"returned_date '{returned}' is not a valid YYYY-MM-DD date.")
-        elif returned and returned < issue["issued_date"]:
-            errors.append(
-                f"returned_date {returned} is before the issued "
-                f"date {issue['issued_date']}."
-            )
+        elif returned:
+            errors += self._ppe_future_error("returned_date", returned)
+            if returned < issue["issued_date"]:
+                errors.append(
+                    f"returned_date {returned} is before the issued "
+                    f"date {issue['issued_date']}."
+                )
         if errors:
             return self._ppe_refusal(issue, errors)
         conn.execute(
@@ -170,21 +188,9 @@ class PpeActionsMixin(PageMixin):
 
     def _ppe_correct(self, conn: Connection, issue: Row, f: Fields) -> Response:
         value = f.get("replacement_interval_days", "").strip()
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
-            )
-            if not v
-        ]
-        errors += ppe_interval_errors(value, issue["issued_date"])
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+        reason, actor, event_date, errors = self._withdraw_fields(
+            f, ppe_interval_errors(value, issue["issued_date"])
+        )
         if errors:
             return self._ppe_refusal(issue, errors)
         note = (

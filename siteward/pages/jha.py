@@ -15,7 +15,17 @@ the review-due date; nothing is preselected.
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .app_helpers import withdraw_restore_form
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    written_id_value,
+)
 from .jha_actions import CONTROL_KINDS, JhaActionsMixin
 
 
@@ -113,14 +123,19 @@ class JhaMixin(JhaActionsMixin):
         ]
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
+            site_number = written_id_value(values["site_id"])
+            if site_number is not None:
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (site_number,)
+                ).fetchone()
             if site is None:
                 errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
         for k in ("prepared_date", "review_due_date"):
             if values[k] and not self.valid_date(values[k]):
                 errors.append(f"{k} '{values[k]}' is not a valid YYYY-MM-DD date.")
+        future = self.future_event_date_error(values["prepared_date"], "prepared_date")
+        if future:
+            errors.append(future)
         if (
             self.valid_date(values["prepared_date"])
             and self.valid_date(values["review_due_date"])
@@ -134,17 +149,17 @@ class JhaMixin(JhaActionsMixin):
             problem = self.lifecycle_error(site, values["prepared_date"], "JHA")
             if problem:
                 errors.append(problem)
-        if values["jha_id"]:
-            existing = conn.execute(
-                "SELECT jha_id FROM job_hazard_analyses WHERE lower(jha_id)=lower(?)",
-                (values["jha_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"JHA ID '{existing['jha_id']}' is already recorded; "
-                    "the same analysis is not recorded twice. Open it "
-                    "and revise it instead."
-                )
+        duplicate = duplicate_id_error(
+            conn,
+            "job_hazard_analyses",
+            "jha_id",
+            values["jha_id"],
+            "JHA ID",
+            "analysis",
+            extra=" Open it and revise it instead.",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if errors:
             return self.html(
                 "Job hazard analyses",
@@ -157,7 +172,7 @@ class JhaMixin(JhaActionsMixin):
             "VALUES(?,?,?,?,?,?,?)",
             (
                 values["jha_id"],
-                int(values["site_id"]),
+                site["id"] if site is not None else 0,
                 values["task"],
                 values["location"],
                 values["prepared_by"],
@@ -299,23 +314,9 @@ class JhaMixin(JhaActionsMixin):
                 "<button>Start revision</button></form>"
             )
         if j["status"] != "withdrawn":
-            body += (
-                "<form method='post' class='card'><h2>Withdraw</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Withdraw</button></form>"
-            )
+            body += withdraw_restore_form("withdraw", "Withdraw")
         else:
-            body += (
-                "<form method='post' class='card'><h2>Restore</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore")
         body += (
             "<h2>Revision history</h2><table><tr><th>Revision</th>"
             "<th>Event</th><th>Actor</th><th>Date</th><th>Detail</th></tr>"

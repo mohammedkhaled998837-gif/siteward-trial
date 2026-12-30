@@ -63,7 +63,10 @@ class FirstAidBoard3512Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        # Setup records kits/checks dated up to 2027-02-20, so the
+        # recording day is that date; the board is read as of
+        # 2027-02-10 and must exclude what was placed after it.
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 20)))
         for name in ("Site A3512", "Site B3512", "Site C3512", "=D3512"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
             self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))

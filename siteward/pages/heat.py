@@ -18,6 +18,7 @@ no schedule is invented for it.
 from decimal import Decimal
 from typing import cast
 
+from .app_helpers import withdraw_restore_form
 from .common import Connection, Fields, Files, Response, Row, esc
 from .heat_actions import HeatActionsMixin, heat_effective, heat_status
 
@@ -238,20 +239,8 @@ class HeatMixin(HeatActionsMixin):
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Correct</button></form>"
-                "<form method='post' class='card'><h2>Withdraw reading</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw reading")
             )
         else:
-            body += (
-                "<form method='post' class='card'><h2>Restore reading</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore reading")
         return self.html(f"{reading['reading_id']} — heat reading", body)

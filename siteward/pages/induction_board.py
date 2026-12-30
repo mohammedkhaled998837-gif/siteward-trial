@@ -9,6 +9,9 @@ period, so the validity in days stays the one the manager entered
 for each visitor, and the board is read at a date the manager
 enters.  The optional expiring-within window in days is likewise
 entered by the manager; no window is assumed or preselected.
+An induction dated after the entered date is counted apart as
+after as-of and enters no live count; an acknowledgement dated
+after it is still pending then.
 """
 
 import csv
@@ -28,15 +31,23 @@ GROUPS = (
     "expires today",
     "in date",
     "withdrawn",
+    "after as-of",
 )
 
 
 def board_state(record: Row, asof: date) -> str:
+    if date.fromisoformat(record["induction_date"]) > asof:
+        return "after as-of"
     if record["withdrawn"]:
         return "withdrawn"
-    if record["acknowledgement"] != "acknowledged":
+    if record["acknowledgement"] != "acknowledged" or (
+        record["ack_date"] and date.fromisoformat(record["ack_date"]) > asof
+    ):
         return "pending acknowledgement"
-    through = date.fromisoformat(valid_through(record))
+    written = valid_through(record)
+    if written.startswith("after "):
+        return "in date"
+    through = date.fromisoformat(written)
     if through < asof:
         return "expired"
     if through == asof:
@@ -62,7 +73,12 @@ def days_left(record: Row, asof: date) -> int:
     # pending, expired or withdrawn record as in date.
     if board_state(record, asof) not in ("in date", "expires today"):
         return 0
-    return (date.fromisoformat(valid_through(record)) - asof).days
+    # Counted from the entered validity, so a stored validity
+    # past the calendar still counts instead of crashing.
+    return (
+        int(record["validity_days"])
+        + (date.fromisoformat(record["induction_date"]) - asof).days
+    )
 
 
 def board_note(record: Row, asof: date) -> str:
@@ -75,7 +91,7 @@ def board_note(record: Row, asof: date) -> str:
         return "expires today"
     if state == "in date":
         return f"{days_left(record, asof)} days left"
-    return "withdrawn"
+    return state
 
 
 def in_date_share(live: int, in_date: int) -> str:
@@ -150,7 +166,7 @@ class InductionBoardMixin(PageMixin):
             state = board_state(r, asof)
             counts[state] += 1
             grouped[state].append(r)
-            if state != "withdrawn":
+            if state not in ("withdrawn", "after as-of"):
                 site = sites.setdefault(
                     r["site_name"],
                     {
@@ -179,7 +195,9 @@ class InductionBoardMixin(PageMixin):
         grouped["pending acknowledgement"].sort(key=lambda r: -days_pending(r, asof))
         grouped["expired"].sort(key=lambda r: -days_expired(r, asof))
         grouped["in date"].sort(key=lambda r: days_left(r, asof))
-        live = sum(counts[name] for name in GROUPS if name != "withdrawn")
+        live = sum(
+            counts[name] for name in GROUPS if name not in ("withdrawn", "after as-of")
+        )
         in_date = counts["in date"] + counts["expires today"]
         site_rows = "".join(
             f"<tr><td>{esc(name)}</td><td>{s['live']}</td>"
@@ -209,7 +227,10 @@ class InductionBoardMixin(PageMixin):
             f" · expires today: {counts['expires today']}"
             f" · in date: {counts['in date']}"
             f" · in-date share: {in_date_share(live, in_date)}"
-            f" · withdrawn: {counts['withdrawn']}</div>" + form + "<h2>Per site</h2>"
+            f" · withdrawn: {counts['withdrawn']}"
+            f" · after as-of: {counts['after as-of']}</div>"
+            + form
+            + "<h2>Per site</h2>"
             "<table><tr><th>Site</th><th>Live</th><th>Pending</th>"
             "<th>Expired</th><th>Expires today</th><th>In date</th>"
             "<th>In-date share</th></tr>"

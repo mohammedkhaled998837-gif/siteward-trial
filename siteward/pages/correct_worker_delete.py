@@ -88,7 +88,36 @@ class CorrectWorkerDeleteMixin(PageMixin):
                     if n.strip()
                 )
             )
-            if live_cases or training or permits:
+            # PPE issues, toolbox attendance and equipment
+            # assignments name the employee ID as text too, and
+            # lone-worker shifts reference the worker row itself:
+            # deleting past any of them orphaned the register (or
+            # crashed on the foreign key) for a re-imported same
+            # ID to inherit.
+            text_registers = {
+                "PPE issue(s)": "ppe_issues",
+                "toolbox attendance row(s)": "toolbox_attendance",
+                "equipment assignment(s)": "equipment_assignments",
+            }
+            register_counts = {
+                label: sum(
+                    1
+                    for r in conn.execute(f"SELECT employee_id FROM {table}")
+                    if identity_key(r["employee_id"]) == key
+                )
+                for label, table in text_registers.items()
+            }
+            lone_shifts = conn.execute(
+                "SELECT COUNT(*) AS n FROM lone_worker_shifts WHERE worker_id=?",
+                (worker["id"],),
+            ).fetchone()["n"]
+            if (
+                live_cases
+                or training
+                or permits
+                or lone_shifts
+                or any(register_counts.values())
+            ):
                 attached: list[str] = []
                 if live_cases:
                     text = f"{len(live_cases)} injury case(s) ({recordable} recordable)"
@@ -103,6 +132,11 @@ class CorrectWorkerDeleteMixin(PageMixin):
                     attached.append(f"{training} training record(s)")
                 if permits:
                     attached.append(f"{permits} permit(s) naming them")
+                if lone_shifts:
+                    attached.append(f"{lone_shifts} lone-worker shift(s)")
+                for label, count in register_counts.items():
+                    if count:
+                        attached.append(f"{count} {label}")
                 guidance = (
                     "Correct the employee ID on the edit screen "
                     "instead — injury cases, training and permit "

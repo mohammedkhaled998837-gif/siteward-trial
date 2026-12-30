@@ -20,6 +20,16 @@ def ack_status(attendee: Row) -> str:
     return "withdrawn" if attendee["withdrawn"] else "live"
 
 
+def orientation_future_error(field: str, value: str, today: str) -> str | None:
+    if value > today:
+        return (
+            f"{field} {value} is after today {today}; a session "
+            "held or an acknowledgement given cannot be dated "
+            "tomorrow — nothing was saved."
+        )
+    return None
+
+
 class SubOrientationActionsMixin(ReasonErrorsMixin):
     # SubOrientationMixin provides these; declared for the checker.
     def _session(self, conn: Connection, pk: str) -> Row | None:
@@ -74,6 +84,12 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
                 errors.append(
                     f"ack_date '{values['ack_date']}' is not a valid YYYY-MM-DD date."
                 )
+            elif values["ack_date"] and (
+                problem := orientation_future_error(
+                    "ack_date", values["ack_date"], self.today_fn().isoformat()
+                )
+            ):
+                errors.append(problem)
             elif values["ack_date"] and values["ack_date"] < session["session_date"]:
                 errors.append(
                     f"ack_date {values['ack_date']} is before the "
@@ -106,6 +122,12 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
                 f"session_date '{values['session_date']}' is not a "
                 "valid YYYY-MM-DD date."
             )
+        elif values["session_date"] and (
+            problem := orientation_future_error(
+                "session_date", values["session_date"], self.today_fn().isoformat()
+            )
+        ):
+            errors.append(problem)
         elif values["session_date"]:
             early = conn.execute(
                 "SELECT attendee_id, ack_date FROM "

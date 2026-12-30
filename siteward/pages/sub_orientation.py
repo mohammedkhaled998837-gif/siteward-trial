@@ -16,10 +16,11 @@ acknowledged.
 from typing import cast
 
 from .boards_common import share
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
 from .sub_orientation_actions import (
     SubOrientationActionsMixin,
     ack_status,
+    orientation_future_error,
     session_status,
 )
 
@@ -148,13 +149,17 @@ class SubOrientationMixin(SubOrientationActionsMixin):
                 f"session_date '{values['session_date']}' is not a "
                 "valid YYYY-MM-DD date."
             )
+        elif values["session_date"] and (
+            problem := orientation_future_error(
+                "session_date", values["session_date"], self.today_fn().isoformat()
+            )
+        ):
+            errors.append(problem)
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if (
             site is not None
             and values["session_date"]
@@ -177,7 +182,7 @@ class SubOrientationMixin(SubOrientationActionsMixin):
                     "already recorded; the same session is not "
                     "recorded twice."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Subcontractor orientation",
                 self.errors_block(errors) + "<p><a href='/subcontractor-orientation'>"
@@ -189,7 +194,7 @@ class SubOrientationMixin(SubOrientationActionsMixin):
             "topics, notes) VALUES(?,?,?,?,?,?,?)",
             (
                 values["session_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["company_name"],
                 values["session_date"],
                 values["presenter"],

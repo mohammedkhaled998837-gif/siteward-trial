@@ -298,8 +298,15 @@ PLAN_SOURCES = {
 
 def plan_dates(item: Record, start: date, end: date) -> list[tuple[date, str]]:
     """[(due_date, shift)] for one plan item inside [start, end]."""
+    from calendar import monthrange as _monthrange
     from datetime import date as _date
     from datetime import timedelta as _td
+
+    def monthly_due(day: date, anchor: date) -> bool:
+        # A monthly anchor on the 31st falls due on the last day
+        # of a shorter month, never skipped: monthly means every
+        # month, February included.
+        return day.day == min(anchor.day, _monthrange(day.year, day.month)[1])
 
     lo = max(start, _date.fromisoformat(item["active_from"]))
     hi = min(end, _date.fromisoformat(item["active_to"]))
@@ -325,7 +332,7 @@ def plan_dates(item: Record, start: date, end: date) -> list[tuple[date, str]]:
             )
         elif kind == "monthly":
             anchor = _date.fromisoformat(item["anchor_date"])
-            due = day.day == anchor.day
+            due = monthly_due(day, anchor)
         if due:
             if kind in ("each_shift", "crane"):
                 out += [(day, str(s + 1)) for s in range(shifts)]
@@ -333,7 +340,7 @@ def plan_dates(item: Record, start: date, end: date) -> list[tuple[date, str]]:
                 out.append((day, ""))
             if kind == "crane":
                 anchor = _date.fromisoformat(item["anchor_date"])
-                if day.day == anchor.day:
+                if monthly_due(day, anchor):
                     out.append((day, "monthly"))
         day += _td(days=1)
     return out

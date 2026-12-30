@@ -3,8 +3,9 @@
 from collections.abc import Callable
 from datetime import date, timedelta
 
+from .. import store
 from ..importing_common import canonical_id, identity_key
-from .common import Connection, Fields, PageMixin, Response, Row
+from .common import Connection, Fields, PageMixin, Response, Row, interval_days_value
 
 IMPORT_COLUMNS = ["item_id", "kind", "description", "site", "basis", "interval_days"]
 BASES = ("each_use", "days")
@@ -64,9 +65,14 @@ def _validate_item(
                 "period from the manufacturer or your company rule; the "
                 "program invents no interval."
             )
-        elif not interval.isdigit() or not 1 <= int(interval) <= 36500:
+        elif not 1 <= interval_days_value(interval) <= 36500:
+            # Written digits read by value in any script: leading
+            # zeros are padding, a superscript is not decimal, and
+            # thousands of digits refuse by name instead of
+            # crashing int() on the conversion limit.
+            shown = interval if len(interval) <= 20 else f"{len(interval)} digits"
             errors.append(
-                f"interval_days '{interval}' is not a whole number of days "
+                f"interval_days '{shown}' is not a whole number of days "
                 "from 1 to 36500."
             )
     elif interval:
@@ -80,9 +86,86 @@ def _validate_item(
         "description": description,
         "site": site,
         "basis": basis,
-        "interval_days": interval if basis == "days" else "",
+        "interval_days": str(interval_days_value(interval)) if basis == "days" else "",
     }
     return errors, cleaned
+
+
+def inspection_fields(
+    f: Fields,
+) -> tuple[str, date | None, str, str, str]:
+    """(when_text, when, inspector, result, notes) as typed, stripped."""
+    when_text = f.get("inspection_date", "").strip()
+    return (
+        when_text,
+        _parse_date(when_text),
+        f.get("inspector", "").strip(),
+        f.get("result", "").strip(),
+        f.get("notes", "").strip(),
+    )
+
+
+def inspection_errors(
+    errors: list[str],
+    *,
+    today: date,
+    when_text: str,
+    when: date | None,
+    inspector: str,
+    inspector_required: str,
+    result: str,
+    notes: str,
+    fail_notes_error: str = "",
+) -> list[str]:
+    """Append the shared inspection field refusals, in screen order.
+
+    The caller puts its own item refusals (not found, wrong kind,
+    retired) in ``errors`` first and keeps its own wording for who
+    inspected and for a failed item needing defect notes.
+    """
+    if when is None:
+        errors.append(f"inspection_date '{when_text}' is not a YYYY-MM-DD date.")
+    elif when > today:
+        errors.append(
+            f"inspection_date {when_text} is in the future; an "
+            "inspection is recorded after it happens, nothing was saved."
+        )
+    if not inspector:
+        errors.append(inspector_required)
+    elif len(inspector) > 200:
+        errors.append(f"inspector is too long: {len(inspector)} characters; limit 200.")
+    if result not in ("pass", "fail"):
+        errors.append(
+            "result must be chosen explicitly: pass or fail; no result "
+            "is preselected and nothing was saved."
+        )
+    elif result == "fail" and fail_notes_error and not notes:
+        errors.append(fail_notes_error)
+    if len(notes) > 10000:
+        errors.append(f"notes are too long: {len(notes)} characters; limit 10000.")
+    return errors
+
+
+def record_inspection(
+    conn: Connection,
+    item: Row,
+    when: date,
+    inspector: str,
+    result: str,
+    notes: str,
+) -> None:
+    conn.execute(
+        "INSERT INTO equipment_inspections(item_id,inspection_date,"
+        "inspector,result,notes) VALUES(?,?,?,?,?)",
+        (item["id"], when.isoformat(), inspector, result, notes),
+    )
+    store.audit(
+        conn,
+        "equipment",
+        item["item_id"],
+        f"inspection {result}",
+        f"{when.isoformat()} by {inspector}",
+    )
 
 
 def equipment_state(item: Row, latest: Row | None, on: date) -> tuple[str, str, bool]:
@@ -102,7 +185,7 @@ def equipment_state(item: Row, latest: Row | None, on: date) -> tuple[str, str, 
         if on == inspected:
             return "cleared", "before next use", True
         return "due — inspect before each use", "before next use", False
-    due = inspected + timedelta(days=int(item["interval_days"]))
+    due = inspected + timedelta(days=interval_days_value(item["interval_days"]))
     if on < due:
         return "cleared", due.isoformat(), True
     return "overdue — inspection due", due.isoformat(), False

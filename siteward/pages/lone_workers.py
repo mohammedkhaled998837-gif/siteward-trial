@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from typing import cast
 
 from .. import store
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, written_whole_value
 from .common import fmt_moment as _fmt
 from .common import parse_moment as _parse_moment
 from .drills_actions import csv_cell as _csv_safe
@@ -63,8 +63,17 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
             )
         ]
         slots: list[tuple[datetime, str, str]] = []
+        interval = int(shift["interval_minutes"])
+        if interval <= 0 or interval > (end - start).total_seconds() // 60:
+            # A shift stored before the interval was checked by
+            # value can carry an interval whose first due time is
+            # past the shift end (or past the calendar): it has no
+            # expected slots, and adding it would overflow instead
+            # of reading the record. A non-positive interval would
+            # never advance the due time.
+            return slots
         previous = start
-        due = start + timedelta(minutes=int(shift["interval_minutes"]))
+        due = start + timedelta(minutes=interval)
         while due <= end:
             if returned is not None and due > returned:
                 break
@@ -86,7 +95,7 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
                 status = "not yet due"
             slots.append((due, status, met_by))
             previous = due
-            due = due + timedelta(minutes=int(shift["interval_minutes"]))
+            due = due + timedelta(minutes=interval)
         return slots
 
     @staticmethod
@@ -273,16 +282,22 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
     def _lone_schedule(self, conn: Connection, f: Fields) -> Response:
         errors: list[str] = []
         worker = site = None
-        if f.get("worker_id", "").isdigit():
+        # Read the chosen ids by value, like the interval below:
+        # decimal digits in any script, leading zeros are padding
+        # (5000 zeros before 1 is worker 1, which int() on the
+        # written text cannot read), and a superscript digit or a
+        # huge written id names no recorded worker or site, so it
+        # is refused by name instead of crashing the schedule.
+        worker_id = written_whole_value(f.get("worker_id", ""))
+        if worker_id > 0:
             worker = conn.execute(
-                "SELECT * FROM workers WHERE id=?", (int(f["worker_id"]),)
+                "SELECT * FROM workers WHERE id=?", (worker_id,)
             ).fetchone()
         if worker is None:
             errors.append("Choose the lone worker — it is never filled in.")
-        if f.get("site_id", "").isdigit():
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (int(f["site_id"]),)
-            ).fetchone()
+        site_id = written_whole_value(f.get("site_id", ""))
+        if site_id > 0:
+            site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         if site is None:
             errors.append("Choose a site — it is never filled in.")
         work_date = f.get("work_date", "").strip()
@@ -301,12 +316,28 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
                 "The end time must be after the start time; nothing was saved."
             )
         raw_interval = f.get("interval_minutes", "").strip()
-        interval = int(raw_interval) if raw_interval.isdigit() else 0
+        # Read the interval by value, like the other written
+        # counts: decimal digits in any script, leading zeros are
+        # padding (5000 zeros before 60 is 60, which int() on the
+        # written text cannot read), and a superscript digit is
+        # not a decimal digit. An interval putting the first due
+        # time past any date that can be shown is refused by
+        # name instead of being stored to crash the slot list.
+        interval = written_whole_value(raw_interval)
         if interval <= 0:
             errors.append(
                 "The check-in interval must be a whole number of "
                 "minutes above zero, entered by you; nothing was saved."
             )
+        elif start is not None:
+            try:
+                start + timedelta(minutes=interval)
+            except OverflowError:
+                errors.append(
+                    "The check-in interval puts the first check-in "
+                    "past any date that can be shown; enter the "
+                    "interval you agreed. Nothing was saved."
+                )
         contact = f.get("contact_name", "").strip()
         location = f.get("location", "").strip()
         task = f.get("task", "").strip()

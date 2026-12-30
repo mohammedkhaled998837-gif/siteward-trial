@@ -1,0 +1,38 @@
+# Editor settings matching the tools that check this repository:
+# ruff (line-length 88 in pyproject.toml) formats the Python, and the
+# YAML in .github/ and docker-compose.yml is indented by two spaces.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+max_line_length = 88
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.toml]
+indent_style = space
+indent_size = 2
+
+# Two trailing spaces are a line break in Markdown, so an editor must
+# not strip them from the docs.
+[*.md]
+trim_trailing_whitespace = false
+
+# CSV files here are import fixtures: some arrive from Excel with CRLF
+# line endings or Windows-1256 bytes, and the tests read them exactly
+# as written. An editor must not rewrite their endings or encoding.
+[*.csv]
+charset = unset
+end_of_line = unset
+insert_final_newline = false
+trim_trailing_whitespace = false

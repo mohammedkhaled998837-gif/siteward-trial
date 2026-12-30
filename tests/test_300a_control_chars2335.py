@@ -5,11 +5,11 @@ ITA change_reason (100), not character class: a pasted column
 shift froze NUL/escape bytes into the certifier printed on the
 posted 300A face and into the ITA change_reason column. Each
 poisoned field is refused by name with its U+ code, all at once,
-and nothing is saved; tab and clean Arabic record whole.
+and nothing is saved; tab and clean English record whole.
 
 Hand example: one site, year 2034, avg 77, hours 123456. A save
 poisoning all four fields names all four and leaves zero summary
-rows; the same save clean in Arabic with a tab records one row
+rows; the same save clean in English with a tab records one row
 whole.
 """
 
@@ -108,20 +108,20 @@ class Form300aControlCharsTests(unittest.TestCase):
             self.assertIn(word, body)
         self.assertEqual(self.rows(), [])
 
-    def test_clean_arabic_and_tab_record_whole(self):
+    def test_clean_name_and_tab_record_whole(self):
         status, _h, _b = self.c.post(
             "/forms/300a?site=1&year=2034",
             dict(
                 VALID,
-                certified_by="ليلى منصور",
-                certified_title="مديرة\tالسلامة",
-                change_reason="تصحيح الإجماليات",
+                certified_by="Layla Mansour",
+                certified_title="Safety\tmanager",
+                change_reason="Totals correction",
             ),
         )
         self.assertTrue(status.startswith("303"), status)
         self.assertEqual(
             self.rows(),
-            [("ليلى منصور", "مديرة\tالسلامة", "512-555-0100", "تصحيح الإجماليات")],
+            [("Layla Mansour", "Safety\tmanager", "512-555-0100", "Totals correction")],
         )
         # A later poisoned save leaves the recorded row untouched.
         status, _h, body = self.c.post(
@@ -130,7 +130,7 @@ class Form300aControlCharsTests(unittest.TestCase):
         )
         self.assertFalse(status.startswith("303"), status)
         self.assertIn("U+007F", body)
-        self.assertEqual(self.rows()[0][0], "ليلى منصور")
+        self.assertEqual(self.rows()[0][0], "Layla Mansour")
 
 
 if __name__ == "__main__":

@@ -137,6 +137,9 @@ class JhaActionsMixin(PageMixin):
                     f"review_date {get('review_date')} is before "
                     f"prepared_date {j['prepared_date']}."
                 )
+            future = self.future_event_date_error(get("review_date"), "review_date")
+            if future:
+                errors.append(future)
             if errors:
                 return self._jha_refusal(j, errors)
             conn.execute(
@@ -175,6 +178,9 @@ class JhaActionsMixin(PageMixin):
                     f"sign_date {get('sign_date')} is before "
                     f"review_date {j['review_date']}."
                 )
+            future = self.future_event_date_error(get("sign_date"), "sign_date")
+            if future:
+                errors.append(future)
             if errors:
                 return self._jha_refusal(j, errors)
             conn.execute(
@@ -206,6 +212,9 @@ class JhaActionsMixin(PageMixin):
             for k in ("revised_date", "review_due_date"):
                 if get(k) and not self.valid_date(get(k)):
                     errors.append(f"{k} '{get(k)}' is not a valid date.")
+            future = self.future_event_date_error(get("revised_date"), "revised_date")
+            if future:
+                errors.append(future)
             if errors:
                 return self._jha_refusal(j, errors)
             steps = conn.execute(
@@ -251,6 +260,9 @@ class JhaActionsMixin(PageMixin):
                     errors.append(f"{k} is empty; enter it.")
             if get("event_date") and not self.valid_date(get("event_date")):
                 errors.append(f"event_date '{get('event_date')}' is not a valid date.")
+            future = self.future_event_date_error(get("event_date"))
+            if future:
+                errors.append(future)
             if errors:
                 return self._jha_refusal(j, errors)
             if form == "withdraw":

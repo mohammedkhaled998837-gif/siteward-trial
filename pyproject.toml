@@ -6,10 +6,34 @@ build-backend = "setuptools.build_meta"
 name = "siteward"
 version = "0.1.0"
 description = "Construction site safety records: inspections, corrective actions, OSHA 300/300A/301 recordkeeping, TRIR/DART rates, ITA files"
-readme = "README.md"
+readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Trial Author", email = "trial@example.invalid" }]
+keywords = [
+    "construction safety",
+    "OSHA",
+    "recordkeeping",
+    "inspections",
+    "corrective actions",
+    "incident reporting",
+    "TRIR",
+    "DART",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Office/Business",
+]
 dependencies = ["structlog==26.1.0"]
 
 [project.scripts]

@@ -46,6 +46,9 @@ class EquipmentLifecycleMixin(EquipmentBaseMixin):
             )
         if when is None:
             errors.append(f"assigned_date '{when_text}' is not a YYYY-MM-DD date.")
+        future = self.future_event_date_error(when_text, "assigned_date")
+        if future:
+            errors.append(future)
         if item is not None and when is not None:
             if self._open_assignment(conn, item["id"]) is not None:
                 errors.append(
@@ -121,8 +124,13 @@ class EquipmentLifecycleMixin(EquipmentBaseMixin):
             errors.append(f"{item['item_id']} has no open assignment to return.")
         if when is None:
             errors.append(f"returned_date '{when_text}' is not a YYYY-MM-DD date.")
-        elif assignment is not None and when < date.fromisoformat(
-            assignment["assigned_date"]
+        future = self.future_event_date_error(when_text, "returned_date")
+        if future:
+            errors.append(future)
+        elif (
+            assignment is not None
+            and when is not None
+            and when < date.fromisoformat(assignment["assigned_date"])
         ):
             errors.append(
                 f"returned_date {when_text} is before assigned_date "

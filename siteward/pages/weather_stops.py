@@ -17,7 +17,16 @@ stops stay visible with their reason in the notes.
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    recorded_site,
+    written_whole_value,
+)
 from .weather_stops_actions import WeatherStopsActionsMixin
 from .weather_stops_common import (
     COMPARISONS,
@@ -53,8 +62,7 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
             ).fetchall(),
         )
 
-    @staticmethod
-    def _value_errors(values: dict[str, str]) -> list[str]:
+    def _value_errors(self, values: dict[str, str]) -> list[str]:
         errors = []
         for key in ("measured_value", "threshold_value"):
             if not _NUMBER.match(values[key]):
@@ -87,8 +95,19 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
                 f"stopped_at '{values['stopped_at']}'; work cannot "
                 "resume before it stopped."
             )
+        today = self.today_fn()
+        for key, moment in (("stopped_at", stopped), ("resumed_at", resumed)):
+            if moment is not None and moment.date() > today:
+                errors.append(
+                    f"{key} {values[key]} is after today "
+                    f"{today.isoformat()}; a weather stop or resume "
+                    "is recorded when it happened, not before."
+                )
         workers = values["workers_affected"]
-        if not workers.isdigit() or len(workers.lstrip("0")) > 9:
+        # Decimal digits in any script count and leading zeros
+        # in any script are padding, not size; a superscript is
+        # a digit but not decimal, and int() cannot read it.
+        if not workers.isdecimal() or written_whole_value(workers) > 999_999_999:
             errors.append(
                 f"workers_affected '{workers}' is not a whole "
                 "number; enter how many workers the stop affected."
@@ -215,11 +234,9 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
         errors += self._value_errors(values)
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if site is not None and _when(values["stopped_at"]) is not None:
             problem = self.lifecycle_error(
                 site, values["stopped_at"][:10], "weather stop"
@@ -236,7 +253,7 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
                     f"Stop ID '{existing['stop_id']}' is already "
                     "recorded; the same stop is not recorded twice."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Weather stoppages",
                 self.errors_block(errors)
@@ -250,7 +267,7 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 values["stop_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["condition"],
                 values["measured_value"],
                 values["unit"],
@@ -260,7 +277,7 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
                 values["work_stopped"],
                 values["stopped_at"],
                 values["resumed_at"],
-                int(values["workers_affected"]),
+                written_whole_value(values["workers_affected"]),
                 values["decided_by"],
                 values["notes"],
             ),

@@ -13,8 +13,9 @@ overdue, due today, or in date at the entered date, the attendance
 share of that meeting in Decimal (undefined when the meeting has
 no attendees recorded or the site has no live meeting), and the
 decisions still open and overdue. A decision is open while its
-corrective action is not closed, or while it was never converted;
-it is overdue when open past its due date. Sites with no live
+corrective action was not closed by the entered date, or while it
+was never converted; it is overdue when open past its due date.
+Sites with no live
 meeting are named, never hidden; withdrawn meetings are counted
 apart and enter no state, and meetings after the entered date
 enter no count. Recording, withdrawing, or restoring a meeting,
@@ -95,7 +96,8 @@ class CommitteeBoardMixin(BoardCommonMixin):
             site.present = int(present or 0)
             site.absent = int(absent or 0)
         decisions = conn.execute(
-            "SELECT d.due_date, m.site_id, a.status AS action_status "
+            "SELECT d.due_date, m.site_id, a.status AS action_status, "
+            "a.closed_date "
             "FROM committee_decisions d "
             "JOIN committee_meetings m ON m.id=d.meeting_id "
             "LEFT JOIN actions a ON a.id=d.action_id "
@@ -108,7 +110,10 @@ class CommitteeBoardMixin(BoardCommonMixin):
             if site is None:
                 continue
             site.decisions += 1
-            if decision["action_status"] == "closed":
+            closed_date = str(decision["closed_date"] or "")
+            if decision["action_status"] == "closed" and (
+                asof is None or not closed_date or closed_date <= asof.isoformat()
+            ):
                 continue
             site.open_decisions += 1
             if asof is not None and decision["due_date"] < asof.isoformat():

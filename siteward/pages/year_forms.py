@@ -2,7 +2,6 @@
 
 import unicodedata
 from collections.abc import Callable, Mapping
-from datetime import date
 from decimal import Decimal
 from typing import cast
 
@@ -189,7 +188,6 @@ class YearFormsMixin(YearForm300Mixin):
                             "for an uncertified draft."
                         )
             if cert["certified_date"]:
-                horizon = store.future_horizon_days(conn)
                 if not self.valid_date(cert["certified_date"]):
                     errors.append(
                         f"certified_date "
@@ -201,18 +199,16 @@ class YearFormsMixin(YearForm300Mixin):
                         f"certified_date {cert['certified_date']} "
                         f"is before the {year} year it certifies."
                     )
-                elif (
-                    horizon is not None
-                    and (
-                        date.fromisoformat(cert["certified_date"]) - self.today_fn()
-                    ).days
-                    > horizon
-                ):
+                elif cert["certified_date"] > self.today_fn().isoformat():
+                    # A certification is signed when it happens; the
+                    # future-date horizon in Settings is for planned
+                    # dates and never licenses a signature dated
+                    # tomorrow.
                     errors.append(
                         f"certified_date {cert['certified_date']} "
-                        f"is more than {horizon} days in the "
-                        "future, the future-date horizon you chose "
-                        "in Settings; check the date."
+                        f"is after today {self.today_fn().isoformat()}; "
+                        "a certification is recorded on the day it is "
+                        "signed — check the date."
                     )
             control = self._control_char_error(
                 "change_reason", f.get("change_reason", "")

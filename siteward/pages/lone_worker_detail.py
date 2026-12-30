@@ -42,6 +42,20 @@ class LoneWorkerDetailMixin(PageMixin):
     def _as_of(self, q: Fields, errors: list[str]) -> datetime | None:
         raise NotImplementedError
 
+    def _future_moment_error(self, label: str, moment: datetime) -> str | None:
+        # A check-in or a safe return happened: dated after today
+        # (the usual one-day typo) it has not happened yet, and a
+        # future return would close the shift and block the real
+        # check-ins while the worker is still out.
+        today = self.today_fn()
+        if moment.date() > today:
+            return (
+                f"{label} at {_fmt(moment)} is after today "
+                f"{today.isoformat()}; it has not happened yet. "
+                "Nothing was saved."
+            )
+        return None
+
     def lone_worker_detail(
         self,
         conn: Connection,
@@ -180,6 +194,10 @@ class LoneWorkerDetailMixin(PageMixin):
                 f"A check-in at {_fmt(moment)} is before the shift "
                 f"start {_fmt(start)}; nothing was saved."
             )
+        if moment is not None:
+            problem = self._future_moment_error("A check-in", moment)
+            if problem:
+                errors.append(problem)
         method_text = f.get("method", "").strip()
         taken_by = f.get("taken_by", "").strip()
         note = f.get("note", "").strip()
@@ -261,6 +279,10 @@ class LoneWorkerDetailMixin(PageMixin):
             errors.append(f"Return moment '{raw_at}' is not a valid date and time.")
         elif start is not None and moment < start:
             errors.append("The return is before the shift start; nothing was saved.")
+        if moment is not None:
+            problem = self._future_moment_error("The return", moment)
+            if problem:
+                errors.append(problem)
         if moment is not None:
             raw_at = moment.strftime("%Y-%m-%dT%H:%M")
         reason = f.get("reason", "").strip()

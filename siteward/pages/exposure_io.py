@@ -8,7 +8,7 @@ half-lands and the same file twice never doubles a sample.
 
 import csv
 import io
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import cast
 
 from .. import store
@@ -38,7 +38,16 @@ def _percent(row: Row) -> Decimal:
     measured = Decimal(str(row["measured_value"]))
     limit = Decimal(str(row["limit_value"]))
     # Two places: 37.5 against a limit of 50 is 75.00% of limit.
-    return (measured * 100 / limit).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    # A tiny entered limit makes a percent with more integer
+    # digits than the default context holds (1 against 1e-999 is
+    # 10**1001 percent); widen the context to the digits the
+    # exact quotient needs instead of overflowing the quantize.
+    digits = measured.adjusted() - limit.adjusted() + 6
+    with localcontext() as context:
+        context.prec = max(28, digits)
+        return (measured * 100 / limit).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
 
 
 def _status(row: Row) -> str:

@@ -9,7 +9,7 @@ doors, naming the field and the character code and saving nothing;
 tab stays allowed, newlines stay allowed in the long texts, and
 ordinary text records whole.
 
-Clean Arabic observer names record whole on add and edit.
+Clean English observer names record whole on add and edit.
 """
 
 import os
@@ -83,7 +83,7 @@ class ObservationTrailingControlCharTests(unittest.TestCase):
 
     def test_clean_add_edit_close_withdraw_record_whole(self):
         status, _h, _b = self.add(
-            observer="سارة2400",
+            observer="Sara2400",
             location="Deck2400\twest",
             description="line one2400\nline two2400",
         )
@@ -93,7 +93,7 @@ class ObservationTrailingControlCharTests(unittest.TestCase):
             [
                 (
                     "line one2400\nline two2400",
-                    "سارة2400",
+                    "Sara2400",
                     "Deck2400\twest",
                     "high2400",
                     "open",
@@ -114,11 +114,11 @@ class ObservationTrailingControlCharTests(unittest.TestCase):
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("Observer", body)
         self.assertIn("U+000C", body)
-        self.assertEqual(self.observations()[0][1], "سارة2400")
-        edit["observer"] = "ليلى2400"
+        self.assertEqual(self.observations()[0][1], "Sara2400")
+        edit["observer"] = "Layla2400"
         status, _h, _b = self.c.post("/observations/1/edit", edit)
         self.assertTrue(status.startswith("303"), status)
-        self.assertEqual(self.observations()[0][1], "ليلى2400")
+        self.assertEqual(self.observations()[0][1], "Layla2400")
         # Close door: trailing VT in the note refused, still open;
         # a clean two-line note then closes whole.
         status, _h, body = self.c.post(

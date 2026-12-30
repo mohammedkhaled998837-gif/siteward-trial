@@ -16,10 +16,11 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, written_id_value
 from .incident_followups_actions import IncidentFollowupsActionsMixin
 from .incident_followups_common import (
     completion_days,
+    done_date_error,
     incident_label,
     median_completion_days,
     median_completion_text,
@@ -203,9 +204,11 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
                     + "; choose done, or clear them."
                 )
         incident = None
-        if v["incident_id"].isdigit():
+        incident_number = written_id_value(v["incident_id"])
+        if incident_number is not None:
             incident = conn.execute(
-                "SELECT id FROM incidents WHERE id=?", (v["incident_id"],)
+                "SELECT id, incident_date FROM incidents WHERE id=?",
+                (incident_number,),
             ).fetchone()
         if v["incident_id"] and incident is None:
             errors.append(
@@ -226,7 +229,7 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
             dup = conn.execute(
                 "SELECT followup_id FROM incident_followups WHERE incident_id=? "
                 "AND lower(item)=lower(?) AND withdrawn=0",
-                (v["incident_id"], v["item"]),
+                (incident["id"], v["item"]),
             ).fetchone()
             if dup is not None:
                 errors.append(
@@ -234,6 +237,17 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
                     f"({dup['followup_id']}) on this incident; it is not "
                     "counted twice."
                 )
+        if (
+            incident is not None
+            and v["status"] == "done"
+            and v["done_date"]
+            and self.valid_date(v["done_date"])
+        ):
+            refusal = done_date_error(
+                v["done_date"], incident["incident_date"], self.today_fn()
+            )
+            if refusal:
+                errors.append(refusal)
         if errors:
             return self.html(
                 "Incident follow-ups",
@@ -246,7 +260,7 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
             "VALUES(?,?,?,?,?,?,?,?,?,?)",
             (
                 v["followup_id"],
-                int(v["incident_id"]),
+                incident["id"] if incident is not None else 0,
                 v["item"],
                 v["owner"],
                 v["due_date"],

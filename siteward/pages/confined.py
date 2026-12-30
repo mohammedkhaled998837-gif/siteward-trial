@@ -24,7 +24,7 @@ attendant may not also be an entrant.
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, duplicate_id_error, esc
 from .confined_actions import (
     ConfinedActionsMixin,
     _inside_conflicts,
@@ -264,16 +264,17 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
                     f"permit '{permit['permit_id']}' is {permit['state']}; "
                     "no new entry is logged against a finished permit."
                 )
-        if values["entry_id"]:
-            existing = conn.execute(
-                "SELECT entry_id FROM confined_entries WHERE lower(entry_id)=lower(?)",
-                (values["entry_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"entry '{existing['entry_id']}' is already recorded; "
-                    "the same entry is not logged twice."
-                )
+        duplicate = duplicate_id_error(
+            conn,
+            "confined_entries",
+            "entry_id",
+            values["entry_id"],
+            "entry",
+            "entry",
+            verb="logged",
+        )
+        if duplicate:
+            errors.append(duplicate)
         for name in _inside_conflicts(conn, entrants):
             errors.append(
                 f"entrant '{name}' is already inside on an open entry; "

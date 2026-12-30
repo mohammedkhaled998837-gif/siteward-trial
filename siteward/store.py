@@ -48,6 +48,11 @@ def connect(path: str) -> sqlite3.Connection:
         # take over a copied-back restore later.
         conn.execute("PRAGMA journal_mode = DELETE")
         conn.execute("PRAGMA foreign_keys = ON")
+        # A second window pressing a form while the first press is
+        # still recording waits for that press to finish instead
+        # of failing with "database is locked" after the default
+        # five seconds; dispatch then refuses it by name.
+        conn.execute("PRAGMA busy_timeout = 15000")
         conn.executescript(SCHEMA)
         apply_migrations(conn, current)
         # After migrations: an older applied_files table gains

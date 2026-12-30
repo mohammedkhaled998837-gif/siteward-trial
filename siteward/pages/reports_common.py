@@ -98,7 +98,7 @@ class ReportsCommonMixin(ReportsLogMixin):
             digits = (canonical or "").lstrip("0") or "0"
             if canonical is None:
                 errors.append(
-                    f"site '{site_param}' is not a site; choose a "
+                    f"site '{site_param}' does not exist; choose a "
                     "site from the list or all sites."
                 )
             elif (

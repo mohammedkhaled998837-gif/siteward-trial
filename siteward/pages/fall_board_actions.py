@@ -7,7 +7,7 @@ import csv
 import io
 from datetime import date, timedelta
 
-from .common import Connection, Fields, Files, Response, Row
+from .common import Connection, Fields, Files, Response, Row, interval_days_value
 from .drills_actions import csv_cell
 from .person_board_common import ReasonErrorsMixin
 
@@ -81,7 +81,7 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
             if not values[k]
         ]
         interval = values["check_interval_days"]
-        if not interval.isdigit() or not 1 <= int(interval) <= 3650:
+        if not interval.isdecimal() or not 1 <= interval_days_value(interval) <= 3650:
             errors.append(
                 f"check_interval_days '{interval}' is not a whole number "
                 "of days from 1 to 3650; enter the check interval from "
@@ -254,6 +254,9 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
         )
         if errors:
             return self._fall_refusal(area, errors)
+        values["check_interval_days"] = str(
+            interval_days_value(values["check_interval_days"])
+        )
         changes = "; ".join(
             f"{k} {area[k]} -> {values[k]}"
             for k in AREA_FIELDS
@@ -273,7 +276,7 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
                 values["location"],
                 values["protection_system"],
                 values["competent_person"],
-                int(values["check_interval_days"]),
+                interval_days_value(values["check_interval_days"]),
                 values["opened_date"],
                 values["notes"],
                 note,

@@ -282,12 +282,11 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
         incident_id: str,
         verb: str,
     ) -> Response:
-        if (
-            conn.execute(
-                "SELECT id FROM incidents WHERE id=?", (incident_id,)
-            ).fetchone()
-            is None
-        ):
+        incident = conn.execute(
+            "SELECT withdrawn, withdraw_reason FROM incidents WHERE id=?",
+            (incident_id,),
+        ).fetchone()
+        if incident is None:
             return self.html(
                 "Not found",
                 f"<h1>Case #{esc(incident_id)} not found</h1><p>Nothing changed.</p>",
@@ -308,14 +307,41 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
             ) or self._too_long("Withdraw reason", reason, 10000)
             if problem:
                 return self.html("Case", self.errors_block([problem]))
+            if incident["withdrawn"]:
+                return self.html(
+                    "Case",
+                    self.errors_block(
+                        [
+                            (
+                                f"Case #{incident_id} was already withdrawn: "
+                                f"{incident['withdraw_reason']}. Nothing was "
+                                "saved; the original reason stands."
+                            )
+                        ]
+                    ),
+                )
             conn.execute(
-                "UPDATE incidents SET withdrawn=1, withdraw_reason=? WHERE id=?",
+                "UPDATE incidents SET withdrawn=1, withdraw_reason=? "
+                "WHERE id=? AND withdrawn=0",
                 (reason, incident_id),
             )
             store.audit(conn, "incident", incident_id, "withdrawn", reason)
         else:
+            if not incident["withdrawn"]:
+                return self.html(
+                    "Case",
+                    self.errors_block(
+                        [
+                            (
+                                f"Case #{incident_id} is not withdrawn, so it "
+                                "cannot be restored. Nothing was saved."
+                            )
+                        ]
+                    ),
+                )
             conn.execute(
-                "UPDATE incidents SET withdrawn=0, withdraw_reason='' WHERE id=?",
+                "UPDATE incidents SET withdrawn=0, withdraw_reason='' "
+                "WHERE id=? AND withdrawn=1",
                 (incident_id,),
             )
             store.audit(conn, "incident", incident_id, "restored")

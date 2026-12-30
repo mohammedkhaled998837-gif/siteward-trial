@@ -148,7 +148,9 @@ def parse_hours(
     worker was hired would inflate the rate denominator.
     A period straddling the hire date is refused whole — splitting
     it at the hire date would invent how many hours fell on each
-    side. Site-grain rows name no worker and are unaffected."""
+    side. Likewise a period ending after the worker's company
+    ended its engagement is refused whole. Site-grain rows name
+    no worker and are unaffected."""
     required = HOURS_WORKER_REQUIRED if grain == "worker" else HOURS_SITE_REQUIRED
     headers, raw_rows, errors, delimiter, header_line = _read(text)
     if headers is None:
@@ -383,18 +385,21 @@ def parse_hours(
                     "import again; nothing was imported from "
                     "this row."
                 )
-        if grain == "worker" and emp and start and not control_fields:
+        if grain == "worker" and emp and end and not control_fields:
             ended_pair = ended_map.get(emp_key)
-            if ended_pair and start.isoformat() > ended_pair[1]:
+            if ended_pair and end.isoformat() > ended_pair[1]:
                 row_errors.append(
                     f"Line {line}: hours period {start} to {end} "
-                    f"for {emp} starts after {ended_pair[1]}, when "
+                    f"for {emp} ends after {ended_pair[1]}, when "
                     f"their company '{ended_pair[0]}' ended its "
                     "engagement — hours after that date would put "
-                    "work on a company no longer engaged. Correct "
-                    "the period, or reopen the engagement on the "
-                    "Companies screen first if that ending was "
-                    "wrong; nothing was imported from this row."
+                    "work on a company no longer engaged, so the "
+                    "row is refused whole (a period straddling "
+                    "the end date is not split by guesswork). "
+                    "Split the period at the end date, or reopen "
+                    "the engagement on the Companies screen first "
+                    "if that ending was wrong; nothing was "
+                    "imported from this row."
                 )
         if (
             start

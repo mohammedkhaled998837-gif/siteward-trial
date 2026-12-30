@@ -9,10 +9,10 @@ industry description with DEL and an EIN with BS all stored whole
 control byte splitting identity from the same establishment typed
 cleanly. Each is refused naming the field and the character code,
 saving nothing, on create and on edit. Tab is whitespace and
-records; an Arabic name records as before.
+records; an English name records as before.
 
 Hand calc: five poisoned creates refused, sites 0; one clean
-create (Arabic name, tab in street) records, sites 1; one
+create (English name, tab in street) records, sites 1; one
 poisoned edit refused, old name kept.
 """
 
@@ -66,19 +66,19 @@ class SiteControlCharsTests(unittest.TestCase):
             self.assertIn("nothing was saved", body, field)
             self.assertEqual(self.sql("SELECT COUNT(*) FROM sites"), [(0,)], field)
 
-    def test_clean_arabic_and_tab_record_edit_poison_refused(self):
+    def test_clean_name_and_tab_record_edit_poison_refused(self):
         status, _h, _b = self.c.post(
             "/sites",
-            dict(BASE, name="ميناء الشمال", street_address="1\tYard Rd"),
+            dict(BASE, name="North Port", street_address="1\tYard Rd"),
         )
         self.assertTrue(status.startswith("303"), status)
-        self.assertEqual(self.sql("SELECT name FROM sites"), [("ميناء الشمال",)])
-        status, _h, body = self.c.post("/sites/1", dict(BASE, name="ميناء\x1bالشمال"))
+        self.assertEqual(self.sql("SELECT name FROM sites"), [("North Port",)])
+        status, _h, body = self.c.post("/sites/1", dict(BASE, name="North\x1bPort"))
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("U+001B", body)
         self.assertEqual(
             self.sql("SELECT name FROM sites WHERE id=1"),
-            [("ميناء الشمال",)],
+            [("North Port",)],
         )
 
 

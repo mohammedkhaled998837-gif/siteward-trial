@@ -7,7 +7,16 @@ import csv
 import io
 from datetime import date, timedelta
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_errors,
+    interval_days_value,
+)
 from .drills_actions import csv_cell
 from .person_board_common import ReasonErrorsMixin
 
@@ -29,7 +38,12 @@ FIELDS = (
 
 def valid_through(record: Row) -> str:
     start = date.fromisoformat(record["induction_date"])
-    return (start + timedelta(days=int(record["validity_days"]))).isoformat()
+    try:
+        return (start + timedelta(days=int(record["validity_days"]))).isoformat()
+    except OverflowError:
+        # Stored before the written-validity refusal: the record
+        # must still read so it can be corrected, not crash.
+        return "after 9999-12-31"
 
 
 def record_status(record: Row, today: date) -> str:
@@ -37,7 +51,10 @@ def record_status(record: Row, today: date) -> str:
         return "withdrawn"
     if record["acknowledgement"] != "acknowledged":
         return "pending acknowledgement"
-    overdue = (today - date.fromisoformat(valid_through(record))).days
+    through = valid_through(record)
+    if through.startswith("after "):
+        return "acknowledged"
+    overdue = (today - date.fromisoformat(through)).days
     if overdue > 0:
         return f"expired {overdue} days ago"
     return "acknowledged"
@@ -73,18 +90,26 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
                 f"induction_date '{values['induction_date']}' is not a "
                 "valid YYYY-MM-DD date."
             )
+        elif future := self.future_event_date_error(
+            values["induction_date"], "induction_date"
+        ):
+            errors.append(future)
         if values["escort"] not in ("escorted", "unescorted"):
             errors.append(
                 "escort is not chosen; choose escorted or unescorted "
                 "— it is never chosen for you."
             )
-        validity = values["validity_days"]
-        if not validity.isdigit() or int(validity) < 1:
-            errors.append(
-                "validity_days is empty or not a whole number of days "
-                "of 1 or more; enter the validity the site gives "
-                "this induction — it is never filled in for you."
-            )
+        # Shared interval reading: leading zeros are padding, zero
+        # in any script and a superscript refuse by name, and a
+        # validity putting valid-through past the calendar refuses
+        # instead of bricking every page that reads the record.
+        errors += interval_days_errors(
+            values["validity_days"],
+            values["induction_date"],
+            "validity_days",
+            "valid-through date",
+            " for this induction",
+        )
         ack = values["acknowledgement"]
         if ack not in ("acknowledged", "not_acknowledged"):
             errors.append(
@@ -102,6 +127,8 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
                 errors.append(
                     f"ack_date '{values['ack_date']}' is not a valid YYYY-MM-DD date."
                 )
+            elif future := self.future_event_date_error(values["ack_date"], "ack_date"):
+                errors.append(future)
             elif (
                 values["ack_date"]
                 and self.valid_date(values["induction_date"])
@@ -292,7 +319,7 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
                 values["acknowledgement"],
                 values["ack_date"],
                 values["ack_method"],
-                int(values["validity_days"]),
+                interval_days_value(values["validity_days"]),
                 values["notes"],
                 note,
                 record["id"],

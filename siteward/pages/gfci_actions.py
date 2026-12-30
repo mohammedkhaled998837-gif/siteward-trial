@@ -9,7 +9,15 @@ import io
 from datetime import date
 from typing import cast
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    PageMixin,
+    Response,
+    Row,
+    written_whole_value,
+)
 from .drills_actions import csv_cell
 
 TEST_KINDS = ("gfci_trip", "continuity", "correct_attachment")
@@ -141,6 +149,13 @@ class GfciActionsMixin(PageMixin):
             errors.append(
                 f"tested_date '{values['tested_date']}' is not a valid YYYY-MM-DD date."
             )
+        elif future := self.future_event_date_error(
+            values["tested_date"], "tested_date"
+        ):
+            # A test records work already done: dated after today
+            # (one day late is the usual typo) a pass would clear
+            # do-not-use before anyone retested the item.
+            errors.append(future)
         elif values["tested_date"] and values["tested_date"] < item["in_service_date"]:
             errors.append(
                 f"tested_date {values['tested_date']} is before "
@@ -195,22 +210,12 @@ class GfciActionsMixin(PageMixin):
     def _test_withdraw(
         self, conn: Connection, item: Row, f: Fields, form: str
     ) -> Response:
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
+        reason, actor, event_date, errors = self._withdraw_fields(f)
         test_id = f.get("test_id", "").strip()
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("test_id", test_id),
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
+        if not test_id:
+            errors.insert(
+                0, "test_id is empty; enter it — it is never filled in for you."
             )
-            if not v
-        ]
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
         test = None
         if test_id.isascii() and test_id.isdigit() and len(test_id) <= 18:
             test = cast(
@@ -263,11 +268,14 @@ class GfciActionsMixin(PageMixin):
             errors.append(
                 f"event_date '{values['event_date']}' is not a valid YYYY-MM-DD date."
             )
+        future = self.future_event_date_error(values["event_date"])
+        if future:
+            errors.append(future)
         if errors:
             return self._gfci_refusal(item, errors)
         note = (
             f"test_interval_months {item['test_interval_months']} -> "
-            f"{int(values['test_interval_months'])} on "
+            f"{written_whole_value(values['test_interval_months'])} on "
             f"{values['event_date']} by {values['actor']}: "
             f"{values['reason']}"
         )
@@ -277,7 +285,7 @@ class GfciActionsMixin(PageMixin):
             (
                 values["location"],
                 values["description"],
-                int(values["test_interval_months"]),
+                written_whole_value(values["test_interval_months"]),
                 note,
                 item["id"],
             ),

@@ -27,7 +27,7 @@ different people may each lock the same equipment.
 from datetime import datetime
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
 from .loto_actions import _FMT, LotoActionsMixin, _moment, _status
 
 _KINDS = ("lock", "tag", "lock and tag")
@@ -279,13 +279,17 @@ class LotoMixin(LotoActionsMixin):
                 f"applied_at '{values['applied_at']}' is not a valid "
                 "YYYY-MM-DD HH:MM moment."
             )
+        if applied is not None:
+            future = self.future_event_date_error(
+                values["applied_at"][:10], "applied_at"
+            )
+            if future:
+                errors.append(future)
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if site is not None and applied is not None:
             problem = self.lifecycle_error(
                 site, values["applied_at"][:10], "lockout/tagout entry"
@@ -305,7 +309,7 @@ class LotoMixin(LotoActionsMixin):
         if site is not None and values["equipment"] and values["applied_by"]:
             present = self._already_locked(
                 conn,
-                values["site_id"],
+                str(site["id"]),
                 values["equipment"],
                 values["energy_source"],
                 values["isolation_point"],
@@ -325,13 +329,18 @@ class LotoMixin(LotoActionsMixin):
                 "Lockout/tagout register",
                 self.errors_block(errors) + "<p><a href='/loto'>Lockout/tagout</a></p>",
             )
+        assert site is not None  # the errors return above covers no site
         cur = conn.execute(
             "INSERT INTO loto_entries(lock_id, site_id, equipment, "
             "energy_source, isolation_point, device_kind, applied_by, "
             "applied_at, work_task, notes) VALUES(?,?,?,?,?,?,?,?,?,?)",
             (
                 values["lock_id"],
-                int(values["site_id"]),
+                # The recorded site's own id, not int() on the
+                # written text: the lookup above already named
+                # this site for written forms like "01" or "1.0"
+                # that int() cannot read.
+                site["id"],
                 values["equipment"],
                 values["energy_source"],
                 values["isolation_point"],

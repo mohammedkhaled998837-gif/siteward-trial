@@ -1,6 +1,6 @@
 """Task 203: stored training fields visible on screen.
 
-The Arabic trainer name is shown exact on screen.
+The English trainer name is shown exact on screen.
 """
 
 import sqlite3
@@ -22,7 +22,7 @@ class TrainingFields203Test(QuarterBase):
                 "fall protection",
                 "1926.503",
                 "2027-03-04",
-                "مدربة سارة",
+                "Trainer Sara",
                 "trigger",
                 "observed unsafe act",
                 "2027-04-05",
@@ -37,7 +37,7 @@ class TrainingFields203Test(QuarterBase):
             "Trainer or evaluator",
             "Evidence",
             "2027-03-04",
-            "مدربة سارة",
+            "Trainer Sara",
             "signed sheet 203",
             "observed unsafe act",
             "2027-04-05",

@@ -17,7 +17,16 @@ corrective action, linked both ways.
 
 from datetime import date, timedelta
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_value,
+    recorded_site,
+)
 from .drills_actions import DrillsActionsMixin, missing, next_due
 from .drills_csv import median_evacuation_seconds, median_evacuation_text
 
@@ -162,7 +171,10 @@ class DrillsMixin(DrillsActionsMixin):
             )
         errors += self._counts_errors(values)
         cadence = values["cadence_days"]
-        if not cadence.isdigit() or not cadence.strip("0"):
+        # Decimal digits in any script count and leading zeros are
+        # padding, not size; a superscript is a digit int() cannot
+        # read, and an Arabic-Indic zero is still zero.
+        if not cadence.isdecimal() or interval_days_value(cadence) < 1:
             errors.append(
                 f"cadence_days '{cadence}' is not a whole number of "
                 "days of at least 1; enter the cadence your site "
@@ -170,9 +182,11 @@ class DrillsMixin(DrillsActionsMixin):
             )
         elif self.valid_date(values["drill_date"]):
             try:
-                if len(cadence.lstrip("0")) > 7:
+                if interval_days_value(cadence) > 9_999_999:
                     raise OverflowError
-                date.fromisoformat(values["drill_date"]) + timedelta(days=int(cadence))
+                date.fromisoformat(values["drill_date"]) + timedelta(
+                    days=interval_days_value(cadence)
+                )
             except OverflowError:
                 errors.append(
                     f"cadence_days '{cadence}' puts the next drill due "
@@ -181,14 +195,22 @@ class DrillsMixin(DrillsActionsMixin):
                 )
         site: Row | None = None
         if values["site_id"]:
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (values["site_id"],)
-            ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site, site_problem = recorded_site(conn, values["site_id"])
+            if site_problem:
+                errors.append(site_problem)
         if values["drill_date"] and not self.valid_date(values["drill_date"]):
             errors.append(
                 f"drill_date '{values['drill_date']}' is not a valid YYYY-MM-DD date."
+            )
+        elif values["drill_date"] > self.today_fn().isoformat():
+            # A drill records a muster that happened: dated after
+            # today (one day late is the usual typo) it freezes
+            # tomorrow's headcount and pushes the next due date
+            # out before anyone has evacuated.
+            errors.append(
+                f"drill_date {values['drill_date']} is after today "
+                f"{self.today_fn().isoformat()}; a drill is recorded "
+                "after it is held, so enter the date it was held."
             )
         if site is not None and self.valid_date(values["drill_date"]):
             problem = self.lifecycle_error(site, values["drill_date"], "drill")
@@ -204,7 +226,7 @@ class DrillsMixin(DrillsActionsMixin):
                     f"Drill ID '{existing['drill_id']}' is already "
                     "recorded; the same drill is not recorded twice."
                 )
-        if errors:
+        if errors or site is None:
             return self.html(
                 "Emergency drills",
                 self.errors_block(errors)
@@ -217,16 +239,16 @@ class DrillsMixin(DrillsActionsMixin):
             "cadence_days, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 values["drill_id"],
-                int(values["site_id"]),
+                site["id"],
                 values["drill_date"],
                 values["kind"],
                 values["conducted_by"],
                 values["scenario"],
                 values["assembly_point"],
-                int(values["evacuation_seconds"]),
-                int(values["expected_headcount"]),
-                int(values["accounted_headcount"]),
-                int(cadence),
+                interval_days_value(values["evacuation_seconds"]),
+                interval_days_value(values["expected_headcount"]),
+                interval_days_value(values["accounted_headcount"]),
+                interval_days_value(cadence),
                 values["notes"],
             ),
         )

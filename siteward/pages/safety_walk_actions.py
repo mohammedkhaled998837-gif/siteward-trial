@@ -50,6 +50,22 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
     def _walk_findings(self, conn: Connection, walk_pk: object) -> list[Row]:
         raise NotImplementedError
 
+    def _walk_future_error(self, field: str, value: str) -> list[str]:
+        # A walk and a finding closure happened, so a date typed
+        # after today (one day late is the usual typo) is refused
+        # naming the date and today. Due dates are planned and
+        # stay free.
+        today = self.today_fn().isoformat()
+        if self.valid_date(value) and value > today:
+            return [
+                (
+                    f"{field} {value} is after today ({today}); "
+                    "it records something that happened, so it "
+                    "cannot be dated in the future. Nothing was saved."
+                )
+            ]
+        return []
+
     def _walk_refusal(self, walk: Row, errors: list[str]) -> Response:
         return self.html(
             "Safety walk",
@@ -103,6 +119,7 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
             errors.append(
                 f"walk_date '{values['walk_date']}' is not a valid YYYY-MM-DD date."
             )
+        errors += self._walk_future_error("walk_date", values["walk_date"])
         if errors:
             return self._walk_refusal(walk, errors)
         changes = [
@@ -237,6 +254,7 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
                 f"{walk['walk_date']}; a finding cannot be closed "
                 "before the walk that found it."
             )
+        errors += self._walk_future_error("closed_date", closed)
         if errors:
             return self._walk_refusal(walk, errors)
         conn.execute(

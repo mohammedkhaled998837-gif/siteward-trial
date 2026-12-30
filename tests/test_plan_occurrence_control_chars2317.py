@@ -2,10 +2,10 @@
 
 Hand example: completed_by with NUL and equipment_decision with BEL
 are refused naming the field and U+ code, occurrence stays open;
-clean Arabic completed_by with a tab and a two-line decision
+clean English completed_by with a tab and a two-line decision
 completes whole. Cancel reason with ESC and restore reason with VT
 are refused, status unchanged; clean two-line reasons record. Event
-trigger with DEL is refused and creates no row; clean Arabic
+trigger with DEL is refused and creates no row; clean English
 trigger generates one.
 """
 
@@ -117,8 +117,8 @@ class PlanOccurrenceControlCharsTests(unittest.TestCase):
             f"/plan/occurrences/{oid}/complete",
             {
                 "completed_date": due,
-                "completed_by": "ليلى\t2317",
-                "equipment_decision": "سطر أول2317\nسطر ثان2317",
+                "completed_by": "Layla\t2317",
+                "equipment_decision": "First line2317\nsecond line2317",
             },
         )
         self.assertTrue(status.startswith("303"), status)
@@ -128,7 +128,7 @@ class PlanOccurrenceControlCharsTests(unittest.TestCase):
                 "SELECT completed_by,equipment_decision "
                 f"FROM plan_occurrences WHERE id={oid}"
             ),
-            [("ليلى\t2317", "سطر أول2317\nسطر ثان2317")],
+            [("Layla\t2317", "First line2317\nsecond line2317")],
         )
 
     def test_reason_and_trigger_control_characters_refused(self):
@@ -141,7 +141,7 @@ class PlanOccurrenceControlCharsTests(unittest.TestCase):
         self.assertEqual(self.status_of(oid), "open")
         status, _h, _b = self.c.post(
             f"/plan/occurrences/{oid}/cancel",
-            {"reason": "سبب أول2317\nسبب ثان2317"},
+            {"reason": "First reason2317\nsecond reason2317"},
         )
         self.assertTrue(status.startswith("303"), status)
         self.assertEqual(self.status_of(oid), "cancelled")
@@ -163,7 +163,7 @@ class PlanOccurrenceControlCharsTests(unittest.TestCase):
         )
         _s, _h, body = self.c.post(
             f"/plan/items/{item_id}/event",
-            {"due_date": "2027-04-20", "trigger": "عاصفة2317"},
+            {"due_date": "2027-04-20", "trigger": "Storm2317"},
         )
         self.assertIn("1 generated", body)
         self.assertEqual(

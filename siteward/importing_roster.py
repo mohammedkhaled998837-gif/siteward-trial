@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import cast
 
+from . import clock
 from .importing_common import (
     ImportRow,
     _check_headers,
@@ -202,7 +203,7 @@ def parse_roster(
                         "if that ending was wrong. Nothing was "
                         "imported for this row."
                     )
-        judged = today or date.today()
+        judged = today or clock.today()
         if (
             hire
             and future_horizon_days is not None

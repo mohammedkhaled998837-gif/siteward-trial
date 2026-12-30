@@ -59,6 +59,10 @@ class HeatPlanActionsMixin(ReasonErrorsMixin):
             errors.append(
                 f"check_date '{values['check_date']}' is not a valid YYYY-MM-DD date."
             )
+        elif future := self.future_event_date_error(values["check_date"], "check_date"):
+            # A check records what was found: dated after today
+            # it has not happened yet.
+            errors.append(future)
         for element in ELEMENTS:
             key = f"{element}_status"
             if values[key] not in ("ready", "not_ready"):

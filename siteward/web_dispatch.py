@@ -19,7 +19,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from . import store
+from . import clock, store
 from .observability import Metrics, log, redact_path
 from .pages.common import (
     Connection,
@@ -68,11 +68,14 @@ class AppDispatchMixin(PageMixin):
     def __init__(
         self,
         db_path: str,
-        today_fn: Callable[[], date] = date.today,
+        today_fn: Callable[[], date] | None = None,
         error_log_path: str | None = None,
     ) -> None:
         self.db_path = db_path
-        self.today_fn = today_fn
+        # No explicit pin: ask the one clock at call time, so a
+        # test-package pin reaches default constructions. An
+        # explicit today_fn is used exactly as given.
+        self.today_fn = today_fn if today_fn is not None else lambda: clock.today()
         if error_log_path is None and db_path != ":memory:":
             error_log_path = str(db_path) + ".error.log"
         self.error_log_path = error_log_path
@@ -114,7 +117,7 @@ class AppDispatchMixin(PageMixin):
                 text = text.replace(name, "[name redacted]")
             stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
             with open(self.error_log_path, "a", encoding="utf-8") as fh:
-                fh.write(f"{stamp} {method} {path}\n{text}\n")
+                fh.write(f"{stamp} {method} {redact_path(path)}\n{text}\n")
         except Exception:  # noqa: BLE001 - log must not mask
             pass
 
@@ -375,11 +378,34 @@ class AppDispatchMixin(PageMixin):
                 # is recorded in the same transaction as the work,
                 # so a failed attempt rolls it back too.
                 token = fields["submit_token"]
-                seen = conn.execute(
-                    "SELECT 1 FROM used_submissions WHERE token=?",
-                    (token,),
-                ).fetchone()
-                if seen is not None:
+                # Claim the token in one statement: a check first
+                # and an insert after it race when the same form
+                # is pressed in two windows at once — both checks
+                # see nothing, and the second insert used to fail
+                # uncaught instead of being refused by name.
+                try:
+                    claimed = conn.execute(
+                        "INSERT INTO used_submissions"
+                        "(token, submitted_date) VALUES(?,?) "
+                        "ON CONFLICT(token) DO NOTHING",
+                        (token, self.today_fn().isoformat()),
+                    )
+                except sqlite3.OperationalError:
+                    # Another press held the write lock past the
+                    # busy timeout. Nothing was saved by this
+                    # press; refuse by name instead of crashing.
+                    conn.rollback()
+                    status, headers, payload = self.html(
+                        "Still recording",
+                        "<h1>Still recording</h1><p>Another "
+                        "submission is still being recorded, so "
+                        "nothing was saved by this one. Wait a "
+                        "moment, then send it again.</p>",
+                        "503 Service Unavailable",
+                    )
+                    start_response(status, headers)
+                    return [payload]
+                if claimed.rowcount == 0:
                     status, headers, payload = self.html(
                         "Already submitted",
                         "<h1>Already submitted</h1><p>This form was "
@@ -390,10 +416,6 @@ class AppDispatchMixin(PageMixin):
                     )
                     start_response(status, headers)
                     return [payload]
-                conn.execute(
-                    "INSERT INTO used_submissions(token, submitted_date) VALUES(?,?)",
-                    (token, self.today_fn().isoformat()),
-                )
                 conn.execute(
                     "DELETE FROM used_submissions "
                     "WHERE submitted_date<>'' AND submitted_date < "

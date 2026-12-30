@@ -17,6 +17,23 @@ from .common import (
 )
 
 
+def withdraw_restore_form(form: str, heading: str) -> str:
+    """Withdraw/restore card over the reason/actor/event_date fields.
+
+    ``form`` is "withdraw" or "restore" and also names the button;
+    ``heading`` is each register's exact card heading. The fields
+    and labels are the ones every register has always shown.
+    """
+    return (
+        f"<form method='post' class='card'><h2>{heading}</h2>"
+        f"<input type='hidden' name='form' value='{form}'>"
+        "<label>Reason</label><input name='reason'>"
+        "<label>Actor</label><input name='actor'>"
+        "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+        f"<button>{form.capitalize()}</button></form>"
+    )
+
+
 class AppHelpersMixin(PageMixin):
     # -- response helpers -------------------------------------------------
     def html(self, title: str, body: str, status: str = "200 OK") -> Response:

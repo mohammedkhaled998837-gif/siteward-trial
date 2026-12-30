@@ -23,6 +23,7 @@ from .chemicals_common import (
 )
 from .chemicals_import import ChemicalsImportMixin
 from .common import Connection, Fields, Files, Response, Row, esc
+from .common import written_id_value as site_id_value
 
 
 class ChemicalsMixin(ChemicalsImportMixin):
@@ -177,7 +178,9 @@ class ChemicalsMixin(ChemicalsImportMixin):
 
     def _chemical_create(self, conn: Connection, f: Fields, files: Files) -> Response:
         values = {name: (f.get(name) or "").strip() for name in COLUMNS[1:]}
-        errors = chemical_errors(conn, (f.get("site_id") or "").strip(), values)
+        errors = chemical_errors(
+            conn, (f.get("site_id") or "").strip(), values, self.today_fn()
+        )
         upload = files.get("sds_file")
         if upload is not None and not upload[2]:
             errors.append("the SDS file is empty; attach the SDS itself")
@@ -195,7 +198,7 @@ class ChemicalsMixin(ChemicalsImportMixin):
             " sds_accessible_at, sds_filename, sds_content_type, sds_data)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                int(f["site_id"]),
+                site_id_value((f.get("site_id") or "").strip()),
                 values["product_identifier"],
                 values["manufacturer"],
                 values["hazard_wording"],
@@ -243,6 +246,9 @@ class ChemicalsMixin(ChemicalsImportMixin):
                 errors.append("attach the SDS file itself; it was empty or missing")
             if rev and not valid_date(rev):
                 errors.append(f"SDS revision date {rev!r} is not YYYY-MM-DD")
+            future = self.future_event_date_error(rev, "SDS revision date")
+            if future:
+                errors.append(future)
             if errors:
                 return self.html(
                     "Chemicals",
@@ -342,6 +348,9 @@ class ChemicalsMixin(ChemicalsImportMixin):
                 errors.append("this chemical is not present; nothing changed")
             if not valid_date(removed_date):
                 errors.append("removed date must be YYYY-MM-DD")
+            future = self.future_event_date_error(removed_date, "removed date")
+            if future:
+                errors.append(future)
             if not reason:
                 errors.append("write why it left the site")
             if errors:

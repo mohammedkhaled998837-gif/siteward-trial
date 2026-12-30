@@ -45,3 +45,26 @@ def median_completion_text(value: Decimal | None) -> str:
     if value is None:
         return ""
     return format(value.normalize(), "f")
+
+
+def done_date_error(done_date: str, incident_date: str, today: date) -> str | None:
+    """Refusal for a done date that has not happened, or None.
+
+    A follow-up is done on a day that happened: after today it
+    has not happened yet, and before its incident there was
+    nothing to follow up. Either would falsify the done count
+    and the median completion days.
+    """
+    if done_date > today.isoformat():
+        return (
+            f"done_date {done_date} is after today "
+            f"{today.isoformat()}; a done item is done on a day "
+            "that happened. Nothing was saved."
+        )
+    if done_date < incident_date:
+        return (
+            f"done_date {done_date} is before the incident "
+            f"{incident_date}; there was nothing to follow up yet. "
+            "Nothing was saved."
+        )
+    return None

@@ -22,20 +22,27 @@ class CorrectSiteMixin(PageMixin):
             return self.html(
                 "Not found", f"<h1>Site {esc(site_id)} not found</h1>", "404 Not Found"
             )
+        # Every register table carrying site_id counts, read from
+        # the schema itself: a hand-written list omitted tables
+        # such as chemicals, so deleting a site carrying only a
+        # chemical reached the foreign key and crashed instead of
+        # refusing by name.
         refs = 0
-        for table in (
-            "workers",
-            "hours_entries",
-            "inspections",
-            "observations",
-            "actions",
-            "incidents",
-            "annual_summaries",
-            "plan_items",
+        for table_row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name"
         ):
-            refs += conn.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE site_id=?", (site_id,)
-            ).fetchone()[0]
+            table = str(table_row["name"])
+            quoted = '"' + table.replace('"', '""') + '"'
+            columns = {
+                str(column["name"])
+                for column in conn.execute(f"PRAGMA table_info({quoted})")
+            }
+            if "site_id" in columns:
+                refs += conn.execute(
+                    f"SELECT COUNT(*) FROM {quoted} WHERE site_id=?",
+                    (site_id,),
+                ).fetchone()[0]
         # Permits name the site as text and an issued owner report
         # scopes to the site ID as text, so neither is counted by
         # the site_id tables above — deleting would leave an open

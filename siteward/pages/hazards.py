@@ -59,7 +59,17 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
             errors.append(
                 f"Reported date '{values['reported_date']}' is not a valid date."
             )
-        elif site is not None:
+        elif values["reported_date"] > self.today_fn().isoformat():
+            # A report records what was seen: dated after today
+            # (one day late is the usual typo) it ages backwards
+            # and reads as already reported before anyone saw it.
+            errors.append(
+                f"reported_date {values['reported_date']} is after today "
+                f"{self.today_fn().isoformat()}; a report is recorded "
+                "after it is made, so enter the date it was reported. "
+                "Nothing was saved."
+            )
+        if site is not None and self.valid_date(values["reported_date"]):
             problem = self.lifecycle_error(site, values["reported_date"], "report")
             if problem:
                 errors.append(problem)

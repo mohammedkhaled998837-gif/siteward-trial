@@ -42,7 +42,12 @@ Siteward prepares from the cases recorded during the year.
   The **Year board** (`/year-board?year=YYYY`) reads the same
   summaries per site for the year you enter — certified with
   certifier and date, draft, or missing, the certified share
-  (undefined with no sites), and other years counted apart;
+  of the sites that owe a separate summary (undefined when
+  none does), and other years counted apart; a short-term
+  site whose records are kept on another establishment's log,
+  a site opened after the year, and a site closed before it
+  owe no separate summary for that year and count apart,
+  never as missing;
   no year is assumed, and the board CSV (`/year-board.csv`)
   writes one row per site with the year in every row and
   formula-leading cells escaped. The **Certifier board**

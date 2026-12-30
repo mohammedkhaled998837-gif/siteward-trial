@@ -151,6 +151,7 @@ class PpeMixin(PpeActionsMixin):
                 f"issued_date '{values['issued_date']}' is not a valid YYYY-MM-DD date."
             )
         if self.valid_date(values["issued_date"]):
+            errors += self._ppe_future_error("issued_date", values["issued_date"])
             errors += ppe_interval_errors(
                 values["replacement_interval_days"], values["issued_date"]
             )

@@ -99,7 +99,8 @@ class PermitBoardMixin(PageMixin):
             f" · expired-unclosed: {counts['expired-unclosed']}"
             f" · not yet started: {counts['not yet started']}"
             f" · finished: {counts['finished']}</div>"
-            "<p><a href='/permit-board.csv'>Download board CSV</a></p>"
+            f"<p><a href='/permit-board.csv?asof={asof.isoformat()}'>"
+            "Download board CSV</a></p>"
         )
         for name in ("active", "expired-unclosed", "not yet started", "finished"):
             body += (

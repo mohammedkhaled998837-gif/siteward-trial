@@ -175,6 +175,10 @@ class LotoActionsMixin(ReasonErrorsMixin):
             errors.append(
                 f"released_at '{released_text}' is not a valid YYYY-MM-DD HH:MM moment."
             )
+        if released is not None:
+            future = self.future_event_date_error(released_text[:10], "released_at")
+            if future:
+                errors.append(future)
         applied = _moment(entry["applied_at"])
         if released is not None and applied is not None and released < applied:
             errors.append(

@@ -184,8 +184,8 @@ def interval_days_errors(
     return []
 
 
-def interval_days_value(value: str) -> int:
-    """Written interval days as a number, after interval_days_errors.
+def written_whole_value(value: str) -> int:
+    """Written whole number as a value, after its own refusal check.
 
     Decimal digits in any script count and leading zeros in any
     script are padding, not size: 5000 zeros before 30 is 30,
@@ -196,7 +196,91 @@ def interval_days_value(value: str) -> int:
         if value.isdecimal()
         else ""
     )
+    if len(significant) > 18:
+        # Past every interval limit; callers that store the value
+        # reach here only after their refusal check refused it,
+        # and int() cannot read thousands of digits anyway.
+        return 10**18
     return int(significant or "0")
+
+
+def interval_days_value(value: str) -> int:
+    """Written interval days as a number, after interval_days_errors."""
+    return written_whole_value(value)
+
+
+def written_id_value(text: str) -> int | None:
+    """Written record id as a number, or None when it names none.
+
+    Leading zeros in any decimal digit script are padding, not
+    size, so they are stripped before converting; more than 18
+    significant digits, or a digit-like character that is not a
+    decimal digit, names no record instead of crashing int().
+    """
+    if not text or not text.isdecimal():
+        return None
+    significant = "".join(str(unicodedata.decimal(ch)) for ch in text).lstrip("0")
+    if len(significant) > 18:
+        return None
+    return int(significant or "0")
+
+
+def site_id_error(conn: Connection, site_id: str) -> str:
+    """'' when site_id names a recorded site, else the refusal naming
+    it. A written id that is not plain ASCII digits of at most 18
+    characters names no site, so it is refused the same way instead
+    of crashing on int() or a huge lookup."""
+    site = None
+    if site_id.isascii() and site_id.isdigit() and len(site_id) <= 18:
+        site = conn.execute(
+            "SELECT * FROM sites WHERE id=?", (int(site_id),)
+        ).fetchone()
+    if site is None:
+        return f"site_id '{site_id}' is not a recorded site."
+    return ""
+
+
+def recorded_site(conn: Connection, site_id: str) -> tuple[Row | None, str]:
+    """(site row, '') when the written site_id names a recorded site,
+    else (None, the refusal naming it). The written id is looked up
+    exactly as written, as the nine create forms that share this
+    always did, so every written form they accepted still names the
+    same site and every other is refused with the same words."""
+    site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
+    if site is None:
+        return None, f"site_id '{site_id}' is not a recorded site."
+    return site, ""
+
+
+def duplicate_id_error(
+    conn: Connection,
+    table: str,
+    column: str,
+    value: str,
+    label: str,
+    noun: str,
+    verb: str = "recorded",
+    extra: str = "",
+) -> str:
+    """'' when value is empty or no row in table already carries it
+    in column (compared case-insensitively, as every create form
+    sharing this always did), else the refusal naming the recorded
+    spelling: "<label> '<id>' is already recorded; the same <noun>
+    is not <verb> twice.<extra>". Table and column are the calling
+    register's own names, never anything the user wrote; the value
+    itself is bound as a parameter."""
+    if not value:
+        return ""
+    existing = conn.execute(
+        f"SELECT {column} FROM {table} WHERE lower({column})=lower(?)",
+        (value,),
+    ).fetchone()
+    if existing is None:
+        return ""
+    return (
+        f"{label} '{existing[column]}' is already recorded; "
+        f"the same {noun} is not {verb} twice.{extra}"
+    )
 
 
 def worker_company_ended(conn: Connection) -> dict[str, tuple[str, str]]:
@@ -523,7 +607,26 @@ class PageMixin:
     ) -> list[str]:
         raise NotImplementedError
 
-    def _withdraw_fields(self, f: Fields) -> tuple[str, str, str, list[str]]:
+    def future_event_date_error(
+        self, event_date: str, field: str = "event_date"
+    ) -> str | None:
+        # A withdrawal, restore or correction has already happened:
+        # dated after today (one day late is the usual typo) it is
+        # refused naming the date and today, so the record does not
+        # leave or rejoin the counts before the event exists.
+        if event_date and self.valid_date(event_date):
+            today = self.today_fn()
+            if date.fromisoformat(event_date) > today:
+                return (
+                    f"{field} {event_date} is after today ({today}); "
+                    "it has already happened and cannot be dated in "
+                    "the future. Nothing was saved."
+                )
+        return None
+
+    def _withdraw_fields(
+        self, f: Fields, middle_errors: Iterable[str] = ()
+    ) -> tuple[str, str, str, list[str]]:
         reason = f.get("reason", "").strip()
         actor = f.get("actor", "").strip()
         event_date = f.get("event_date", "").strip()
@@ -536,6 +639,10 @@ class PageMixin:
             )
             if not v
         ]
+        errors += middle_errors
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+        future = self.future_event_date_error(event_date)
+        if future:
+            errors.append(future)
         return reason, actor, event_date, errors

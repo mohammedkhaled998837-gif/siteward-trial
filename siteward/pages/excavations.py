@@ -25,7 +25,8 @@ https://www.ecfr.gov/current/title-29/section-1926.652).
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .app_helpers import withdraw_restore_form
+from .common import Connection, Fields, Files, Response, Row, esc, site_id_error
 from .excavations_actions import (
     SYSTEMS,
     ExcavationsActionsMixin,
@@ -248,18 +249,9 @@ class ExcavationsMixin(ExcavationsActionsMixin):
                 f"opened_date '{values['opened_date']}' is not a valid YYYY-MM-DD date."
             )
         if values["site_id"]:
-            site = None
-            if (
-                values["site_id"].isascii()
-                and values["site_id"].isdigit()
-                and len(values["site_id"]) <= 18
-            ):
-                site = conn.execute(
-                    "SELECT * FROM sites WHERE id=?",
-                    (int(values["site_id"]),),
-                ).fetchone()
-            if site is None:
-                errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            site_error = site_id_error(conn, values["site_id"])
+            if site_error:
+                errors.append(site_error)
         if values["excavation_id"]:
             existing = conn.execute(
                 "SELECT excavation_id FROM excavations "
@@ -404,26 +396,10 @@ class ExcavationsMixin(ExcavationsActionsMixin):
                 "<label>Date (YYYY-MM-DD)</label>"
                 "<input name='event_date'>"
                 "<button>Correct</button></form>"
-                "<form method='post' class='card'>"
-                "<h2>Withdraw excavation</h2>"
-                "<input type='hidden' name='form' value='withdraw'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label>"
-                "<input name='event_date'>"
-                "<button>Withdraw</button></form>"
+                + withdraw_restore_form("withdraw", "Withdraw excavation")
             )
         else:
-            body += (
-                "<form method='post' class='card'>"
-                "<h2>Restore excavation</h2>"
-                "<input type='hidden' name='form' value='restore'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label>"
-                "<input name='event_date'>"
-                "<button>Restore</button></form>"
-            )
+            body += withdraw_restore_form("restore", "Restore excavation")
         for inspection in inspections:
             form = (
                 "restore_inspection"

@@ -8,10 +8,10 @@ Control characters (Unicode category Cc) in the closure reason,
 transfer owner, closure evidence, verified-by, entry owner and
 reopen reason are refused by name, naming field and code, saving
 nothing; tab is allowed, newline/CR stay allowed in long text,
-and ordinary Arabic text records whole.
+and ordinary English text records whole.
 Hand calc: NUL/BEL/ESC/DEL in one close refused naming
 U+0000/U+0007/U+001B/U+007F, site open, actions unchanged; clean
-Arabic + tab + two-line evidence closes; VT reopen reason refused
+name + tab + two-line evidence closes; VT reopen reason refused
 U+000B still closed; clean two-line reopen reason reopens.
 """
 
@@ -94,10 +94,10 @@ class SiteClosureControlCharsTests(unittest.TestCase):
             "/sites/1/close",
             {
                 "closed_date": "2027-04-15",
-                "closure_reason": "انتهى المشروع",
-                "action_owner_1": "ليلى\tحسن",
-                "action_evidence_2": "صورة البوابة\nتم التحقق",
-                "action_verified_2": "عمر",
+                "closure_reason": "Project finished",
+                "action_owner_1": "Layla\tHassan",
+                "action_evidence_2": "Gate photo\nverified",
+                "action_verified_2": "Omar",
             },
         )
         self.assertTrue(status.startswith("303"), status)
@@ -107,13 +107,15 @@ class SiteClosureControlCharsTests(unittest.TestCase):
                 "SELECT owner,status,evidence_note,verified_by FROM actions ORDER BY id"
             ),
             [
-                ("ليلى\tحسن", "open", "", ""),
-                ("Sara", "closed", "صورة البوابة\nتم التحقق", "عمر"),
+                ("Layla\tHassan", "open", "", ""),
+                ("Sara", "closed", "Gate photo\nverified", "Omar"),
             ],
         )
-        status, _h, body = self.c.post("/sites/1/reopen", {"reason": "رجعنا\x0b"})
+        status, _h, body = self.c.post("/sites/1/reopen", {"reason": "Returned\x0b"})
         self.assertIn("U+000B", body)
         self.assertEqual(self.sql("SELECT closed_date FROM sites"), [("2027-04-15",)])
-        status, _h, _b = self.c.post("/sites/1/reopen", {"reason": "مرحلة جديدة\nبدأت"})
+        status, _h, _b = self.c.post(
+            "/sites/1/reopen", {"reason": "New phase\nstarted"}
+        )
         self.assertTrue(status.startswith("303"), status)
         self.assertEqual(self.sql("SELECT closed_date FROM sites"), [("",)])

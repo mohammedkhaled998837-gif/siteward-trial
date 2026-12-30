@@ -45,17 +45,20 @@ def _int_at_least_zero(
     if not _re.fullmatch(r"-?\d+", value or ""):
         errors.append(f"Line {row_no}, {col}: {value!r} is not an integer.")
         return None
-    try:
-        number = int(value or "")
-    except ValueError:
-        # A written count with thousands of digits is refused by
-        # name, never a crash in the integer conversion.
+    # Leading zeros are the same number however many are written;
+    # strip them before converting, so a value padded past the
+    # interpreter's digit limit reads as itself instead of
+    # crashing the check. A count with more than 18 significant
+    # digits is refused by name, never converted or summed.
+    text = value or ""
+    significant = text.lstrip("-").lstrip("0\u0660\u06f0")
+    if len(significant) > 18:
         errors.append(
-            f"Line {row_no}, {col}: the written number has "
-            f"{len((value or '').lstrip('-'))} digits, too many to "
-            "be a count — check the file."
+            f"Line {row_no}, {col}: {len(significant)} digits is too "
+            "large for a filed count; check the value. 0 accepted."
         )
         return None
+    number = int(("-" if text.startswith("-") else "") + (significant or "0"))
     if number < 0:
         errors.append(f"Line {row_no}, {col}: {number} is below zero.")
     return number
@@ -166,6 +169,7 @@ def _check_case_rows(
         if key in seen:
             errors.append(f"Line {n}: duplicate case {key}.")
         seen.add(key)
+        parsed: dict[str, int | None] = {}
         for col in (
             "year_of_filing",
             "incident_outcome",
@@ -176,7 +180,7 @@ def _check_case_rows(
             "treatment_in_patient",
         ):
             if d[col].strip():
-                _int_at_least_zero(n, col, d[col], errors)
+                parsed[col] = _int_at_least_zero(n, col, d[col], errors)
         if d["incident_outcome"] and d["incident_outcome"] not in ("1", "2", "3", "4"):
             errors.append(
                 f"Line {n}, incident_outcome: {d['incident_outcome']!r} is not 1-4."
@@ -192,15 +196,17 @@ def _check_case_rows(
             errors.append(
                 f"Line {n}, type_of_incident: {d['type_of_incident']!r} is not 1-6."
             )
+        dafw_days = parsed.get("dafw_num_away")
         if (
             d["incident_outcome"] not in ("", "2")
-            and _re.fullmatch(r"\d+", d["dafw_num_away"] or "")
-            and any(ch != "0" for ch in d["dafw_num_away"])
+            and dafw_days is not None
+            and dafw_days > 0
         ):
             errors.append(
                 f"Line {n}, dafw_num_away is above zero but "
                 "incident_outcome is not 2 (days away)."
             )
+        dates = {}
         for col in (
             "date_of_incident",
             "date_of_birth",
@@ -209,13 +215,41 @@ def _check_case_rows(
         ):
             if d[col].strip():
                 try:
-                    _datetime.strptime(d[col].strip(), "%m/%d/%Y")
+                    dates[col] = _datetime.strptime(d[col].strip(), "%m/%d/%Y").date()
                 except ValueError:
                     errors.append(
                         f"Line {n}, {col}: {d[col]!r} is not a "
                         "mm/dd/yyyy date as in the OSHA sample; "
                         "it was not reinterpreted."
                     )
+        # A year typed one late in another program passes every
+        # format check; the order of the four dates is the check
+        # that catches it before the file is submitted.
+        incident = dates.get("date_of_incident")
+        for col in ("date_of_birth", "date_of_hire"):
+            if incident is not None and dates.get(col, incident) > incident:
+                errors.append(
+                    f"Line {n}, {col} {d[col]} is after "
+                    f"date_of_incident {d['date_of_incident']}."
+                )
+        if (
+            "date_of_birth" in dates
+            and "date_of_hire" in dates
+            and dates["date_of_hire"] < dates["date_of_birth"]
+        ):
+            errors.append(
+                f"Line {n}, date_of_hire {d['date_of_hire']} is "
+                f"before date_of_birth {d['date_of_birth']}."
+            )
+        if (
+            incident is not None
+            and "date_of_death" in dates
+            and dates["date_of_death"] < incident
+        ):
+            errors.append(
+                f"Line {n}, date_of_death {d['date_of_death']} is "
+                f"before date_of_incident {d['date_of_incident']}."
+            )
         if d["sex"] not in ("", "M", "F"):
             errors.append(f"Line {n}, sex: {d['sex']!r} is not M, F or empty.")
         if d["time_unknown"] not in ("", "1"):
