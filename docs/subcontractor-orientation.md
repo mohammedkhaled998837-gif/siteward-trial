@@ -2,6 +2,9 @@
 
 ## Subcontractor orientation
 
+This page explains how an orientation session for a
+subcontractor crew and its named attendees are recorded.
+
 - **Subcontractor orientation** (`/subcontractor-orientation`):
   one session per subcontractor crew — site, company, session
   date, who presented it and the topics covered — with a roster

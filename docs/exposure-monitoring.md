@@ -2,6 +2,9 @@
 
 ## Exposure monitoring
 
+This page explains how Siteward records exposure monitoring
+samples and their results.
+
 - **Exposure monitoring** (`/exposure`): one record per sample —
   silica, noise, or any agent the manager names — with site, task
   or area, date, who sampled, worker or area sampled, the measured

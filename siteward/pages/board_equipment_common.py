@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 
 from .boards_common import share
-from .common import Connection, Response, Row, esc
+from .common import Connection, Response, Row, esc, interval_days_errors
 from .person_board_common import ReasonErrorsMixin
 
 current_percent = share
@@ -40,19 +40,25 @@ def equipment_status(
         if latest is not None
         else date.fromisoformat(record["in_service_date"])
     )
-    due = base + timedelta(days=int(record["interval_days"]))
+    interval = int(record["interval_days"])
+    try:
+        due_text = (base + timedelta(days=interval)).isoformat()
+    except OverflowError:
+        # A record stored before the interval was refused at
+        # entry still reads, so it can be corrected.
+        due_text = "after 9999-12-31"
     if record["withdrawn"]:
-        return "withdrawn", "withdrawn", due.isoformat()
+        return "withdrawn", "withdrawn", due_text
     if latest is not None and latest["result"] == "fail":
-        return "failed", "failed do-not-use", due.isoformat()
+        return "failed", "failed do-not-use", due_text
     if latest is None:
-        return "never", "never inspected", due.isoformat()
-    if today > due:
-        days = (today - due).days
-        return "overdue", f"overdue {days} days", due.isoformat()
-    if today == due:
-        return "due_today", "due today", due.isoformat()
-    return "current", "current", due.isoformat()
+        return "never", "never inspected", due_text
+    elapsed = (today - base).days
+    if elapsed > interval:
+        return "overdue", f"overdue {elapsed - interval} days", due_text
+    if elapsed == interval:
+        return "due_today", "due today", due_text
+    return "current", "current", due_text
 
 
 def kind_options(kinds: Mapping[str, str], selected: object = "") -> str:
@@ -321,9 +327,13 @@ class EquipmentBoardCommonMixin(ReasonErrorsMixin):
                 "interval in days you decided — it is never "
                 "filled in for you."
             )
-        elif not interval.isdigit() or int(interval) <= 0:
-            errors.append(
-                f"interval_days '{interval}' is not a whole number of days above zero."
+        else:
+            errors += interval_days_errors(
+                interval,
+                values["in_service_date"],
+                "interval_days",
+                "next due date",
+                "",
             )
         if values["in_service_date"] and not self.valid_date(values["in_service_date"]):
             errors.append(

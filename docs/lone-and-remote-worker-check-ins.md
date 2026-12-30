@@ -2,6 +2,9 @@
 
 ## Lone and remote worker check-ins
 
+This page explains how Siteward schedules lone and remote
+workers and tracks their expected check-ins.
+
 - **Lone worker check-ins** (`/lone-workers`): schedule a worker
   alone or remote — worker, site, date, start and end, location,
   task, the named contact who receives check-ins, and the check-in

@@ -22,8 +22,8 @@ Excel on Windows produces.
 
 Exactly what Excel on Windows saves for "CSV (Comma delimited)":
 Windows-1256 bytes, **no BOM**, CRLF line endings. Arabic names and job
-titles: محمود عبد الرحمن (نجار), سارة ناصر (مهندسة سلامة),
-يوسف إبراهيم (حداد تسليح), منى الشاذلي (مشرفة موقع).
+titles: Mahmoud Abdel Rahman (carpenter), Sara Nasser (safety engineer),
+Youssef Ibrahim (rebar fixer), Mona El-Shazly (site supervisor).
 The bytes do not decode as strict UTF-8 (verified).
 
 Expected:
@@ -91,7 +91,7 @@ UTF-8, CRLF. One empty required cell per row, plus one valid row:
 | 5 | `employment_type` — must not be filled with `employee` |
 | 6 | `day_to_day_supervised` — must not be filled with `yes` or `no` |
 | 7 | `full_name` is spaces only — empty, not a name |
-| 8 | valid row (E216 طارق منصور); `sex` blank is allowed and must stay blank, not be filled |
+| 8 | valid row (E216 Tarek Mansour); `sex` blank is allowed and must stay blank, not be filled |
 
 Expected: errors for lines 2–7 all at once, each naming the line and
 the empty field; no value invented for any empty cell. Line 8 imports
@@ -106,7 +106,7 @@ file content hash plus `employee_id` uniqueness; both are exercised.
 
 ### `roster-duplicate-first.csv` / `roster-duplicate-second.csv` — 345 bytes each, sha256 `020c927fdca7e5551a3966e46ff1351317f24ce8511238ce444f2046ebb972c2` (byte-identical)
 
-3 workers (E221 حسن علي, E222 ريم سامح, E223 Peter Novak).
+3 workers (E221 Hassan Ali, E222 Reem Sameh, E223 Peter Novak).
 Expected: first import adds 3 workers. Importing the second file —
 same bytes, different filename — is **rejected as already applied**
 (message says so), worker count stays 3, no record changes.
@@ -114,12 +114,12 @@ same bytes, different filename — is **rejected as already applied**
 ### `roster-duplicate-changed.csv` — 354 bytes, sha256 `acc6383f5ca8bd65f84ae77da03bb649345bac8a6f8f615ca8035a5c6f7add26`
 
 Same `employee_id`s E221–E223, different content (E221's name is now
-حسن علي محمد), so the content hash differs. This is not failure 2 (the *same file* applied twice): it is an
+Hassan Ali Mohamed), so the content hash differs. This is not failure 2 (the *same file* applied twice): it is an
 updated roster.
 Expected after the first file: applied as an announced roster update
 by `employee_id` — "0 added, 1 updated, 2 unchanged" with its batch
-number — count stays 3, E221's stored name becomes حسن علي محمد,
-and reversing that batch from the screen restores حسن علي. Nothing
+number — count stays 3, E221's stored name becomes Hassan Ali Mohamed,
+and reversing that batch from the screen restores Hassan Ali. Nothing
 doubles and nothing is overwritten silently; rejecting every known
 `employee_id` would make roster updates impossible.
 

@@ -1,4 +1,7 @@
-"""Task 203: stored training fields visible on screen."""
+"""Task 203: stored training fields visible on screen.
+
+The Arabic trainer name is shown exact on screen.
+"""
 
 import sqlite3
 

@@ -2,6 +2,9 @@
 
 ## Excavations
 
+This page explains how Siteward records excavations and their
+inspections.
+
 - **Excavations** (`/excavations`): one record per excavation —
   site, location, the depth in feet as measured, the protective
   system in place, and the opened date; nothing is preselected

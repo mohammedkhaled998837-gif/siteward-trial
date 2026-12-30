@@ -2,6 +2,9 @@
 
 ## Heat readings (WBGT)
 
+This page explains how Siteward records measured heat
+readings and the work and rest schedule entered for the site.
+
 - **Heat readings** (`/heat`): OSHA's heat guidance is
   guidance, not a federal heat standard — no federal heat
   standard sets a WBGT limit or work/rest minutes here

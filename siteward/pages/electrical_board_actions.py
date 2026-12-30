@@ -13,7 +13,15 @@ from .board_equipment_common import (
     equipment_reason_form,
     equipment_status,
 )
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_value,
+)
 from .drills_actions import csv_cell
 from .electrical_board_inspections import ElectricalBoardInspectionsMixin
 
@@ -184,7 +192,7 @@ class ElectricalBoardActionsMixin(ElectricalBoardInspectionsMixin):
             (
                 values["kind"],
                 values["location"],
-                int(values["interval_days"]),
+                interval_days_value(values["interval_days"]),
                 values["interval_basis"],
                 values["decided_by"],
                 values["in_service_date"],

@@ -8,6 +8,8 @@ reads each value as typed on the add, edit, close and withdraw
 doors, naming the field and the character code and saving nothing;
 tab stays allowed, newlines stay allowed in the long texts, and
 ordinary text records whole.
+
+Clean Arabic observer names record whole on add and edit.
 """
 
 import os

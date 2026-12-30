@@ -71,8 +71,8 @@ format chosen in settings are all normal input, not errors.
 | `date_of_birth`, `sex` | needed for the 301 and the ITA case file |
 | `employment_type`, `day_to_day_supervised` | e.g. `employee`, `subcontractor` — whose record the case goes on depends on day-to-day supervision (1904.31), so the program asks rather than assumes |
 
-**Hours file** (`fixtures/clean/hours.csv`): one row per worker per period
-(or per site per month, if that is all the company tracks — the manager
+**Hours file** (`fixtures/clean/hours.csv`): one row per worker per period (or
+per site per month, if that is all the company tracks — the manager
 chooses which grain the company supplies, once, in settings):
 
 | column | meaning |
@@ -174,8 +174,8 @@ of 1904.39 the moment the facts match: a work-related fatality must be
 reported to OSHA within 8 hours, and an in-patient hospitalization,
 amputation, or loss of an eye within 24 hours — for every employer,
 including partially exempt ones. The case screen shows the deadline
-and the reporting routes; it never files the report itself. If facts change
-(treatment escalates, days away are later prescribed), the manager
+and the reporting routes; it never files the report itself. If facts change (treatment
+escalates, days away are later prescribed), the manager
 reopens the case, the questions are re-walked, and the log entry is
 created or updated — the 300 log must be updated during the 5-year
 retention period (1904.33).
@@ -185,9 +185,9 @@ need (step 7): case number, employee name (or "Privacy Case" where
 1904.29(b)(6)–(9) applies), job title, date of injury/onset, where the
 event occurred, description of injury/illness, body part, object or
 substance that directly harmed the employee, classification (death /
-days away / job transfer or restriction / other recordable), day counts
-(day counts may be capped at 180, 1904.7(b)(3)(vii)), and injury vs. illness type
-(injury, skin disorder, respiratory condition, poisoning, hearing loss,
+days away / job transfer or restriction / other recordable), day counts (day
+counts may be capped at 180, 1904.7(b)(3)(vii)), and injury vs. illness type (injury,
+skin disorder, respiratory condition, poisoning, hearing loss,
 all other illnesses). The 301-equivalent details (treating physician,
 treatment facility, activity before the incident, how the incident
 occurred) are captured in the same entry flow.

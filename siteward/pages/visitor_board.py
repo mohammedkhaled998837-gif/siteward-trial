@@ -23,7 +23,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 from urllib.parse import quote
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .boards_common import BoardCommonMixin
+from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
 from .visitors_actions import _FMT, _moment
 
@@ -97,7 +98,7 @@ def overdue_share(on_site: int, overdue: int) -> str:
     return f"{share}%"
 
 
-class VisitorBoardMixin(PageMixin):
+class VisitorBoardMixin(BoardCommonMixin):
     def _visitor_board_rows(self, conn: Connection) -> list[Row]:
         return cast(
             list[Row],
@@ -108,26 +109,16 @@ class VisitorBoardMixin(PageMixin):
             ).fetchall(),
         )
 
-    def _board_asof(self, q: Fields) -> tuple[datetime | None, Response | None]:
-        text = q.get("asof", "").strip()
-        if not text:
-            return None, None
-        asof = _moment(text)
-        if asof is None:
-            body = (
-                self.errors_block(
-                    [
-                        (
-                            f"asof '{text}' is not a valid YYYY-MM-DD HH:MM "
-                            "moment; enter the moment to read the board at. "
-                            "No counts are shown for it."
-                        )
-                    ]
-                )
-                + "<p><a href='/visitor-board'>Visitor board</a></p>"
-            )
-            return None, self.html("Visitor board", body)
-        return asof, None
+    def _board_asof(
+        self, q: Fields, *, csv_export: bool = False
+    ) -> tuple[datetime | None, Response | None]:
+        return self._entered_board_moment(
+            q,
+            csv_export=csv_export,
+            title="Visitor board",
+            href="/visitor-board",
+            param="asof",
+        )
 
     def visitor_board(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
@@ -232,23 +223,10 @@ class VisitorBoardMixin(PageMixin):
     def visitor_board_csv(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
     ) -> Response:
-        asof, bad = self._board_asof(q)
+        asof, bad = self._board_asof(q, csv_export=True)
         if bad is not None:
             return bad
-        if asof is None:
-            return self.html(
-                "Visitor board",
-                self.errors_block(
-                    [
-                        (
-                            "asof is empty; enter the as-of moment "
-                            "(YYYY-MM-DD HH:MM) the board CSV is read "
-                            "at — it is named in every row."
-                        )
-                    ]
-                )
-                + "<p><a href='/visitor-board'>Visitor board</a></p>",
-            )
+        assert asof is not None
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(

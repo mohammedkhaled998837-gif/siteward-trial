@@ -69,8 +69,8 @@ then, with a company or none, employee and subcontractor counts,
 the company share (undefined for a site with no dated worker),
 and the latest hire; workers hired after the date, workers with
 no hire date recorded, and workers assigned to no site are named
-apart and enter no dated count, and no headcount rule is assumed
-(the annual summary states the average number of employees,
+apart and enter no dated count, and no headcount rule is assumed (the
+annual summary states the average number of employees,
 [29 CFR 1904.32](https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.32)).
 Board CSV (`/worker-board.csv`) writes one row per site with the
 as-of date in every row.
@@ -79,12 +79,12 @@ same register with the current roster assignment at a date you
 enter: each company active or engagement ended by then (1904.31
 sets no engagement rule, so only the entered ended date ends
 one), its currently assigned workers hired by then, the sites
-they cover, and its share of assigned dated workers in Decimal
-(undefined when there are none); an ended company still carrying
+they cover, and its share of assigned dated workers in Decimal (undefined
+when there are none); an ended company still carrying
 assigned workers is named, and hired-after, missing-hire-date,
 and unassigned workers count apart. Assignment is today's roster
-only — no assignment history is invented. Board CSV
-(`/company-board.csv`) writes one row per company with the as-of
+only — no assignment history is invented. Board CSV (`/company-board.csv`)
+writes one row per company with the as-of
 date in every row. A
 parameter name in the Workers address that the page does not
 read is refused naming the parameter, rather than ignored
@@ -111,8 +111,7 @@ figures; tab and Arabic-Indic site digits read as before. Company rows plus the
 unassigned bucket equal the main total, which counts every hour and
 case once — company views are never summed into a second total.
 Attribution follows the worker's recorded payroll company; recording
-duties for workers supervised day to day are 1904.31
-(<https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.31>),
+duties for workers supervised day to day are 1904.31 (<https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.31>),
 and the day-to-day-supervised flag stays on the worker record.
 Correcting a worker's company (or a company's name/kind/contact/
 scope) from the screen moves that worker's hours and cases between

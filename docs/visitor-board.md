@@ -2,6 +2,9 @@
 
 ## Visitor board
 
+This page explains the board that shows who is on site now
+and who is overdue to leave.
+
 - **Visitor board** (`/visitor-board`): the same entry log read
   as a board at an as-of moment you enter — overdue on site
   first (most minutes overdue, host to call), then on site

@@ -41,7 +41,7 @@ Two formats appear, on purpose:
   (`E025`–`E040`). Everyone was hired before 2026 and stays all year, so
   the annual average number of employees is 24 and 16 (see
   the totals below).
-- Arabic and English names side by side (e.g. أحمد الشريف, سارة ناصر,
+- Arabic and English names side by side (e.g. Ahmed El-Sherif, Sara Nasser,
   James Miller). Names and job titles containing commas are quoted, as a
   spreadsheet would write them: `"Hassan, Nour El-Din"` (line 20),
   `"Foreman, steel"` (line 5).

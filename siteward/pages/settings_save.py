@@ -258,6 +258,24 @@ class SettingsSaveMixin(PageMixin):
                 "UPDATE manager_tenure SET name=?, effective_from=? WHERE id=?",
                 (manager, since, tenure_rows[0]["id"]),
             )
+        elif (
+            manager
+            and len(tenure_rows) == 1
+            and not issued
+            and not tenure_rows[0]["name"]
+            and not tenure_rows[0]["effective_from"]
+            and not tenure_rows[0]["effective_to"]
+            and not tenure_rows[0]["reason"]
+        ):
+            # The sole tenure row is the cleared first entry
+            # (both fields blanked as a correction). Recording
+            # the next manager fills that row; without this the
+            # new current manager never enters the history and
+            # the blank row stays "current" forever.
+            conn.execute(
+                "UPDATE manager_tenure SET name=?, effective_from=? WHERE id=?",
+                (manager, since, tenure_rows[0]["id"]),
+            )
         if changes:
             store.audit(conn, "settings", "", "edited", "; ".join(changes))
         return self.redirect("/settings?saved=1")

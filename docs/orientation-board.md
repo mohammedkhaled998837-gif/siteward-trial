@@ -2,6 +2,9 @@
 
 ## Orientation board
 
+This page explains the board that shows subcontractor
+orientation records and who still has to acknowledge them.
+
 - **Orientation board** (`/orientation-board`): the same
   subcontractor orientation records read as a board at a date
   you enter — pending acknowledgement first with days waiting

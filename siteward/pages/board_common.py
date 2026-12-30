@@ -10,6 +10,7 @@ boards cannot drift apart in how a shared block behaves.
 
 import csv
 import io
+import unicodedata
 from datetime import date
 
 from .boards_common import share
@@ -44,6 +45,24 @@ def _asof_value(
     return date.fromisoformat(text), []
 
 
+def _whole_days(text: str) -> tuple[int | None, int]:
+    """Written whole days as (value, significant digit count).
+
+    Decimal digits in any script count, and leading zeros in any
+    script are padding, not size: 5000 zeros before 30 is 30.
+    Superscripts are digits but not decimal, and int() cannot
+    read them. More than 18 significant digits returns no value
+    with the count, so the caller refuses by name instead of
+    crashing on the integer conversion limit.
+    """
+    if not text.isdecimal():
+        return None, 0
+    significant = "".join(str(unicodedata.decimal(ch)) for ch in text).lstrip("0")
+    if len(significant) > 18:
+        return None, len(significant)
+    return int(significant or "0"), len(significant)
+
+
 def _board_error(page: PageMixin, errors: list[str], href: str, title: str) -> Response:
     body = page.errors_block(errors) + f"<p><a href='{href}'>{title}</a></p>"
     return page.html(title, body)
@@ -73,14 +92,20 @@ def horizon_board_inputs(
             "horizon_days is empty; enter the alert horizon "
             "in days you choose — no horizon is assumed."
         )
-    elif not horizon_text.isdigit():
-        errors.append(
-            f"horizon_days '{horizon_text}' is not a whole "
-            "number of days; enter the alert horizon in days "
-            "you choose. No counts are shown for it."
-        )
     else:
-        horizon = int(horizon_text)
+        horizon, digits = _whole_days(horizon_text)
+        if digits > 18:
+            errors.append(
+                f"horizon_days has {digits} digits; enter the "
+                "alert horizon in days you choose. "
+                "No counts are shown for it."
+            )
+        elif horizon is None:
+            errors.append(
+                f"horizon_days '{horizon_text}' is not a whole "
+                "number of days; enter the alert horizon in days "
+                "you choose. No counts are shown for it."
+            )
     if errors:
         return None, None, _board_error(page, errors, href, title)
     return asof, horizon, None
@@ -102,15 +127,22 @@ def window_board_inputs(
     window_text = q.get(field, "").strip()
     window: int | None = None
     if window_text:
-        if not window_text.isdigit() or int(window_text) < minimum:
+        window, digits = _whole_days(window_text)
+        if digits > 18:
+            errors.append(
+                f"{field} has {digits} digits; enter the "
+                f"{descriptor} window you choose — it is never "
+                "filled in for you. No counts are shown for it."
+            )
+            window = None
+        elif window is None or window < minimum:
             errors.append(
                 f"{field} '{window_text}' is not a whole number "
                 f"of days of {minimum} or more; enter the "
                 f"{descriptor} window you choose — it is never "
                 "filled in for you. No counts are shown for it."
             )
-        else:
-            window = int(window_text)
+            window = None
     if errors:
         return None, None, _board_error(page, errors, href, title)
     return asof, window, None

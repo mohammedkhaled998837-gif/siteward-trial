@@ -2,6 +2,9 @@
 
 ## Fall protection board
 
+This page explains the board that shows each work-at-height
+area and whether it is ready today.
+
 - **Fall protection board** (`/fall-board`): every
   work-at-height area in one state for today — not ready
   first (with what is wrong named), then overdue, check due

@@ -2,6 +2,9 @@
 
 ## Heat-plan checks
 
+This page explains how Siteward checks water, shade, rest
+and emergency response against the site heat plan.
+
 - **Heat-plan checks** (`/heat-plan`): one check per site,
   date and shift against the site heat plan — water, shade,
   rest and emergency response, each chosen ready or not ready

@@ -1,7 +1,7 @@
 # Siteward — sources for every rule
 
-Verified 2026-12-29 against official sources only: the regulation text
-(29 CFR Part 1904, via eCFR/OSHA), OSHA's recordkeeping forms package,
+Verified 2026-12-29 against official sources only: the regulation text (29
+CFR Part 1904, via eCFR/OSHA), OSHA's recordkeeping forms package,
 and OSHA's ITA documents. Anything not verified from those is flagged
 **UNVERIFIED** at the end; no rule below is invented. This is the
 "United States — OSHA 29 CFR 1904" named country setting. A different
@@ -56,17 +56,17 @@ https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.4
 **Work-relatedness (1904.5):** work-related if an event or exposure in
 the work environment caused or contributed to the condition or
 significantly aggravated a pre-existing condition; presumed for events
-in the work environment unless an exception in 1904.5(b)(2) applies:
-(i) present as a member of the general public; (ii) signs/symptoms
-surfacing at work solely from a non-work event outside work;
-(iii) voluntary wellness/medical/fitness/recreational activity;
-(iv) solely eating/drinking/preparing food for personal consumption
-(not if food contaminated by workplace contaminants or supplied by the
-employer); (v) personal tasks outside assigned working hours;
-(vi) personal grooming, self-medication for a non-work condition, or
+in the work environment unless an exception in 1904.5(b)(2) applies: (i)
+present as a member of the general public; (ii) signs/symptoms
+surfacing at work solely from a non-work event outside work; (iii)
+voluntary wellness/medical/fitness/recreational activity; (iv) solely
+eating/drinking/preparing food for personal consumption (not if food
+contaminated by workplace contaminants or supplied by the
+employer); (v) personal tasks outside assigned working hours; (vi)
+personal grooming, self-medication for a non-work condition, or
 intentionally self-inflicted; (vii) motor vehicle accident on a company
-parking lot or access road while commuting; (viii) common cold or flu;
-(ix) mental illness without a qualifying professional opinion.
+parking lot or access road while commuting; (viii) common cold or flu; (ix)
+mental illness without a qualifying professional opinion.
 Travel-status and work-at-home rules are in 1904.5(b)(6)–(7).
 https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.5
 
@@ -216,13 +216,13 @@ year (1904.41(c)), including the establishment's EIN (1904.41(a)(4)):
 | 250+ employees, required to keep records | Form 300A data |
 | 100+ employees, industry in Appendix B to Subpart E — for construction, only **NAICS 2381** (Foundation, Structure, and Building Exterior Contractors) is listed | Form 300A data **plus** Form 300/301 case data |
 
-Part-time, seasonal, and temporary workers each count as one employee
-(1904.41(b)(2)). Partially exempt establishments do not routinely
+Part-time, seasonal, and temporary workers each count as one employee (1904.41(b)(2)).
+Partially exempt establishments do not routinely
 submit, but must if OSHA notifies them for an individual data
-collection (1904.41(a)(3), (b)(6)). State Plan states are covered
-(1904.41(b)(7)). Case-data submissions exclude: employee name (300
-column B; 301 field 1), employee address (301 field 2), physician name
-(301 field 6), and off-site treatment facility name/address (301
+collection (1904.41(a)(3), (b)(6)). State Plan states are covered (1904.41(b)(7)).
+Case-data submissions exclude: employee name (300
+column B; 301 field 1), employee address (301 field 2), physician name (301
+field 6), and off-site treatment facility name/address (301
 field 7) (1904.41(b)(9)). Numbers/codes may identify the establishment
 if a legal company name is included (1904.41(b)(10)).
 https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.41
@@ -276,16 +276,16 @@ is the days-away count if outcome is 2, otherwise 0; `djtr_num_tr` is
 the restricted/transferred count if outcome is 2 or 3, otherwise 0;
 `type_of_incident`: 1 = injury, 2 = skin disorder, 3 = respiratory
 condition, 4 = poisoning, 5 = hearing loss, 6 = other illness; `sex`:
-M, F, or blank if unknown (not required); `treatment_facility_type`
-(emergency room) and `treatment_in_patient`: 1 = yes, 0 = no;
+M, F, or blank if unknown (not required); `treatment_facility_type` (emergency
+room) and `treatment_in_patient`: 1 = yes, 0 = no;
 `time_unknown` = 1 if the incident time is unknown, otherwise blank;
 `nar_object_substance` is optional in the December 2026 specification;
 `date_of_death` required if the employee died. **No personally
 identifiable information** (names, addresses, phone numbers, SSNs,
 healthcare provider or family information) anywhere in the file.
 
-Source for both: https://www.osha.gov/sites/default/files/osha_ita_csv_specifications.pdf
-(LAST UPDATE: DECEMBER 2026), with the ITA User Guide (December 2026)
+Source for both: https://www.osha.gov/sites/default/files/osha_ita_csv_specifications.pdf (LAST
+UPDATE: DECEMBER 2026), with the ITA User Guide (December 2026)
 for the upload flow and the 300/301 submission checklist.
 
 ## Form fields (OSHA forms package, Rev. 04/2004)
@@ -296,29 +296,29 @@ title; (D) date of injury or onset of illness; (E) where the event
 occurred; (F) description of injury/illness, body part affected, and
 object/substance that directly injured or made the person ill;
 classify by most serious outcome, one of (G) death, (H) days away from
-work, (I) job transfer or restriction, (J) other recordable cases;
-(K) number of days away; (L) number of days on job transfer or
-restriction; (M) type, one of (1) injury, (2) skin disorder,
-(3) respiratory condition, (4) poisoning, (5) hearing loss,
-(6) all other illnesses.
+work, (I) job transfer or restriction, (J) other recordable cases; (K)
+number of days away; (L) number of days on job transfer or
+restriction; (M) type, one of (1) injury, (2) skin disorder, (3)
+respiratory condition, (4) poisoning, (5) hearing loss, (6) all other
+illnesses.
 
 **Form 300A Summary** — year; number of cases (G) deaths, (H) days
 away, (I) job transfer/restriction, (J) other recordable; number of
-days (K) away, (L) job transfer/restriction; injury/illness types
-(M1)–(M6); establishment name, street, city, state, zip, industry
+days (K) away, (L) job transfer/restriction; injury/illness types (M1)–(M6);
+establishment name, street, city, state, zip, industry
 description, NAICS; annual average number of employees; total hours
 worked by all employees last year; certification signature of company
-executive, title, phone, date. Completed even if no cases occurred
-(enter zeros), posted February 1–April 30.
+executive, title, phone, date. Completed even if no cases occurred (enter
+zeros), posted February 1–April 30.
 
 **Form 301 Incident Report** — completed by / title / phone / date;
-employee: (1) full name, (2) street/city/state/ZIP, (3) date of birth,
-(4) date hired, (5) male/female; physician/facility: (6) name of
+employee: (1) full name, (2) street/city/state/ZIP, (3) date of birth, (4)
+date hired, (5) male/female; physician/facility: (6) name of
 physician or other health care professional, (7) facility name and
 address if treatment away from worksite, (8) treated in emergency
 room (yes/no), (9) hospitalized overnight as in-patient (yes/no);
-case: (10) case number from the log, (11) date of injury or illness,
-(12) time employee began work, (13) time of event (or cannot be
+case: (10) case number from the log, (11) date of injury or illness, (12)
+time employee began work, (13) time of event (or cannot be
 determined), (14) what the employee was doing just before the
 incident, (15) what happened / how the injury occurred, (16) what the
 injury or illness was (body part and how affected), (17) object or
@@ -326,8 +326,8 @@ substance that directly harmed the employee, (18) date of death if the
 employee died. Fields 14–17 must not contain personally identifiable
 information.
 
-**Employment worksheet (forms package):** annual average employees =
-(sum of employees paid in each pay period) ÷ (number of pay periods),
+**Employment worksheet (forms package):** annual average employees = (sum
+of employees paid in each pay period) ÷ (number of pay periods),
 rounded up to the next whole number; include full-time, part-time,
 temporary, seasonal, salaried, and hourly. Total hours = hours
 actually worked, including salaried/hourly/part-time/seasonal and

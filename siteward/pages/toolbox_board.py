@@ -24,8 +24,9 @@ import io
 from datetime import date, timedelta
 from urllib.parse import quote
 
+from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
-from .common import Connection, Fields, Files, PageMixin, Response, esc
+from .common import Connection, Fields, Files, Response, esc
 from .drills_actions import csv_cell
 
 
@@ -70,7 +71,7 @@ class _Site:
         return "in date"
 
 
-class ToolboxBoardMixin(PageMixin):
+class ToolboxBoardMixin(BoardCommonMixin):
     def _toolbox_board_sites(
         self, conn: Connection, asof: date | None
     ) -> tuple[list[_Site], int]:
@@ -115,31 +116,14 @@ class ToolboxBoardMixin(PageMixin):
             )
             return self.html("Toolbox board", body)
 
-        text = q.get("asof", "").strip()
-        asof: date | None = None
-        if not text:
-            if csv_export:
-                return (
-                    None,
-                    None,
-                    bad(
-                        "asof is empty; enter the as-of date "
-                        "(YYYY-MM-DD) the board CSV is read at — it "
-                        "is named in every row."
-                    ),
-                )
-        elif not self.valid_date(text):
-            return (
-                None,
-                None,
-                bad(
-                    f"asof '{text}' is not a valid YYYY-MM-DD date; "
-                    "enter the date to read the board at. "
-                    "No counts are shown for it."
-                ),
-            )
-        else:
-            asof = date.fromisoformat(text)
+        asof, asof_bad = self._entered_board_asof(
+            q,
+            csv_export=csv_export,
+            title="Toolbox board",
+            href="/toolbox-board",
+        )
+        if asof_bad is not None:
+            return None, None, asof_bad
         cadence_text = q.get("cadence_days", "").strip()
         cadence: int | None = None
         if cadence_text:

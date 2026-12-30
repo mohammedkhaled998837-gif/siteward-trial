@@ -2,7 +2,7 @@
 
 import json
 import unicodedata
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from .. import store
@@ -24,15 +24,22 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
         # days is the future-date horizon the user chose in
         # Settings; None means none chosen, so no date is refused
         # for being too far ahead.
-        if days is not None and value and self.valid_date(value):
-            horizon = self.today_fn() + timedelta(days=days)
-            if value > horizon.isoformat():
-                return (
-                    f"{label} {value} is more than {days} days "
-                    "in the future, the future-date horizon you "
-                    f"chose in Settings, so {tail}. Correct the "
-                    "date; nothing was saved."
-                )
+        # Compare the difference, never today + days: a huge
+        # chosen horizon (capped at 3,652,059 days) added to
+        # today overflows the calendar and crashed the page
+        # instead of refusing nothing.
+        if (
+            days is not None
+            and value
+            and self.valid_date(value)
+            and (date.fromisoformat(value) - self.today_fn()).days > days
+        ):
+            return (
+                f"{label} {value} is more than {days} days "
+                "in the future, the future-date horizon you "
+                f"chose in Settings, so {tail}. Correct the "
+                "date; nothing was saved."
+            )
         return None
 
     def batch_reverse(

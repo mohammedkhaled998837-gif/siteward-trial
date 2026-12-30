@@ -2,6 +2,9 @@
 
 ## Ladder register
 
+This page explains the screen that lists each ladder and
+whether it is cleared, due for inspection, or not to be used.
+
 - **Ladders** (`/ladders`): the ladders on the equipment register
   on their own screen — live, cleared, do not use, inspection
   due and retired counts with the cleared share (`undefined`

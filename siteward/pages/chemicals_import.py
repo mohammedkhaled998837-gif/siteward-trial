@@ -3,6 +3,7 @@
 import csv
 import io
 
+from ..importing_common import csv_records, nul_errors
 from .chemicals_common import COLUMNS, chemical_errors, key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 
@@ -34,22 +35,26 @@ class ChemicalsImportMixin(PageMixin):
         if text:
             first = text.splitlines()[0] if text.splitlines() else ""
             delimiter = ";" if ";" in first and "," not in first else ","
-            reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
-            headers = [h.strip() for h in (reader.fieldnames or [])]
+            records = csv_records(text, delimiter)
+            errors.extend(nul_errors(records, COLUMNS))
+            headers = [h.strip() for h in records[0][1]] if records else []
             if headers != COLUMNS:
                 errors.append(
                     "header must be exactly: "
                     + ",".join(COLUMNS)
                     + f" (delimiter read as {delimiter!r})"
                 )
-            else:
+            elif not errors:
                 sites = {
                     key(r["name"]): r["id"]
                     for r in conn.execute("SELECT id, name FROM sites")
                 }
                 seen: set[tuple[int, str]] = set()
-                for lineno, raw in enumerate(reader, start=2):
-                    values = {name: (raw.get(name) or "").strip() for name in COLUMNS}
+                for lineno, cells in records[1:]:
+                    values = {
+                        name: (cells[i] if i < len(cells) else "").strip()
+                        for i, name in enumerate(COLUMNS)
+                    }
                     site_id = sites.get(key(values["site"]))
                     if site_id is None:
                         errors.append(

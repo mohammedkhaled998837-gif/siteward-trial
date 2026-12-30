@@ -172,8 +172,8 @@ establishment to correct it."
 > NAICS {naics} — {industry}. It keeps its own 300 Log and 300A
 > Summary. [Add another establishment] [Correct these details]
 
-(If not its own establishment, the last sentence reads: "Its records
-belong to **{parent name}**.")
+If not its own establishment, the last sentence reads: "Its records
+belong to **{parent name}**."
 
 ### 2.4 Company details, asked when the forms need them
 

@@ -2,6 +2,9 @@
 
 ## First-aid kits
 
+This page explains how Siteward records first-aid kits and
+the checks that keep each kit complete.
+
 - **First-aid kits** (`/first-aid`): one record per kit —
   site, location, the contents list your site uses, the
   responsible person, the placed date, and the check interval

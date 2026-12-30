@@ -5,7 +5,7 @@ import io
 from typing import TYPE_CHECKING
 
 from .. import store
-from ..importing_common import canonical_id, identity_key
+from ..importing_common import canonical_id, csv_records, identity_key, nul_errors
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 from .csv_upload import decode_csv_upload
 from .hazards_common import (
@@ -35,8 +35,9 @@ class HazardsImportMixin(PageMixin):
         if not errors:
             first = text.splitlines()[0] if text.splitlines() else ""
             delimiter = ";" if ";" in first else ","
-            reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-            rows = list(reader)
+            records = csv_records(text, delimiter)
+            errors.extend(nul_errors(records, IMPORT_COLUMNS))
+            rows = [cells for _line, cells in records]
             header = [cell.strip() for cell in rows[0]] if rows else []
             if header != IMPORT_COLUMNS:
                 errors.append(
@@ -44,7 +45,7 @@ class HazardsImportMixin(PageMixin):
                     + delimiter.join(IMPORT_COLUMNS)
                     + f"; this file's header is {delimiter.join(header)!r}."
                 )
-            else:
+            elif not errors:
                 sites = {
                     identity_key(r["name"]): r
                     for r in conn.execute("SELECT * FROM sites")

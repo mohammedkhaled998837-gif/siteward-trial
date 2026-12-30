@@ -37,11 +37,11 @@ typed. The work-related exception and special-criterion choices
 are likewise read as typed: a value the form never offered is
 refused naming the choice and the typed value, with nothing
 saved, instead of being stored and ignored by the decision.
-Each recordable case is classified once, by its most serious outcome —
-(G) death, (H) days away, (I) job transfer/restriction, (J) other
+Each recordable case is classified once, by its most serious outcome — (G)
+death, (H) days away, (I) job transfer/restriction, (J) other
 recordable — with both day counts entered; counting starts the day
-after the injury and may stop at 180 calendar days for the combination
-(1904.7(b)(3)–(4)). On the log, summary, and ITA files, column (K)
+after the injury and may stop at 180 calendar days for the combination (1904.7(b)(3)–(4)).
+On the log, summary, and ITA files, column (K)
 counts days away only for (H) cases and column (L) counts restricted
 days only for (H)/(I) cases, so a death case's stored day counts
 never enter the K/L totals and the case lines sum to the printed

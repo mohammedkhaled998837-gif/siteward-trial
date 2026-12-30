@@ -22,12 +22,12 @@ heat screens moves the board.
 
 import csv
 import io
-from datetime import datetime
 from typing import cast
 from urllib.parse import quote
 
+from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .common import MOMENT_FMT, Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
 from .heat_actions import heat_band_for, heat_effective
 
@@ -49,7 +49,7 @@ class _Site:
         return _share(self.in_band, self.live)
 
 
-class HeatBoardMixin(PageMixin):
+class HeatBoardMixin(BoardCommonMixin):
     def _heat_board_band(self, bands: list[Row], reading: Row) -> Row | None:
         return heat_band_for(bands, reading)
 
@@ -101,43 +101,16 @@ class HeatBoardMixin(PageMixin):
     def _heat_board_as_of(
         self, q: Fields, *, csv_export: bool
     ) -> tuple[str | None, Response | None]:
-        text = q.get("as_of", "").strip()
-        if not text:
-            if csv_export:
-                body = (
-                    self.errors_block(
-                        [
-                            (
-                                "as_of is empty; enter the as-of moment "
-                                "(YYYY-MM-DD HH:MM) the board CSV is read "
-                                "at — it is named in every row."
-                            )
-                        ]
-                    )
-                    + "<p><a href='/heat-board'>Heat board</a></p>"
-                )
-                return None, self.html("Heat board", body)
-            return None, None
-        try:
-            parsed = datetime.strptime(text, "%Y-%m-%d %H:%M")
-            valid = parsed.strftime("%Y-%m-%d %H:%M") == text
-        except ValueError:
-            valid = False
-        if not valid:
-            body = (
-                self.errors_block(
-                    [
-                        (
-                            f"as_of '{text}' is not a valid YYYY-MM-DD HH:MM "
-                            "moment; enter the moment to read the board "
-                            "at. No counts are shown for it."
-                        )
-                    ]
-                )
-                + "<p><a href='/heat-board'>Heat board</a></p>"
-            )
-            return None, self.html("Heat board", body)
-        return text, None
+        moment, bad = self._entered_board_moment(
+            q,
+            csv_export=csv_export,
+            title="Heat board",
+            href="/heat-board",
+            param="as_of",
+        )
+        if bad is not None or moment is None:
+            return None, bad
+        return moment.strftime(MOMENT_FMT), None
 
     def heat_board(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files

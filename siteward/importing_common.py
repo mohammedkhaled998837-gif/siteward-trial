@@ -145,6 +145,71 @@ def parse_date(value: str | None, slash_format: str | None) -> date | None:
     return None
 
 
+class CsvReadError(csv.Error):
+    """A csv.Error carrying the physical line it stopped at."""
+
+    line_num: int
+
+
+def csv_records(text: str, delimiter: str = ",") -> list[tuple[int, list[str]]]:
+    """CSV records as (physical start line, cells), NUL included.
+
+    Python 3.10's csv reader refuses a whole file containing a
+    NUL byte with one generic error, so the character is checked
+    here, before the reader: it travels through the reader as a
+    sentinel character absent from the file and is restored in
+    the cells, where ``nul_errors`` (or the parsers' own guards)
+    can refuse it naming the line and field on every Python.
+    """
+    sentinel = next(
+        chr(code) for code in range(0xE000, 0x110000) if chr(code) not in text
+    )
+    reader = csv.reader(
+        io.StringIO(text.replace("\x00", sentinel)), delimiter=delimiter
+    )
+    records: list[tuple[int, list[str]]] = []
+    previous_line = 0
+    try:
+        for cells in reader:
+            records.append(
+                (
+                    previous_line + 1,
+                    [cell.replace(sentinel, "\x00") for cell in cells],
+                )
+            )
+            previous_line = reader.line_num
+    except csv.Error as exc:
+        error = CsvReadError(str(exc))
+        error.line_num = reader.line_num
+        raise error from exc
+    return records
+
+
+def nul_errors(
+    records: list[tuple[int, list[str]]],
+    columns: Sequence[str] | None = None,
+    ending: str = "nothing was imported from this row",
+) -> list[str]:
+    """One error per cell holding a NUL, naming line and field."""
+    header = records[0][1] if records else []
+    errors: list[str] = []
+    for line, cells in records:
+        for i, cell in enumerate(cells):
+            if "\x00" not in cell:
+                continue
+            if columns is not None and i < len(columns):
+                field = columns[i]
+            elif line != (records[0][0] if records else 0) and i < len(header):
+                field = header[i].strip() or f"column {i + 1}"
+            else:
+                field = f"column {i + 1}"
+            errors.append(
+                f"Line {line}: {field} contains the control "
+                f"character U+0000, which is not text — {ending}."
+            )
+    return errors
+
+
 def _read(
     text: str,
 ) -> tuple[list[str] | None, list[tuple[int, dict[str, str]]], list[str], str, int]:
@@ -179,20 +244,16 @@ def _read(
             delimiter,
             header_line_no,
         )
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    records: list[tuple[int, list[str]]] = []
     try:
-        previous_line = 0
-        for cells in reader:
-            records.append((previous_line + 1, cells))
-            previous_line = reader.line_num
+        records = csv_records(text, delimiter)
     except csv.Error as exc:
         return (
             None,
             [],
             [
                 (
-                    f"Line {reader.line_num}: the file could not be read as "
+                    f"Line {getattr(exc, 'line_num', header_line_no)}: "
+                    "the file could not be read as "
                     f"CSV ({exc}). A single field may be at most "
                     f"{csv.field_size_limit()} characters; nothing was "
                     "imported from this file."
@@ -231,6 +292,21 @@ def _read(
         return None
 
     for i, cell in enumerate(header_cells):
+        if "\x00" in cell:
+            return (
+                None,
+                [],
+                [
+                    (
+                        f"Line {header_line_no}: column {i + 1} header "
+                        "contains the control character U+0000, which "
+                        "is not text — remove it and import again; "
+                        "0 imported."
+                    )
+                ],
+                delimiter,
+                header_line_no,
+            )
         bad = edge_control(cell)
         if bad is not None:
             return (
@@ -252,6 +328,15 @@ def _read(
     for index, cells in records[1:]:
         poisoned = False
         for i, cell in enumerate(cells):
+            if "\x00" in cell:
+                column = headers[i] if i < len(headers) else f"column {i + 1}"
+                errors.append(
+                    f"Line {index}: {column} contains the control "
+                    "character U+0000, which is not text — nothing "
+                    "was imported from this row."
+                )
+                poisoned = True
+                continue
             bad = edge_control(cell)
             if bad is not None:
                 column = headers[i] if i < len(headers) else f"column {i + 1}"

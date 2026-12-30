@@ -2,6 +2,9 @@
 
 ## GFCI / assured grounding tests
 
+This page explains how Siteward records ground-fault and
+assured-grounding tests for cord sets and receptacles.
+
 - **GFCI / assured grounding tests** (`/gfci`): one record per
   cord set, receptacle or cord-and-plug item — site, location,
   description, the protection route you declare, whether it is

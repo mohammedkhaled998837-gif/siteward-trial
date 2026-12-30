@@ -15,7 +15,7 @@ is undefined, never zero.
 from datetime import date
 from decimal import Decimal
 
-from .common import Row
+from .common import Row, median_value
 
 
 def incident_label(r: Row) -> str:
@@ -38,13 +38,7 @@ def completion_days(rows: list[Row]) -> list[int]:
 
 
 def median_completion_days(days: list[int]) -> Decimal | None:
-    if not days:
-        return None
-    ordered = sorted(days)
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return Decimal(ordered[middle])
-    return (Decimal(ordered[middle - 1]) + Decimal(ordered[middle])) / 2
+    return median_value(days)
 
 
 def median_completion_text(value: Decimal | None) -> str:

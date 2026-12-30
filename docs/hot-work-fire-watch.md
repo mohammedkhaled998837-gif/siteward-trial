@@ -2,6 +2,9 @@
 
 ## Hot-work fire watch
 
+This page explains how Siteward records the fire watch
+kept after hot work ends.
+
 - **Fire watch** (`/fire-watch`): one log per hot-work permit,
   completing the permits register — the named watcher, the moment
   work ended, and the watch minutes after work **you enter for

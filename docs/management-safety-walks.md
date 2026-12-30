@@ -2,6 +2,9 @@
 
 ## Management safety walks
 
+This page explains how Siteward records management safety
+walks and the findings and actions from each walk.
+
 - **Safety walks** (`/safety-walk`): management walks a site and
   records what they found — walk date, who walked, area covered —
   with findings under it: location, what was found, the priority

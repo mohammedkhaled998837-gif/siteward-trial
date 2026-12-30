@@ -2,6 +2,9 @@
 
 ## Training matrix
 
+This page explains how you declare the training topics your
+site requires and how often each one must be refreshed.
+
 - **Training matrix** (`/training-matrix`): declare each required
   topic with the refresher interval in days **you enter**, its
   basis and who decided it; nothing is preselected.

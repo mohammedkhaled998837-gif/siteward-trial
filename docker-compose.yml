@@ -1,0 +1,13 @@
+# Siteward in a container, published on loopback only: inside the
+# container the program binds 0.0.0.0, so the published port names
+# 127.0.0.1 explicitly and safety records stay off the network.
+services:
+  siteward:
+    build: .
+    ports:
+      - "127.0.0.1:8761:8761"
+    volumes:
+      - siteward-data:/data
+
+volumes:
+  siteward-data:

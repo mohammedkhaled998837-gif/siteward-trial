@@ -2,6 +2,9 @@
 
 ## Visitors & contractors
 
+This page explains how each visit by a visitor or a
+contractor is logged from entry to departure.
+
 - **Visitors & contractors** (`/visitors`): one entry per visit —
   badge entry ID, site, person, kind (visitor or contractor,
   chosen, never assumed), company, named host, purpose/area,

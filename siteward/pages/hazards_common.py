@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from .common import Connection, Row
+from .common import Connection, Row, median_value
 from .drills_csv import csv_cell as _csv_cell
 
 __all__ = [
@@ -49,13 +49,7 @@ def median_open_age_days(ages: list[int]) -> Decimal | None:
     set against the median. No live open report is undefined,
     never zero.
     """
-    if not ages:
-        return None
-    ordered = sorted(ages)
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return Decimal(ordered[middle])
-    return (Decimal(ordered[middle - 1]) + Decimal(ordered[middle])) / 2
+    return median_value(ages)
 
 
 def median_open_age_text(value: Decimal | None) -> str:

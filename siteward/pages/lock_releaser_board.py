@@ -26,8 +26,9 @@ import io
 from datetime import datetime
 from urllib.parse import quote
 
+from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
 from .loto_actions import _FMT, _moment
 
@@ -50,7 +51,7 @@ class _Releaser:
         return _share(self.own, self.live)
 
 
-class LockReleaserBoardMixin(PageMixin):
+class LockReleaserBoardMixin(BoardCommonMixin):
     def _lock_releaser_board_rows(
         self, conn: Connection, as_of: datetime
     ) -> tuple[list[_Releaser], int, int]:
@@ -90,39 +91,13 @@ class LockReleaserBoardMixin(PageMixin):
     def _lock_releaser_board_inputs(
         self, q: Fields, *, csv_export: bool
     ) -> tuple[datetime | None, Response | None]:
-        text = q.get("as_of", "").strip()
-        if not text:
-            if csv_export:
-                body = (
-                    self.errors_block(
-                        [
-                            (
-                                "as_of is empty; enter the as-of moment "
-                                "(YYYY-MM-DD HH:MM) the board CSV is read "
-                                "at — it is named in every row."
-                            )
-                        ]
-                    )
-                    + "<p><a href='/lock-releaser-board'>Lock releaser board</a></p>"
-                )
-                return None, self.html("Lock releaser board", body)
-            return None, None
-        as_of = _moment(text)
-        if as_of is None:
-            body = (
-                self.errors_block(
-                    [
-                        (
-                            f"as_of '{text}' is not a valid YYYY-MM-DD HH:MM "
-                            "moment; enter the moment to read the board at. "
-                            "No counts are shown for it."
-                        )
-                    ]
-                )
-                + "<p><a href='/lock-releaser-board'>Lock releaser board</a></p>"
-            )
-            return None, self.html("Lock releaser board", body)
-        return as_of, None
+        return self._entered_board_moment(
+            q,
+            csv_export=csv_export,
+            title="Lock releaser board",
+            href="/lock-releaser-board",
+            param="as_of",
+        )
 
     def lock_releaser_board(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files

@@ -64,7 +64,9 @@ def parse_training(
         return [], errors or ["The file has a header but no data rows."], delimiter
     # A training dated far in the future (2099) is a typo, not a
     # record; near-future planned/simulated dates stay importable.
-    horizon = (today or date.today()) + _td(days=3660)
+    # Compared as a difference: building today + 3660 days would
+    # overflow the calendar for a today near year 9999.
+    judged = today or date.today()
     rows: list[dict[str, str]] = []
     seen: dict[str, tuple[int, str]] = {}
     _by_key, _ambiguous = _identity_map(worker_ids)
@@ -170,10 +172,11 @@ def parse_training(
                 "valid date in the chosen format — never "
                 "reinterpreted."
             )
-        elif trained > horizon:
+        elif (trained - judged).days > 3660:
             err(
                 f"training_date {trained} is more than ten years "
-                f"in the future (after {horizon}), so this cannot "
+                f"in the future (after {judged + _td(days=3660)}), "
+                "so this cannot "
                 "be a record of training already done — check the "
                 "year."
             )
@@ -239,14 +242,16 @@ def parse_training(
         if (
             expiry is not None
             and trained is not None
-            and expiry > trained + _td(days=3660)
+            and (expiry - trained).days > 3660
         ):
             # A wrong-year expiry (2099 for 2029) reads current for
             # decades and the expired/expiring alert never fires —
             # the same silent defeat as an empty expiry. Cited
             # calendar periods are shorter (crane 5 years, forklift
             # 3, respirator annual); this is a typo guard, not an
-            # OSHA validity period.
+            # OSHA validity period. Compared as a difference:
+            # trained + 3660 days overflows for a year-9999 typo,
+            # which must be refused by name, not crash the import.
             err(
                 f"expiry_or_review_date {expiry} is more than 3660 "
                 f"days after training date {trained} (after "

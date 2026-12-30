@@ -4,8 +4,10 @@ import html
 import re
 import secrets
 import sqlite3
+import unicodedata
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from .multipart import (
@@ -58,6 +60,26 @@ img.photo{max-width:320px;border:1px solid #ccc;border-radius:6px}
 @media print{header,form,.noprint{display:none}
 body{background:#fff}main{max-width:none}}
 """
+
+
+def median_value(values: list[int]) -> Decimal | None:
+    """Median of the entered values, or undefined when none.
+
+    The middle value, or the mean of the two middle values for
+    an even count (NIST/SEMATECH e-Handbook of Statistical
+    Methods, section 1.3.5.1,
+    https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm).
+    No value is undefined, never zero. This is the one median
+    calculation; the hazard, follow-up and drill pages name
+    what they count and call it.
+    """
+    if not values:
+        return None
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return Decimal(ordered[middle])
+    return (Decimal(ordered[middle - 1]) + Decimal(ordered[middle])) / 2
 
 
 def esc(value: object) -> str:
@@ -117,7 +139,17 @@ def interval_days_errors(
     ``scope`` carry each register's exact refusal wording; nothing
     is preselected, so there is no default interval to fall back on.
     """
-    if not value.isdigit() or not value.strip("0"):
+    # Decimal digits in any script count (Arabic-Indic one is
+    # one day), so zero must be recognised in every script too:
+    # stripping only ASCII "0" let an Arabic-Indic zero through
+    # as an interval of at least 1. Superscripts are digits but
+    # not decimal, and int() cannot read them.
+    significant = (
+        "".join(str(unicodedata.decimal(ch)) for ch in value).lstrip("0")
+        if value.isdecimal()
+        else ""
+    )
+    if not significant:
         return [
             (
                 f"{field} '{value}' is not a whole "
@@ -125,11 +157,23 @@ def interval_days_errors(
                 f"your site uses{scope} — none is preselected."
             )
         ]
+    if len(significant) > 7:
+        return [
+            (
+                f"{field} '{value}' puts the "
+                f"{due_label} past any date that can be "
+                "shown; enter the interval your site uses."
+            )
+        ]
     try:
-        if len(value.lstrip("0")) > 7:
-            raise OverflowError
-        date.fromisoformat(start_date) + timedelta(days=int(value))
-    except (OverflowError, ValueError):
+        start = date.fromisoformat(start_date)
+    except ValueError:
+        # The start date carries its own refusal from the caller;
+        # a whole interval of at least 1 is not refused twice.
+        return []
+    try:
+        start + timedelta(days=int(significant))
+    except OverflowError:
         return [
             (
                 f"{field} '{value}' puts the "
@@ -138,6 +182,21 @@ def interval_days_errors(
             )
         ]
     return []
+
+
+def interval_days_value(value: str) -> int:
+    """Written interval days as a number, after interval_days_errors.
+
+    Decimal digits in any script count and leading zeros in any
+    script are padding, not size: 5000 zeros before 30 is 30,
+    which int() on the written text cannot read.
+    """
+    significant = (
+        "".join(str(unicodedata.decimal(ch)) for ch in value).lstrip("0")
+        if value.isdecimal()
+        else ""
+    )
+    return int(significant or "0")
 
 
 def worker_company_ended(conn: Connection) -> dict[str, tuple[str, str]]:
@@ -463,3 +522,20 @@ class PageMixin:
         self, conn: Connection, site_id: object, site_name: str
     ) -> list[str]:
         raise NotImplementedError
+
+    def _withdraw_fields(self, f: Fields) -> tuple[str, str, str, list[str]]:
+        reason = f.get("reason", "").strip()
+        actor = f.get("actor", "").strip()
+        event_date = f.get("event_date", "").strip()
+        errors = [
+            f"{k} is empty; enter it — it is never filled in for you."
+            for k, v in (
+                ("reason", reason),
+                ("actor", actor),
+                ("event_date", event_date),
+            )
+            if not v
+        ]
+        if event_date and not self.valid_date(event_date):
+            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+        return reason, actor, event_date, errors

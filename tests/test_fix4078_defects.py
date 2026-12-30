@@ -31,9 +31,9 @@ from decimal import Decimal
 from typing import Any, cast
 
 from siteward import store
+from siteward.pages.boards_common import exact_share_text
 from siteward.pages.common import Row
 from siteward.pages.exposure_io import _percent
-from siteward.pages.hours_board import _share
 from siteward.pages.toolbox import ToolboxMixin
 from siteward.web import SitewardApp
 from tests.test_import_form_bugs import Client
@@ -100,8 +100,8 @@ class Fix4078Tests(unittest.TestCase):
         self.assertIn("Critical threshold: 75.555% as entered", body)
 
     def test2_hours_board_zero_share(self) -> None:
-        self.assertEqual(_share(Decimal(0), Decimal(40)), "0.00%")
-        self.assertEqual(_share(Decimal(0), Decimal(0)), "undefined")
+        self.assertEqual(exact_share_text(Decimal(0), Decimal(40)), "0.00%")
+        self.assertEqual(exact_share_text(Decimal(0), Decimal(0)), "undefined")
         self.insert(
             "INSERT INTO hours_entries(employee_id,site_id,period_start,"
             "period_end,hours) VALUES('W4078',1,'2026-12-01','2026-12-05','40')"

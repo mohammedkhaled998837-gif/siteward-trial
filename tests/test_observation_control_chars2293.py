@@ -9,6 +9,8 @@ field and the character code, saving nothing — on the add door and
 on the edit, close and withdraw doors alike; tab stays allowed,
 newline stays allowed in the long texts, and ordinary text records
 as before.
+
+A clean Arabic observer name records whole.
 """
 
 import os

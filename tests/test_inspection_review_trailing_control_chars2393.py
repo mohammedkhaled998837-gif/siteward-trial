@@ -1,4 +1,7 @@
-"""Inspection review doors refuse trailing whitespace control chars."""
+"""Inspection review doors refuse trailing whitespace control chars.
+
+A clean Arabic submitter name with a tab records whole.
+"""
 
 from tests.test_quarter_month import QuarterBase
 

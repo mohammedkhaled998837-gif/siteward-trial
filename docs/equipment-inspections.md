@@ -2,6 +2,9 @@
 
 ## Equipment inspections
 
+This page explains the equipment register and how inspections of
+each item are recorded.
+
 - **Equipment** (`/equipment`): one register record per item —
   harness, ladder, or other kit as the manager names it — with its
   site and an inspection basis chosen per item: **before each use**

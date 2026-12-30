@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 
 from .. import store
+from ..importing_common import csv_records, nul_errors
 from .common import Connection, Fields, Files, PageMixin, Response, Row
 from .csv_upload import decode_csv_upload
 from .drills_csv import csv_cell as _csv_cell
@@ -73,7 +74,9 @@ class ExposureIoMixin(PageMixin):
             lines = text.splitlines()
             first = lines[0] if lines else ""
             delimiter = ";" if ";" in first else ","
-            rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+            records = csv_records(text, delimiter)
+            errors.extend(nul_errors(records, IMPORT_COLUMNS))
+            rows = [cells for _line, cells in records]
             header = [cell.strip() for cell in rows[0]] if rows else []
             if header != IMPORT_COLUMNS:
                 errors.append(
@@ -81,7 +84,7 @@ class ExposureIoMixin(PageMixin):
                     + delimiter.join(IMPORT_COLUMNS)
                     + f"; this file's header is {delimiter.join(header)!r}."
                 )
-            else:
+            elif not errors:
                 sites = {r["name"]: r for r in conn.execute("SELECT * FROM sites")}
                 existing = {
                     str(r[0]).lower()

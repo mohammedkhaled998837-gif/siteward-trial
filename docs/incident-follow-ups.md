@@ -2,6 +2,9 @@
 
 ## Incident follow-ups
 
+This page explains how Siteward tracks the work still to
+be done after an incident, item by item.
+
 - **Incident follow-ups** (`/incident-followups`): what still has
   to happen after an incident, item by item — witness statements,
   root-cause review, insurer notification, retraining — each with

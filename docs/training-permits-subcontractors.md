@@ -81,12 +81,12 @@ an issued permit creates a new version beside the original with
 reason; cancelling requires reason; every transition is audited with
 who/when. The actual close/cancel time is a recorded date: past
 the future-date horizon you chose in Settings (if any) it is
-refused by name as a likely wrong year
-(a far-future close time would otherwise pass the hot-work fire-watch
+refused by name as a likely wrong year (a
+far-future close time would otherwise pass the hot-work fire-watch
 check trivially), and nothing is saved. Permit numbers are unique; the same permit submitted twice
 is rejected with its number. No validity period is preselected:
-the issuer enters end time, bounded only where a standard bounds it
-(confined space below). A company max-validity policy is a named
+the issuer enters end time, bounded only where a standard bounds it (confined
+space below). A company max-validity policy is a named
 owner setting (fixture: one shift).
 
 ### 2.1 Hot work — 1926.352 (construction) + 1910.252(a) (general industry)

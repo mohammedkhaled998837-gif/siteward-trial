@@ -4,6 +4,8 @@ The length caps guard size; a pasted NUL/BEL/ESC in the title,
 owner, detail or reasons was stored whole and printed on the
 Actions list and owner-report paperwork, and a control byte in
 title/owner splits identity from the same action typed cleanly.
+
+A clean Arabic action title records whole.
 """
 
 import os

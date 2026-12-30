@@ -216,20 +216,7 @@ class DrillsActionsMixin(DrillsCsvMixin):
     def _drill_withdraw(
         self, conn: Connection, d: Row, f: Fields, form: str
     ) -> Response:
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in (
-                ("reason", reason),
-                ("actor", actor),
-                ("event_date", event_date),
-            )
-            if not v
-        ]
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
+        reason, actor, event_date, errors = self._withdraw_fields(f)
         if form == "withdraw" and d["withdrawn"]:
             errors.append(f"Drill {d['drill_id']} is already withdrawn.")
         if form == "restore" and not d["withdrawn"]:

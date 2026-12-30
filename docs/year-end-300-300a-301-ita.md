@@ -2,6 +2,9 @@
 
 ## Year-end: 300, 300A, 301, ITA
 
+This page explains the year-end OSHA forms and electronic submission
+Siteward prepares from the cases recorded during the year.
+
 - **Form 300 Log** and **Form 301 Incident Report** per recordable
   case, entered within 7 calendar days (1904.29); equivalent forms with
   the same information are allowed, and computer records are allowed if

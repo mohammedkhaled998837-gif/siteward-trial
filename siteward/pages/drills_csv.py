@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row
+from .common import Connection, Fields, Files, PageMixin, Response, Row, median_value
 
 
 def csv_cell(value: object) -> str:
@@ -41,13 +41,7 @@ def median_evacuation_seconds(seconds: list[int]) -> Decimal | None:
     is undefined, never 0, and 1926.35 sets no evacuation-time
     target to set against it.
     """
-    if not seconds:
-        return None
-    ordered = sorted(seconds)
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return Decimal(ordered[middle])
-    return (Decimal(ordered[middle - 1]) + Decimal(ordered[middle])) / 2
+    return median_value(seconds)
 
 
 def median_evacuation_text(value: Decimal | None) -> str:

@@ -2,6 +2,9 @@
 
 ## PPE issues
 
+This page explains how Siteward records protective equipment
+issued to each worker and when it is due for replacement.
+
 - **PPE issues** (`/ppe`): one record per item issued to a
   worker — item, specification/size as issued, issued date,
   who issued it, and the replacement interval in days the

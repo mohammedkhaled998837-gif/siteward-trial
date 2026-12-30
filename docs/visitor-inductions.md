@@ -2,6 +2,9 @@
 
 ## Visitor inductions
 
+This page explains how the induction given to each visitor
+before entering the site is recorded.
+
 - **Visitor inductions** (`/visitor-inductions`): one induction
   record per visitor — site, visitor, organisation, host, who
   gave the induction, the date, the topics covered, whether the

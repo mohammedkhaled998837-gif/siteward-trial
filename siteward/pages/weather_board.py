@@ -28,8 +28,9 @@ from datetime import datetime
 from typing import cast
 from urllib.parse import quote
 
+from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
 from .person_board_common import weather_board_form, weather_board_intro
 from .weather_stops_common import threshold_met, when
@@ -53,7 +54,7 @@ class _Site:
         return _share(self.met, self.live)
 
 
-class WeatherBoardMixin(PageMixin):
+class WeatherBoardMixin(BoardCommonMixin):
     def _weather_board_sites(
         self, conn: Connection, asof: datetime | None
     ) -> tuple[list[_Site], int]:
@@ -103,39 +104,27 @@ class WeatherBoardMixin(PageMixin):
     def _weather_board_asof(
         self, q: Fields, *, csv_export: bool
     ) -> tuple[datetime | None, Response | None]:
-        text = q.get("asof", "").strip()
-        if not text:
-            if csv_export:
-                body = (
-                    self.errors_block(
-                        [
-                            (
-                                "asof is empty; enter the as-of moment "
-                                "(YYYY-MM-DD HH:MM) the board CSV is read "
-                                "at — it is named in every row."
-                            )
-                        ]
-                    )
-                    + "<p><a href='/weather-board'>Weather board</a></p>"
-                )
-                return None, self.html("Weather board", body)
-            return None, None
-        moment = when(text.replace("T", " "))
-        if moment is None:
-            body = (
-                self.errors_block(
-                    [
-                        (
-                            f"asof '{text}' is not a valid YYYY-MM-DD HH:MM "
-                            "moment; enter the moment to read the board "
-                            "at. No counts are shown for it."
-                        )
-                    ]
-                )
-                + "<p><a href='/weather-board'>Weather board</a></p>"
-            )
-            return None, self.html("Weather board", body)
-        return moment, None
+        # Same entered-moment reader and refusals the other
+        # boards use; this board keeps its own parser (a "T"
+        # separator is accepted) and wording, passed in by name.
+        return self._entered_board_value(
+            q,
+            csv_export=csv_export,
+            title="Weather board",
+            href="/weather-board",
+            param="asof",
+            parse=lambda text: when(text.replace("T", " ")),
+            empty_message=(
+                "asof is empty; enter the as-of moment "
+                "(YYYY-MM-DD HH:MM) the board CSV is read "
+                "at — it is named in every row."
+            ),
+            invalid_message=lambda text: (
+                f"asof '{text}' is not a valid YYYY-MM-DD HH:MM "
+                "moment; enter the moment to read the board "
+                "at. No counts are shown for it."
+            ),
+        )
 
     def weather_board(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files

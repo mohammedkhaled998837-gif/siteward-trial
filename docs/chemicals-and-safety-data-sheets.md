@@ -2,6 +2,9 @@
 
 ## Chemicals and safety data sheets
 
+This page explains how Siteward records hazardous chemicals and
+their safety data sheets at each site.
+
 - **Chemicals & SDS** (`/chemicals`): the list of hazardous
   chemicals known to be present, by site and work area, using the
   product identifier referenced on the safety data sheet — the list

@@ -2,6 +2,9 @@
 
 ## Lockout/tagout register
 
+This page explains how Siteward records each lock and tag
+applied to isolate equipment during work.
+
 - **Lockout/tagout** (`/loto`): one entry per lock or tag —
   lock/tag ID, site, equipment, the energy source and isolation
   point **as you enter them**, the device (lock, tag, or lock

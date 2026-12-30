@@ -2,6 +2,9 @@
 
 ## Safety committee meetings
 
+This page explains how Siteward records safety committee
+meetings, who attended, and the decisions taken.
+
 - **Safety committee** (`/committee`): one record per meeting —
   site, date, chair, who was present and who was absent (chosen
   per attendee, never assumed), and the decisions taken, each

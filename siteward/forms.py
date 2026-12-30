@@ -73,10 +73,20 @@ def canonical_whole_number(value: str | None) -> str | None:
     Arabic-Indic spelling of ten is stored as 10), never verbatim;
     a superscript digit passes str.isdigit() but int() raises on
     it, so it is refused here by name instead of returning a 500.
+    Leading zeros are padding, not size: a spelling longer than
+    18 digits reads by its significant digits, so a padded number
+    is the number written. More than 18 significant digits is
+    refused here too, so every caller's int() reads a number
+    instead of hitting the conversion limit. Short spellings
+    keep their zeros ("01" stays a month).
     """
     text = (value or "").strip().translate(ARABIC_DIGITS)
     if text.isascii() and text.isdigit():
-        return text
+        if len(text) <= 18:
+            return text
+        significant = text.lstrip("0") or "0"
+        if len(significant) <= 18:
+            return significant
     return None
 
 

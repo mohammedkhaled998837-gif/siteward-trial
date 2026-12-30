@@ -55,7 +55,7 @@ class PlanBase(QuarterBase):
                 item_type="scaffold",
                 basis="29 CFR 1926.451(f)(3)",
                 frequency_kind="each_shift",
-                owner="منى سامح",
+                owner="Mona Sameh",
                 active_from="2027-02-15",
                 active_to="2027-02-26",
             )[0].startswith("303")

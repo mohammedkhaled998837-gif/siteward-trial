@@ -2,6 +2,9 @@
 
 ## Emergency drills
 
+This page explains how Siteward records emergency drills and
+their results at each site.
+
 - **Emergency drills** (`/drills`): one record per drill — site,
   date, kind (fire or emergency evacuation, chosen, never
   assumed), who conducted it, the scenario, the assembly point,

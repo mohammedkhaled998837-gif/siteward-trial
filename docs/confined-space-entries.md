@@ -2,6 +2,9 @@
 
 ## Confined-space entries
 
+This page explains how Siteward logs entries into confined spaces
+and the checks recorded with each entry.
+
 - **Confined-space entries** (`/confined-entries`): the entry log
   completing a confined-space permit already issued on the Permits
   screen — not a second permit register. Construction entry is

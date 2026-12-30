@@ -2,6 +2,9 @@
 
 ## Emergency contacts & assembly point
 
+This page explains the emergency contact card and assembly point
+kept for each site.
+
 - **Emergency contacts** (`/emergency-card`): one live card per
   site — the assembly point, the preferred means of reporting an
   emergency, who verified the numbers and when, and the review

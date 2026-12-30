@@ -10,12 +10,12 @@ no output.
 import csv
 import io
 from collections.abc import Callable, Iterable, Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TypeVar, cast
 from urllib.parse import quote
 
-from .common import Connection, Fields, PageMixin, Response, Row, esc
+from .common import Connection, Fields, PageMixin, Response, Row, esc, moment
 from .drills_actions import csv_cell
 
 
@@ -202,6 +202,41 @@ class BoardCommonMixin(PageMixin):
                 f"asof '{text}' is not a valid YYYY-MM-DD date; "
                 "enter the date to read the board at. "
                 "No counts are shown for it."
+            ),
+        )
+
+    def _entered_board_moment(
+        self,
+        q: Fields,
+        *,
+        csv_export: bool,
+        title: str,
+        href: str,
+        param: str,
+    ) -> tuple[datetime | None, Response | None]:
+        """Entered as-of moment (YYYY-MM-DD HH:MM) a board reads at.
+
+        Heat, lockout/tagout and visitor boards differed only in
+        the query-param name, title and link; the refusal wording
+        is the one each of them already used, with the param name
+        filled in, so no output changes.
+        """
+        return self._entered_board_value(
+            q,
+            csv_export=csv_export,
+            title=title,
+            href=href,
+            param=param,
+            parse=moment,
+            empty_message=(
+                f"{param} is empty; enter the as-of moment "
+                "(YYYY-MM-DD HH:MM) the board CSV is read "
+                "at — it is named in every row."
+            ),
+            invalid_message=lambda text: (
+                f"{param} '{text}' is not a valid YYYY-MM-DD HH:MM "
+                "moment; enter the moment to read the board "
+                "at. No counts are shown for it."
             ),
         )
 

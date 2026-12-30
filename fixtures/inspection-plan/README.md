@@ -34,7 +34,7 @@ days under the owner's named calendar in the fixture).
   on time 10/11 = **90.91%**.
 - By owner: Layla Mansour planned 6 (P1+P5), completed 5, missed 1, late 1;
   Omar Haddad planned 11 (P2+P4), completed 10, missed 1, late 1;
-  منى سامح planned 10 (P3), completed 10, missed 0, late 0.
+  Mona Sameh planned 10 (P3), completed 10, missed 0, late 0.
 - Reconciliation identity the report must satisfy, per site and in total:
   planned = completed on time + completed late + missed +
   overdue-not-yet-decided + not yet due + cancelled-with-reason.

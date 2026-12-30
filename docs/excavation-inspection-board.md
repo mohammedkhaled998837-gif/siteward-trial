@@ -2,6 +2,9 @@
 
 ## Excavation inspection board
 
+This page explains the board that shows today's excavation
+inspections across sites.
+
 - **Excavation inspection board** (`/excavation-board`): today's
   state of every excavation over the same records as the
   Excavations page, do-not-enter first, then awaiting today's

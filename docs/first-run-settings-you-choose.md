@@ -100,8 +100,7 @@ choices are read as typed the same way: a control character around
 a choice or a typed value that is not one of the offered choices is
 refused by name, saving nothing. A separate log is kept for each establishment
 expected to operate one year or longer; a short-term establishment's
-records may be kept with another establishment's, which you name
-(1904.30,
+records may be kept with another establishment's, which you name (1904.30,
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.30>).
 The **Site board** (`/site-board?asof=YYYY-MM-DD`) reads the same
 sites at the date you enter — operating, closed with its reason,
@@ -127,8 +126,8 @@ earlier months. No hours, inspection, observation, case, or new
 action can be dated before the site's opening date or after its
 closure; invalid opening/closure dates and a closure before opening
 are refused by name. No source sets how far ahead a date may lie:
-a future-date horizon exists only if you choose one in Settings
-(no default), and an opening date past your chosen horizon is
+a future-date horizon exists only if you choose one in Settings (no
+default), and an opening date past your chosen horizon is
 refused by name as a likely wrong year; with none chosen, a
 planned opening years ahead records as entered. A shared-log site must name an existing
 establishment that keeps its own log, and the arrangement is

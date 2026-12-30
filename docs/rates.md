@@ -2,19 +2,22 @@
 
 ## Rates
 
+This page explains how Siteward calculates the injury and illness
+rates it shows beside the case counts and hours behind them.
+
     rate = (number of cases × 200,000) ÷ total hours worked
 
 200,000 hours is 100 full-time workers (40 hours × 50 weeks). DART
 counts cases with days away, restriction, or transfer (columns H + I).
-Beside the DART rate the month-end report and its CSV
-(`days_away_cases`, `dafw_rate`) show the DAFW rate: days-away
+Beside the DART rate the month-end report and its CSV (`days_away_cases`,
+`dafw_rate`) show the DAFW rate: days-away
 cases only (column H, with or without later restriction)
 × 200,000 ÷ hours worked, the case type BLS publishes beside
 DART (<https://www.bls.gov/news.release/archives/osh_01222026.pdf>);
 the death, restricted-only and other recordable cases never
 enter it, undefined at zero hours, never 0, and no good/bad
-band is built in. Beside it the same report and CSV
-(`restricted_cases`, `restricted_rate`) show the restricted
+band is built in. Beside it the same report and CSV (`restricted_cases`,
+`restricted_rate`) show the restricted
 rate: job-transfer-or-restriction-only cases (column I)
 × 200,000 ÷ hours worked, the other case type BLS publishes
 beside DART, so DAFW plus restricted is the DART rate; the two
@@ -47,8 +50,7 @@ and its CSV (`severity_days`, `severity_rate`); undefined at zero
 hours, never 0, and no good/bad band is built in. Beside it the
 median DART days per case (columns K + L over the H + I cases, CSV
 `median_dart_days`) shows the typical case length, the median BLS
-uses to summarise how long cases last
-(<https://www.bls.gov/iif/nonfatal-injuries-and-illnesses-tables/soii-case-and-demographic-characteristics-historical-data/days-of-job-transfer-or-restriction.htm>);
+uses to summarise how long cases last (<https://www.bls.gov/iif/nonfatal-injuries-and-illnesses-tables/soii-case-and-demographic-characteristics-historical-data/days-of-job-transfer-or-restriction.htm>);
 undefined when there is no DART case, never 0. Beside it the
 mean DART days per case (columns K + L over the H + I cases, CSV
 `mean_dart_days`) shows the average case length, the mean BLS
@@ -68,8 +70,18 @@ CSV as `rolling12_start`/`rolling12_end` with `rolling12_hours`,
 `rolling12_trir`, `rolling12_dart_rate`), on the same 200,000-hour
 base with the same chosen TRIR numerator; undefined at zero window
 hours, never 0.
-TRIR counts recordable cases with the numerator you chose in Settings
-(see above). Sources:
+TRIR counts recordable cases with the numerator you chose in
+Settings: H + I + J, or G + H + I + J if you chose to include deaths (column
+G) in the headline rate. Until you choose, the report shows
+both numerators, labelled, whenever there is a death, and deaths are
+always shown separately. Every rate on this page is printed to two
+decimal places; an exact half cent rounds to the even cent (half-even),
+so 10.425 prints as 10.42 and 10.435 prints as 10.44,
+except that the printed DAFW and restricted parts are allocated in
+cents as described earlier so they sum to the printed DART rate.
+The report always shows hours and case counts beside the rates.
+
+## Sources
+
 <https://www.osha.gov/sites/default/files/OSHA-RK-Forms-Package.pdf> and
 <https://www.bls.gov/iif/overview/compute-nonfatal-incidence-rates.htm>.
-The report always shows hours and case counts beside the rates.

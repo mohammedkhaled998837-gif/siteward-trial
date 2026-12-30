@@ -6,6 +6,8 @@ them whole, splitting the inspector identity from the same person
 typed clean. The correction door now refuses by name naming the
 field and the character code, saving nothing; tab stays allowed,
 newline stays allowed in notes, and ordinary text records as before.
+
+A clean Arabic inspector name records whole.
 """
 
 import os

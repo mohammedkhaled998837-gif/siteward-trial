@@ -7,8 +7,6 @@ Tab anywhere and newline in controls are ordinary text and the
 clean row imports whole: rows = 1.
 """
 
-import csv
-import io
 import unittest
 from datetime import date
 
@@ -47,14 +45,22 @@ BASE = {
 }
 
 
+def _csv_text(row):
+    # Plain text, not csv.writer: on Python 3.10 the writer itself
+    # refuses the NUL case this test must hand to the import.
+    def cell(value):
+        if any(ch in value for ch in ',"\n\r'):
+            return '"' + value.replace('"', '""') + '"'
+        return value
+
+    lines = [",".join(FIELDS), ",".join(cell(row[name]) for name in FIELDS)]
+    return "\n".join(lines) + "\n"
+
+
 def _parse(**overrides):
     row = dict(BASE, **overrides)
-    buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=FIELDS)
-    writer.writeheader()
-    writer.writerow(row)
     return parse_permits(
-        buf.getvalue(),
+        _csv_text(row),
         existing_ids=[],
         crane_expiry={},
         site_names=["Riverside Tower"],

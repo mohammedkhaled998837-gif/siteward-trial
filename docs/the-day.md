@@ -2,6 +2,9 @@
 
 ## The day
 
+This page walks through one working day in Siteward, screen by
+screen, in the order the safety manager meets them.
+
 1. **Today** — overdue corrective actions (oldest first), actions due
    today and this week, undecided cases, recordable cases learned of
    more than 7 calendar days after the incident (entry is due within 7
@@ -384,60 +387,60 @@ A report converts to a corrective action from its own page: you type
 what must be done, the owner, and the due date; the action belongs at
 the report's site and links back to the report. Converting the same
 report again is refused naming the existing action, so the report is
-counted once and the work once. The **Action board**
-(`/action-board?asof=YYYY-MM-DD`) reads corrective actions per
+counted once and the work once. The **Action board** (`/action-board?asof=YYYY-MM-DD`)
+reads corrective actions per
 site at the date you enter: open overdue, due today, and
-upcoming, closed on time or late, and the closed share
-(undefined for a site with no counted action), each against
+upcoming, closed on time or late, and the closed share (undefined
+for a site with no counted action), each against
 the due date entered for that action — 29 CFR 1926.20(b)(2)
 requires frequent and regular inspections by competent
 persons ([1926.20](https://www.ecfr.gov/current/title-29/section-1926.20))
 but sets no due period, so none is assumed; withdrawn actions
 are counted apart, actions created after the entered date and
-closures after it enter no closed count, and the board CSV
-(`/action-board.csv?asof=YYYY-MM-DD`) writes one row per site
+closures after it enter no closed count, and the board CSV (`/action-board.csv?asof=YYYY-MM-DD`)
+writes one row per site
 with the as-of date in every row and formula-leading cells
-escaped. The **Owner board**
-(`/owner-board?asof=YYYY-MM-DD`) reads the same actions grouped
+escaped. The **Owner board** (`/owner-board?asof=YYYY-MM-DD`)
+reads the same actions grouped
 by the owner name as recorded across every site at the date you
 enter: counted, open overdue / due today / upcoming, closed on
 time or late, the closed share (undefined for an owner with no
 counted action), distinct sites, and the oldest overdue action
 named; no workload quota is assumed, withdrawn actions count
 apart, and board CSV (`/owner-board.csv`) writes one row per
-owner with the as-of date in every row. The **Verifier board**
-(`/verifier-board?asof=YYYY-MM-DD`) reads the same actions
+owner with the as-of date in every row. The **Verifier board** (`/verifier-board?asof=YYYY-MM-DD`)
+reads the same actions
 grouped by the verifier as now recorded at the date you
 enter: standing verified closures closed by then split on
-time / late against each entered due date, the on-time share
-(undefined for a verifier with none closed by then), sites
+time / late against each entered due date, the on-time share (undefined
+for a verifier with none closed by then), sites
 and owners touched, and the latest verified closure named;
 no verification quota or on-time target is assumed,
 withdrawn verified closures count apart, closures after the
 date enter no count, reopening clears the recorded verifier,
 and board CSV (`/verifier-board.csv`) writes one row per
-verifier with the as-of date in every row. The **Action history board**
-(`/action-history-board?asof=YYYY-MM-DD`) reads the same
+verifier with the as-of date in every row. The **Action history board** (`/action-history-board?asof=YYYY-MM-DD`)
+reads the same
 corrective-action history per event type at a date you enter:
 assigned, closed, reopened, withdrawn and restored events
-dated by then, actions touched, the share of counted events
-(undefined where none), and the latest event named with its
+dated by then, actions touched, the share of counted events (undefined
+where none), and the latest event named with its
 action and detail; events dated after that date and undated
-legacy rows are counted apart, and the board exports as CSV
-(`/action-history-board.csv`), one row per event type with
+legacy rows are counted apart, and the board exports as CSV (`/action-history-board.csv`),
+one row per event type with
 the as-of date in every row. The list counts live reports split by
-kind (near miss / hazard) and by open / converted; a withdrawn report
-(with a reason, restorable from its page) is counted in neither, and
+kind (near miss / hazard) and by open / converted; a withdrawn report (with
+a reason, restorable from its page) is counted in neither, and
 a converted report cannot be withdrawn away from its action. Reports
 import and export as CSV with columns report_id, kind, site,
-reported_date, reporter, location, description, immediate_action
-(export adds status and the linked action id); you choose the file
+reported_date, reporter, location, description, immediate_action (export
+adds status and the linked action id); you choose the file
 encoding, a comma or semicolon delimiter is read and named, every
 error is reported with its line, and any error imports nothing.
 Report identity ignores case and spacing variants, so re-importing a
 corrected file whose id differs only in case is refused by id and
-never counts the same report twice. The **Hazard board**
-(`/hazard-board?asof=YYYY-MM-DD&age_days=`) reads the same register
+never counts the same report twice. The **Hazard board** (`/hazard-board?asof=YYYY-MM-DD&age_days=`)
+reads the same register
 per site at the date you enter: live reports reported by then split
 by kind and by open / converted, the converted share (undefined for
 a site with no live report), the oldest open report with its age,
@@ -445,16 +448,16 @@ the open reports older than the age in days you enter and those
 with no immediate action recorded; withdrawn reports count apart
 and reports after the date enter no count, and no deadline is
 assumed. Board CSV (`/hazard-board.csv`) writes one row per site
-with the as-of date and age days in every row. The **Reporter board**
-(`/reporter-board?asof=YYYY-MM-DD`) reads the same register
+with the as-of date and age days in every row. The **Reporter board** (`/reporter-board?asof=YYYY-MM-DD`)
+reads the same register
 per reporter as recorded at the date you enter: live reports
-split by kind, converted and open, the converted share
-(undefined for a reporter with no live report), sites covered,
+split by kind, converted and open, the converted share (undefined
+for a reporter with no live report), sites covered,
 and the oldest open report named with its age; a blank reporter
 reads not named and is never merged into a person, withdrawn
 reports count apart, reports after the date enter no live
-count, and no reporting quota is assumed. Board CSV
-(`/reporter-board.csv`) writes one row per reporter with the
+count, and no reporting quota is assumed. Board CSV (`/reporter-board.csv`)
+writes one row per reporter with the
 as-of date in every row.
 
 ### Inspection plan
@@ -463,25 +466,24 @@ as-of date in every row.
 how often. The employer's program must provide for frequent and
 regular inspections by designated competent persons (1926.20(b)(2),
 <https://www.ecfr.gov/current/title-29/section-1926.20>). Cited
-floors follow the item type, not the basis label: excavation daily
-(1926.651(k)(1),
+floors follow the item type, not the basis label: excavation daily (1926.651(k)(1),
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.651>),
 scaffold before each shift (1926.451(f)(3),
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.451>),
 crane each shift plus monthly documented (1926.1412(d)/(e),
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.1412>).
-The **Inspection board**
-(`/inspection-board?asof=YYYY-MM-DD`) reads the inspection rounds
+The **Inspection board** (`/inspection-board?asof=YYYY-MM-DD`)
+reads the inspection rounds
 register per site at the date you enter: live rounds dated by then
-split done / planned past its date / due today, the done share
-(undefined for a site with no live round), open and closed
+split done / planned past its date / due today, the done share (undefined
+for a site with no live round), open and closed
 observations, and the oldest open observation with its age;
 withdrawn rounds and observations count apart, rounds dated after
 the date enter no count, and no round deadline is assumed beyond
-the date entered for each round. Board CSV
-(`/inspection-board.csv`) writes one row per site with the as-of
-date in every row. The **Submitter board**
-(`/submitter-board?asof=YYYY-MM-DD`) reads the same rounds per
+the date entered for each round. Board CSV (`/inspection-board.csv`)
+writes one row per site with the as-of
+date in every row. The **Submitter board** (`/submitter-board?asof=YYYY-MM-DD`)
+reads the same rounds per
 submitter as recorded at the date you enter: live submissions
 split awaiting review / returned / superseded, the returned
 share (undefined for a submitter with no live submission),
@@ -490,37 +492,37 @@ oldest awaiting one; no review deadline or submitter quota is
 assumed, withdrawn submissions and submissions after the date
 count apart, and board CSV (`/submitter-board.csv`) writes one
 row per submitter with the as-of date in every row and
-formula-leading cells escaped. The **Returner board**
-(`/returner-board?asof=YYYY-MM-DD`) reads the same rounds per
+formula-leading cells escaped. The **Returner board** (`/returner-board?asof=YYYY-MM-DD`)
+reads the same rounds per
 returner as recorded at the date you enter: live returns
-split still returned / superseded, the still-returned share
-(undefined for a returner with no live return), sites, areas
+split still returned / superseded, the still-returned share (undefined
+for a returner with no live return), sites, areas
 and submitters touched, the latest live return, and the
 oldest still returned round; no return or rework deadline or
 returner quota is assumed, withdrawn returns and returns
-after the date count apart, and board CSV
-(`/returner-board.csv`) writes one row per returner with the
+after the date count apart, and board CSV (`/returner-board.csv`)
+writes one row per returner with the
 as-of date in every row and formula-leading cells escaped.
-The **Severity board**
-(`/severity-board?asof=YYYY-MM-DD`) reads the same observations
+The **Severity board** (`/severity-board?asof=YYYY-MM-DD`)
+reads the same observations
 per severity label exactly as recorded at the date you enter:
 live, open, and closed counts, the closed share (`undefined`
 when a label has none live), sites touched, and the oldest open
 observation; a blank label is named not recorded, withdrawn and
 later observations count apart, and no severity scale is
 assumed. Board CSV (`/severity-board.csv`) writes one row per
-label with the as-of date in every row. The **Observer board**
-(`/observer-board?asof=YYYY-MM-DD`) reads the same observations
+label with the as-of date in every row. The **Observer board** (`/observer-board?asof=YYYY-MM-DD`)
+reads the same observations
 per observer as recorded at the date you enter: live, open, and
 closed counts, the closed share (`undefined` when an observer
 has none live), sites touched, and the oldest open observation;
 a blank observer is named not recorded and never merged into a
 person, withdrawn and later observations count apart, and no
-observation quota or closure target is assumed. Board CSV
-(`/observer-board.csv`) writes one row per observer with the
+observation quota or closure target is assumed. Board CSV (`/observer-board.csv`)
+writes one row per observer with the
 as-of date in every row.
-The **Location board**
-(`/location-board?asof=YYYY-MM-DD`) reads the same observations
+The **Location board** (`/location-board?asof=YYYY-MM-DD`)
+reads the same observations
 per location as recorded at the date you enter: live, open, and
 closed counts, the closed share (`undefined` when a location
 has none live), sites, observers, and severity labels touched,
@@ -529,8 +531,8 @@ location is named not recorded and never merged into a place,
 withdrawn and later observations count apart, and no location
 quota is assumed. Board CSV (`/location-board.csv`) writes one
 row per location with the as-of date in every row.
-The **Evidence board**
-(`/evidence-board?asof=YYYY-MM-DD`) reads the photo/evidence
+The **Evidence board** (`/evidence-board?asof=YYYY-MM-DD`)
+reads the photo/evidence
 files per site at the date you enter: live observations dated
 by then with and without a photo and the photo coverage, and
 actions closed by then with and without an evidence file and
@@ -562,18 +564,17 @@ Cancel/restore/missed/move all need a written reason on screen.
 The **Plan board** (`/plan-board?asof=YYYY-MM-DD`) reads plan
 occurrences per site at the date you enter: due by then completed
 on time or late, open overdue or due today, missed, and cancelled,
-open occurrences due later upcoming, and the completion share
-(completed over counted minus cancelled, undefined when that
+open occurrences due later upcoming, and the completion share (completed
+over counted minus cancelled, undefined when that
 denominator is empty), each against the entered plan items —
 1926.20(b)(2) requires frequent and regular inspections by
-competent persons
-([1926.20](https://www.ecfr.gov/current/title-29/section-1926.20))
+competent persons ([1926.20](https://www.ecfr.gov/current/title-29/section-1926.20))
 but the entered items set what is owed, so no frequency is
 assumed; a completion dated after the entered date was open then,
 and the board CSV (`/plan-board.csv?asof=YYYY-MM-DD`) writes one
 row per site with the as-of date in every row and formula-leading
-cells escaped. The **Completer board**
-(`/completer-board?asof=YYYY-MM-DD`) reads the same occurrences
+cells escaped. The **Completer board** (`/completer-board?asof=YYYY-MM-DD`)
+reads the same occurrences
 per completer as recorded at the date you enter: live
 completions split on time and late against each entered due
 date, the on-time share (undefined for a completer with no

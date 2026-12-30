@@ -4,6 +4,8 @@ Internal NUL/BEL/ESC are already refused by name; a VT/FF/NEL at the
 start or end was stripped before the check, so the refusal the
 README promises did not happen and the pasted value was silently
 edited instead of named.
+
+A clean Arabic action title records whole.
 """
 
 import os

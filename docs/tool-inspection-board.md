@@ -2,6 +2,9 @@
 
 ## Tool inspection board
 
+This page explains the board that tracks each tool on a site
+and when its next inspection falls due.
+
 - **Tool inspection board** (`/tool-board`): hand tools,
   power-operated hand tools, abrasive wheel tools, pneumatic
   tools and other tools per site, each with its name, serial or

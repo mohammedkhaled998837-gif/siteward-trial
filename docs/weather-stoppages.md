@@ -2,6 +2,9 @@
 
 ## Weather stoppages
 
+This page explains how work stopped because of the weather
+is recorded against the threshold in your site plan.
+
 - **Weather stoppages** (`/weather-stops`): one record per stop —
   site, condition as written, the value as measured with its unit,
   the threshold **you enter** from your site plan with its basis,

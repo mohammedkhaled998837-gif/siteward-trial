@@ -2,12 +2,13 @@
 
 import csv as _csv
 import hashlib as _hashlib
-import io as _io
 import re as _re
 import unicodedata as _unicodedata
 from datetime import datetime as _datetime
+from fractions import Fraction as _Fraction
 from typing import TypedDict, cast
 
+from .importing_common import csv_records, nul_errors
 from .ita_headers import (
     OFFICIAL_300_301_HEADER,
     OFFICIAL_300A_HEADER,
@@ -44,7 +45,17 @@ def _int_at_least_zero(
     if not _re.fullmatch(r"-?\d+", value or ""):
         errors.append(f"Line {row_no}, {col}: {value!r} is not an integer.")
         return None
-    number = int(value or "")
+    try:
+        number = int(value or "")
+    except ValueError:
+        # A written count with thousands of digits is refused by
+        # name, never a crash in the integer conversion.
+        errors.append(
+            f"Line {row_no}, {col}: the written number has "
+            f"{len((value or '').lstrip('-'))} digits, too many to "
+            "be a count — check the file."
+        )
+        return None
     if number < 0:
         errors.append(f"Line {row_no}, {col}: {number} is below zero.")
     return number
@@ -80,7 +91,7 @@ def _check_300a_rows(
         if (
             emp is not None
             and hrs is not None
-            and (emp == 0 or hrs == 0 or not 500 < hrs / emp < 8760)
+            and (emp == 0 or hrs == 0 or not 500 < _Fraction(hrs, emp) < 8760)
         ):
             errors.append(
                 f"Line {n}: total_hours_worked / "
@@ -184,7 +195,7 @@ def _check_case_rows(
         if (
             d["incident_outcome"] not in ("", "2")
             and _re.fullmatch(r"\d+", d["dafw_num_away"] or "")
-            and int(d["dafw_num_away"]) > 0
+            and any(ch != "0" for ch in d["dafw_num_away"])
         ):
             errors.append(
                 f"Line {n}, dafw_num_away is above zero but "
@@ -335,14 +346,17 @@ def check_ita_file(data: bytes, kind: str, encoding: str) -> ItaCheckResult:
     result["delimiter"] = delimiter
     official = OFFICIAL_300A_HEADER if kind == "300a" else OFFICIAL_300_301_HEADER
     try:
-        raw = list(
-            _csv.reader(_io.StringIO(text.lstrip("\ufeff")), delimiter=delimiter)
-        )
+        records = csv_records(text.lstrip("\ufeff"), delimiter)
+        raw = [cells for _line, cells in records]
     except _csv.Error as exc:
         result["errors"].append(
             f"The file could not be read as CSV ({exc}); a field is too "
             "large or the quoting is broken. 0 accepted."
         )
+        return result
+    nul = nul_errors(records, official, ending="0 accepted")
+    if nul:
+        result["errors"].extend(nul)
         return result
     numbered = [
         (i + 1, r) for i, r in enumerate(raw) if r and any(c.strip() for c in r)

@@ -2,6 +2,9 @@
 
 ## Import formats and behaviour
 
+This page explains the files Siteward imports, the columns each one
+needs, and what happens when a file is wrong.
+
 Roster CSV columns: `employee_id, full_name, job_title, site, hire_date,
 employment_type` (`employee` or `subcontractor`), optionally
 `date_of_birth, sex, address, day_to_day_supervised, company` (used on
@@ -14,8 +17,7 @@ worker recorded as not supervised day to day stays in the main count,
 is left out of the log view, and carries an explicit 1904.31 warning
 on the report and on the case screen naming the case: the recording
 employer is the employer who supervises the worker day to day, and
-employers must coordinate so the case is recorded once, on one log
-(1904.31,
+employers must coordinate so the case is recorded once, on one log (1904.31,
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.31>).
 Correcting `day_to_day_supervised` on the worker screen moves the case
 into the log view and clears the warning; a case whose supervision is
@@ -43,14 +45,14 @@ naming the field and the character code — it is not text and is
 never stored; a tab is ordinary whitespace and imports as before.
 Re-importing an updated roster updates workers by `employee_id` and
 reports added / updated / unchanged.
-Editing a worker on screen enforces the same `employment_type` values
-(`employee` or `subcontractor`): any other value, or a blank, is refused
+Editing a worker on screen enforces the same `employment_type` values (`employee`
+or `subcontractor`): any other value, or a blank, is refused
 by name and nothing from that edit is saved. A control character (NUL,
 escape, DEL and the like) in the employee ID, full name, job title or
 address is likewise refused on the edit screen, naming the field and
 the character code, with nothing saved; a tab is ordinary whitespace
-and a multi-line address records as before. The edit screen's choices
-(sex, day-to-day supervision, employment type) are read as typed: a
+and a multi-line address records as before. The edit screen's choices (sex,
+day-to-day supervision, employment type) are read as typed: a
 control character in one is refused naming the field and its code, and
 an unknown choice is refused naming what was typed, with nothing saved.
 
@@ -87,8 +89,8 @@ counting the whole period in its start month. The chosen method is
 written in the report and its CSV.
 `hours_worked` is one plain number — digits with an optional decimal
 point (Arabic-Indic digits are accepted and stored canonical) — the
-same format the hours edit screen reads. Exponent (`1e2`), underscore
-(`1_0`), signed (`+40`), `NaN`/`Infinity` and superscript forms are
+same format the hours edit screen reads. Exponent (`1e2`), underscore (`1_0`),
+signed (`+40`), `NaN`/`Infinity` and superscript forms are
 refused by line on import and by name on edit, never read as a
 different-looking number.
 Whole numbers elsewhere — a site number in a report or year-end

@@ -2,6 +2,9 @@
 
 ## Crane lift plans
 
+This page explains how Siteward records planned crane lifts and
+what each lift plan carries.
+
 - **Crane lift plans** (`/lifts`): one record per planned lift —
   site, crane, load and its weight source, radius, and the chart
   capacity at that radius and configuration, all entered by the

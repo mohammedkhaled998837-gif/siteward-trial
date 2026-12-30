@@ -2,6 +2,9 @@
 
 ## Gate log board
 
+This page explains the board that shows the gate movements
+for a day you choose.
+
 - **Gate log board** (`/gate-board?asof=YYYY-MM-DD`): one chosen
   day's gate movements from the same entry log — entries that
   day, departures that day, people carried in from before,

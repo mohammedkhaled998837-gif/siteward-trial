@@ -1,4 +1,7 @@
-"""Inspection review doors refuse control characters by name."""
+"""Inspection review doors refuse control characters by name.
+
+A clean Arabic submitter name with a tab records whole.
+"""
 
 from tests.test_quarter_month import QuarterBase
 

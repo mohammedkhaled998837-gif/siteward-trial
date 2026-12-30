@@ -2,6 +2,9 @@
 
 ## Training and hazardous permits
 
+This page explains how training records and permits for
+hazardous work are entered, imported, and kept current.
+
 - **Training** (`/training`): import `training.csv` (encoding chosen
   explicitly — a typed encoding the form never offered, or one
   carrying a control character, is refused naming the typed value

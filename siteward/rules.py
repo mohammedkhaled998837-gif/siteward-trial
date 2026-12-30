@@ -422,8 +422,6 @@ def training_state(record: Record, asof: date, horizon_days: int | None) -> str:
     is then unknowable and reported as 'expiring?' by the caller.
     Expiring includes today and the horizon end date.
     """
-    from datetime import timedelta as _td
-
     expiry = record["expiry_or_review_date"] or ""
     if (
         record["expiry_kind"] in ("osha_calendar", "card_expiry")
@@ -433,10 +431,15 @@ def training_state(record: Record, asof: date, horizon_days: int | None) -> str:
         return "expired"
     if record["trigger_date"]:
         return "trigger-due"
-    if expiry and horizon_days is not None:
-        end = (asof + _td(days=horizon_days)).isoformat()
-        if asof.isoformat() <= expiry <= end:
-            return "expiring"
+    # Day difference, not asof + horizon: a horizon past the
+    # last showable date still means every later expiry is
+    # expiring, and building that end date would overflow.
+    if (
+        expiry
+        and horizon_days is not None
+        and 0 <= (date.fromisoformat(expiry) - asof).days <= horizon_days
+    ):
+        return "expiring"
     return "current"
 
 

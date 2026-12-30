@@ -401,14 +401,20 @@ def parse_permits(
             if m:
                 from datetime import time as _time
 
-                watch_end = datetime.combine(
-                    starts.date(), _time(int(m.group(1)), int(m.group(2)))
-                )
-                if closed < watch_end:
+                hour, minute = int(m.group(1)), int(m.group(2))
+                if hour > 23 or minute > 59:
                     err(
-                        f"closed {row['closed_at']} before fire "
-                        f"watch ends {m.group(1)}:{m.group(2)}."
+                        f"fire watch ends {m.group(1)}:{m.group(2)} "
+                        "is not a time of day — enter the actual "
+                        "fire-watch end time, nothing was saved."
                     )
+                else:
+                    watch_end = datetime.combine(starts.date(), _time(hour, minute))
+                    if closed < watch_end:
+                        err(
+                            f"closed {row['closed_at']} before fire "
+                            f"watch ends {m.group(1)}:{m.group(2)}."
+                        )
         if (
             row["type"] == "lifting"
             and state in ("draft", "issued", "open", "suspended")

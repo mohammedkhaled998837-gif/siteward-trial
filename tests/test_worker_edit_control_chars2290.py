@@ -7,6 +7,8 @@ shift could still store NUL/escape bytes through the edit door
 into the name printed on the log and the ID other records match
 by. The edit is refused naming the field and the character code,
 saving nothing; tab stays allowed and ordinary text records.
+
+A clean Arabic worker name records whole.
 """
 
 import os

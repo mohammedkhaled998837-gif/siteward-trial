@@ -28,7 +28,15 @@ from .board_equipment_common import (
     equipment_summary,
     kind_options,
 )
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    interval_days_value,
+)
 from .electrical_board_actions import (
     INSTALL_FIELDS,
     KINDS,
@@ -177,7 +185,7 @@ class ElectricalBoardMixin(ElectricalBoardActionsMixin):
                 site["id"],
                 values["kind"],
                 values["location"],
-                int(values["interval_days"]),
+                interval_days_value(values["interval_days"]),
                 values["interval_basis"],
                 values["decided_by"],
                 values["in_service_date"],

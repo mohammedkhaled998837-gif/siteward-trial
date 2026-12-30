@@ -2,6 +2,9 @@
 
 ## Electrical inspection board
 
+This page explains the board that shows electrical inspections
+and what is due or overdue.
+
 - **Electrical inspection board** (`/electrical-board`):
   distribution panels, temporary supplies, generators and other
   electrical installations per site and location, each with the

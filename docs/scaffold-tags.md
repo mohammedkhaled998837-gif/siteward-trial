@@ -2,6 +2,9 @@
 
 ## Scaffold tags
 
+This page explains how Siteward records a tag for each
+scaffold and the inspections behind that tag.
+
 - **Scaffold tags** (`/scaffolds`): one tag per scaffold — tag
   ID, site, location, description, erected date, the named
   competent person, and the inspection interval in days

@@ -6,6 +6,8 @@ Inspections list and the round page. A control character (Unicode
 category Cc) in any of those fields is refused naming the field and
 the character code, saving nothing; tab stays allowed, newline
 stays allowed in notes, and ordinary text records as before.
+
+A clean Arabic inspector name records whole.
 """
 
 import os

@@ -183,8 +183,11 @@ class SettingsMixin(SettingsHandoverMixin, SettingsSaveMixin):
         for a sufficient period; the 30 minutes in general-industry
         1910.252 is yours to adopt or not — never preselected.</p>
         <button>Save settings</button></form>"""
+        # A cleared first entry leaves a blank tenure row until
+        # the next manager is recorded into it; a blank row is
+        # no manager, never a current tenure in the history.
         tenure = conn.execute(
-            "SELECT * FROM manager_tenure ORDER BY effective_from, id"
+            "SELECT * FROM manager_tenure WHERE name<>'' ORDER BY effective_from, id"
         ).fetchall()
         if tenure:
             body += (

@@ -54,8 +54,12 @@ def _days(tenure: Row, asof: date) -> int:
 
 class ManagerBoardMixin(BoardCommonMixin):
     def _manager_board_rows(self, conn: Connection) -> list[Row]:
+        # A cleared first entry leaves a blank tenure row until
+        # the next manager is recorded into it; a blank row is
+        # no manager, as on the Settings history, and its empty
+        # effective_from is not a date the board can read.
         return conn.execute(
-            "SELECT * FROM manager_tenure ORDER BY effective_from, id"
+            "SELECT * FROM manager_tenure WHERE name<>'' ORDER BY effective_from, id"
         ).fetchall()
 
     def _manager_board_asof(

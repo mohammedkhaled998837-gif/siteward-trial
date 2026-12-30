@@ -2,6 +2,9 @@
 
 ## Induction board
 
+This page explains the board that shows visitor inductions
+still pending, expired or in date.
+
 - **Induction board** (`/induction-board`): the same visitor
   induction records read as a board at a date you enter —
   pending acknowledgement first (days waiting, host to chase),

@@ -2,6 +2,9 @@
 
 ## Job hazard analyses
 
+This page explains how Siteward records a job hazard
+analysis for a task, step by step.
+
 - **Job hazard analyses** (`/jha`): one analysis per task at a site.
   The job is broken into steps in order; each step names its hazard,
   the control kind chosen from the hierarchy of controls (elimination,
