@@ -11,7 +11,11 @@ from .reports_monthly_rates import (
     median_dart_days,
 )
 
-__all__ = ["ReportsMonthlyMixin", "mean_dart_days", "median_dart_days"]
+__all__ = [
+    "ReportsMonthlyMixin",
+    "mean_dart_days",
+    "median_dart_days",
+]
 
 
 class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
@@ -114,42 +118,15 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
                     "printed over a zero or guessed denominator. Import "
                     "hours first (<a href='/import'>Import</a>).</div>"
                 )
-        deaths = sum(1 for c in cases if c["outcome"] == "G")
-        days_away_cases = sum(1 for c in cases if c["outcome"] == "H")
-        restricted_cases = sum(1 for c in cases if c["outcome"] == "I")
-        lost_time_cases = deaths + days_away_cases
-        severity_days = sum(
-            k + l_days
-            for k, l_days in (
-                rules.case_day_counts(
-                    c["outcome"], c["days_away"], c["restriction_days"]
-                )
-                for c in cases
-            )
-        )
-        near_misses = self._near_miss_count(conn, start, end, site_id)
-        median_days = median_dart_days(
-            [
-                sum(
-                    rules.case_day_counts(
-                        c["outcome"], c["days_away"], c["restriction_days"]
-                    )
-                )
-                for c in cases
-                if c["outcome"] in ("H", "I")
-            ]
-        )
-        mean_days = mean_dart_days(
-            [
-                sum(
-                    rules.case_day_counts(
-                        c["outcome"], c["days_away"], c["restriction_days"]
-                    )
-                )
-                for c in cases
-                if c["outcome"] in ("H", "I")
-            ]
-        )
+        figures = self._monthly_figures(conn, start, end, site_id, cases)
+        deaths = figures["deaths"]
+        days_away_cases = figures["days_away_cases"]
+        restricted_cases = figures["restricted_cases"]
+        lost_time_cases = figures["lost_time_cases"]
+        severity_days = figures["severity_days"]
+        near_misses = figures["near_misses"]
+        median_days = figures["median_days"]
+        mean_days = figures["mean_days"]
         trir_count, trir_label = self._trir_count(conn, cases)
         if trir_count is None:
             trir_row = (
@@ -185,6 +162,9 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
                 f"÷ {hours}</th>"
                 f"<td><b>{self._trifr_text(trir_count, hours)}</b></td></tr>"
             )
+        dart_rate_text, dafw_rate_text, restricted_rate_text = self._dart_rate_texts(
+            dart, days_away_cases, restricted_cases, hours
+        )
         log_count, _ns, _un = self._log_view(conn, cases)
         body += self._log_view_warning(conn, cases)
         main_cases_row = (
@@ -234,15 +214,15 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
         <tr><th>DART cases (days away / restriction / transfer)</th><td>{dart}</td></tr>
         {trir_row}
         <tr><th>DART rate = {dart} × 200,000 ÷ {hours}</th>
-        <td><b>{self._rate_text(dart, hours)}</b></td></tr>
+        <td><b>{dart_rate_text}</b></td></tr>
         <tr><th>Days-away cases (column H, DAFW)</th>
         <td>{days_away_cases}</td></tr>
         <tr><th>DAFW rate = {days_away_cases} × 200,000 ÷ {hours}</th>
-        <td><b>{self._rate_text(days_away_cases, hours)}</b></td></tr>
+        <td><b>{dafw_rate_text}</b></td></tr>
         <tr><th>Job transfer / restriction cases (column I)</th>
         <td>{restricted_cases}</td></tr>
         <tr><th>Restricted rate = {restricted_cases} × 200,000 ÷ {hours}</th>
-        <td><b>{self._rate_text(restricted_cases, hours)}</b></td></tr>
+        <td><b>{restricted_rate_text}</b></td></tr>
         <tr><th>Lost-time cases (fatalities + days away,
         columns G + H)</th><td>{lost_time_cases}</td></tr>
         <tr><th>LTIFR = {lost_time_cases} × 1,000,000 ÷ {hours}</th>
@@ -272,7 +252,10 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
         Beside it the restricted rate counts job-transfer-or-
         restriction-only cases (column I) on the same base, the other
         case type BLS publishes beside DART, so DAFW plus restricted
-        is the DART rate; the death, days-away (H) and other
+        is the DART rate; the two parts are rounded in cents by
+        largest remainder so the printed parts sum to the printed
+        DART rate, so a part can differ by 0.01 from rounding it
+        alone; the death, days-away (H) and other
         recordable (J) cases never enter it, and it is undefined at
         zero hours, never 0. The
         LTIFR (lost-time injury frequency rate) counts fatalities plus
@@ -296,7 +279,21 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
         per case beside it (the mean BLS publishes in the same
         table) shows the average, so a few long cases are not
         hidden behind the median; both undefined when there is
-        no DART case, never 0. The near-miss rate counts live
+        no DART case, never 0. Beside them the median days away
+        per days-away case (column K over the H cases, the
+        median days away from work BLS publishes in the same
+        table) shows the typical days-away case apart from
+        restricted-only cases, whose days never enter it;
+        undefined when there is no days-away case, never 0.
+        Beside it the median restriction days per
+        restriction-only case (column L over the I cases, the
+        median days of job transfer or restriction BLS
+        publishes for DJTR cases in the same table) shows the
+        typical restriction-only case apart from days-away
+        cases, whose later restriction days never enter it;
+        undefined when there is no restriction-only case,
+        never 0.
+        The near-miss rate counts live
         near-miss reports reported in the period on the same
         200,000-hour base; a near miss is not a recordable case
         and never enters TRIR or DART, and the rate is undefined

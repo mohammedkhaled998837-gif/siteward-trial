@@ -16,6 +16,7 @@ from .hazards_common import IMPORT_COLUMNS as IMPORT_COLUMNS
 from .hazards_common import KINDS as KINDS
 from .hazards_common import _csv_cell as _csv_cell
 from .hazards_common import _status as _status
+from .hazards_common import median_open_age, median_open_age_text
 from .hazards_import import HazardsImportMixin
 
 
@@ -170,6 +171,17 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
         withdrawn = conn.execute(
             "SELECT COUNT(*) FROM hazard_reports WHERE withdrawn=1"
         ).fetchone()[0]
+        median_age, open_count = median_open_age(conn, self.today_fn())
+        median_sentence = (
+            f"Median age of the {open_count} live open report(s): "
+            f"{median_open_age_text(median_age)} day(s) since reported "
+            "(the middle age, so one long-open report does not move "
+            "it the way a mean would; withdrawn and converted reports "
+            "are outside it, and no age is a deadline)."
+            if median_age is not None
+            else "Median age of the live open reports: undefined "
+            "(no live open report; never 0)."
+        )
         rows = ""
         for r in conn.execute(
             "SELECT h.*, s.name site_name FROM hazard_reports h "
@@ -197,7 +209,9 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
             f"<p>{total} live report(s): {near} near miss(es), "
             f"{hazard} hazard(s) — {total - converted} open, "
             f"{converted} converted to a corrective action. "
-            f"{withdrawn} withdrawn report(s) are counted in neither.</p>"
+            f"{withdrawn} withdrawn report(s) are counted in neither. "
+            + median_sentence
+            + "</p>"
             "<p><a href='/hazards.csv'>Export CSV</a></p>"
             + error
             + "<div class='card'><table><tr><th>Report</th><th>Kind</th>"

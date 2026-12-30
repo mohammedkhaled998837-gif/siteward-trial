@@ -9,7 +9,9 @@ direct-DB row can carry these values:
 - HZ-NULL reporter and immediate_action are NULL (both columns are
   nullable with DEFAULT ''): the exported cells must be empty, and
   the export must not crash.
-Every other cell is byte-identical to the stored value.
+Every other cell is byte-identical to the stored value. Both rows
+are live open at 2027-01-11, aged 3 and 2 days, so the register
+median_open_age_days on every row is (3 + 2) / 2 = 2.5.
 """
 
 import csv
@@ -71,6 +73,7 @@ class HazardsCsvCellTests(unittest.TestCase):
                     "immediate_action",
                     "status",
                     "action_id",
+                    "median_open_age_days",
                 ],
                 [
                     "HZ-TAB",
@@ -83,6 +86,7 @@ class HazardsCsvCellTests(unittest.TestCase):
                     "Area taped off",
                     "open",
                     "",
+                    "2.5",
                 ],
                 [
                     "HZ-NULL",
@@ -95,6 +99,7 @@ class HazardsCsvCellTests(unittest.TestCase):
                     "",
                     "open",
                     "",
+                    "2.5",
                 ],
             ],
         )

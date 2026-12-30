@@ -17,7 +17,13 @@ band is built in. Beside it the same report and CSV
 (`restricted_cases`, `restricted_rate`) show the restricted
 rate: job-transfer-or-restriction-only cases (column I)
 × 200,000 ÷ hours worked, the other case type BLS publishes
-beside DART, so DAFW plus restricted is the DART rate; the
+beside DART, so DAFW plus restricted is the DART rate; the two
+parts are rounded in cents by largest remainder (a tie goes to
+DAFW, the first printed line) so the printed parts sum to the
+printed DART rate, so a part can differ by 0.01 from rounding it
+alone — for example at 30,000 hours with one H case and one I
+case each part is exactly 6.666…, and the report prints
+DAFW 6.67 + restricted 6.66 = DART 13.33, not 6.67 + 6.67; the
 death, days-away and other recordable cases never enter it,
 undefined at zero hours, never 0, and no good/bad band is
 built in. Beside them the month-end report and its CSV (`lost_time_cases`,

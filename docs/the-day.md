@@ -369,7 +369,16 @@ http://www.osha.gov/sites/default/files/publications/OSHA3886.pdf).
 No deadline, frequency, or severity scale is built in; those are
 company choices, and Part 1904 governs none of this — a near miss is
 not a recordable case and never enters TRIR or DART; the month-end
-report shows its own near-miss rate beside them (see Rates).
+report shows its own near-miss rate beside them (see Rates). Beside
+the live/open/converted counts the screen shows the median age in
+days of the live open reports (today minus each entered reported
+date; the middle age, or the mean of the two middle ages for an
+even count — NIST/SEMATECH e-Handbook 1.3.5.1), and every row of
+the report CSV carries the same register-wide value as
+`median_open_age_days`. Withdrawn and converted reports are
+outside it, no live open report is `undefined` on screen and a
+blank CSV cell (never 0), and the median sets no deadline: how
+long a report may stay open remains a company choice.
 
 A report converts to a corrective action from its own page: you type
 what must be done, the owner, and the due date; the action belongs at

@@ -687,6 +687,14 @@ https://www.govinfo.gov/content/pkg/CFR-2023-title29-vol6/pdf/CFR-2023-title29-v
 - That text names no muster point, warden or counting time;
   the point, who counted and the counted-at time are entered
   by the manager for each named entry.
+- Median evacuation time: the middle measured time of the
+  live drills, or the mean of the two middle times for an even
+  count — NIST/SEMATECH e-Handbook of Statistical Methods,
+  section 1.3.5.1,
+  https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm
+  — withdrawn drills are outside it, no live drill is
+  undefined, never 0, and 1926.35 sets no evacuation-time
+  target to set against it.
 
 ## Weather stoppages
 
@@ -864,3 +872,53 @@ https://www.govinfo.gov/content/pkg/CFR-2023-title29-vol6/pdf/CFR-2023-title29-v
   preselects no interval and claims none from OSHA. A pass
   recorded with a missing guard is refused by name, and a
   failed tool is do-not-use until a later pass.
+
+## Lone-worker check-in intervals (entered, guidance only)
+
+- HSE lone-working guidance (monitoring and keeping in touch,
+  pre-agreed intervals of regular contact, a reliable
+  return-to-base system):
+  https://www.hse.gov.uk/lone-working/employer/training-supervision-monitoring.htm
+  — guidance, not a US federal rule, and it sets no interval,
+  so the interval per shift is entered by the manager and the
+  program preselects none.
+
+## Fire-watch periods (entered, no set minutes)
+
+- 29 CFR 1926.352 (fire watch for a sufficient period after
+  hot work where fire might develop):
+  https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.352
+  — it sets no number of minutes, so the watch period per
+  permit is entered by the manager and the program preselects
+  none.
+
+## Safety committee cadence (entered, guidance only)
+
+## Visitor induction validity (entered, no federal period)
+
+## Incident follow-ups median completion days (entered, guidance only)
+
+- OSHA incident-investigation guidance:
+  https://www.osha.gov/incident-investigation — it sets no
+  follow-up deadline or typical completion time, so none is set
+  against the median and the due dates remain the manager's.
+- Median completion (`median_completion_days`): the middle
+  number of days from the incident date to the done date of the
+  live done follow-up items, or the mean of the two middle
+  numbers for an even count — NIST/SEMATECH e-Handbook of
+  Statistical Methods, section 1.3.5.1,
+  https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm
+  — open and withdrawn items are outside it, and no live done
+  item is undefined, never 0.
+
+## Chemical quantities (entered, no federal quantity)
+
+## Emergency card review interval (entered, no federal period)
+
+## Job hazard analysis review window (entered, no federal period)
+
+## Heat-plan check gaps (guidance, no federal quantity)
+
+## Permit entered windows (no OSHA validity period)
+
+## Fire-watch check intervals (recorded, no set interval)

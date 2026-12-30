@@ -7,6 +7,7 @@ DrillsActionsMixin inherits this and re-exports the helpers.
 import csv
 import io
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from .common import Connection, Fields, Files, PageMixin, Response, Row
@@ -26,6 +27,33 @@ def next_due(drill: Row) -> str:
 
 def missing(drill: Row) -> int:
     return int(drill["expected_headcount"]) - int(drill["accounted_headcount"])
+
+
+def median_evacuation_seconds(seconds: list[int]) -> Decimal | None:
+    """Median measured evacuation time of the live drills.
+
+    The middle measured time, or the mean of the two middle
+    times for an even count (NIST/SEMATECH e-Handbook of
+    Statistical Methods, section 1.3.5.1,
+    https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm),
+    so one slow drill does not move the typical time the way a
+    mean would. Withdrawn drills are outside it. No live drill
+    is undefined, never 0, and 1926.35 sets no evacuation-time
+    target to set against it.
+    """
+    if not seconds:
+        return None
+    ordered = sorted(seconds)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return Decimal(ordered[middle])
+    return (Decimal(ordered[middle - 1]) + Decimal(ordered[middle])) / 2
+
+
+def median_evacuation_text(value: Decimal | None) -> str:
+    if value is None:
+        return ""
+    return format(value.normalize(), "f")
 
 
 class DrillsCsvMixin(PageMixin):
@@ -104,7 +132,24 @@ class DrillsCsvMixin(PageMixin):
                 "overdue",
                 "action_title",
                 "action_status",
+                "median_evacuation_seconds",
             ]
+        )
+        # The median is over every live drill in the register,
+        # so the list screen, the register CSV and a one-drill
+        # CSV all carry the same figure; withdrawn drills and
+        # their rows never enter it, and with no live drill the
+        # cell is blank, never 0.
+        median_text = median_evacuation_text(
+            median_evacuation_seconds(
+                [
+                    int(r["evacuation_seconds"])
+                    for r in conn.execute(
+                        "SELECT evacuation_seconds FROM emergency_drills "
+                        "WHERE withdrawn=0"
+                    )
+                ]
+            )
         )
         for d in drills:
             base = [
@@ -125,7 +170,7 @@ class DrillsCsvMixin(PageMixin):
             ]
             finds = self._finding_rows(conn, d["id"])
             if not finds:
-                writer.writerow([csv_cell(v) for v in base + [""] * 6])
+                writer.writerow([csv_cell(v) for v in base + [""] * 6 + [median_text]])
             for x in finds:
                 writer.writerow(
                     [
@@ -140,6 +185,7 @@ class DrillsCsvMixin(PageMixin):
                             else "",
                             x["action_title"] or "",
                             x["action_status"] or "",
+                            median_text,
                         ]
                     ]
                 )

@@ -8,7 +8,12 @@ import io
 
 from .common import Connection, Fields, Files, PageMixin, Response, Row
 from .drills_actions import csv_cell
-from .incident_followups_common import incident_label
+from .incident_followups_common import (
+    completion_days,
+    incident_label,
+    median_completion_days,
+    median_completion_text,
+)
 
 
 class IncidentFollowupsActionsMixin(PageMixin):
@@ -191,9 +196,14 @@ class IncidentFollowupsActionsMixin(PageMixin):
                 "done_by",
                 "evidence_note",
                 "notes",
+                "median_completion_days",
             ]
         )
-        for r in self._followup_rows(conn):
+        rows = self._followup_rows(conn)
+        median_text = median_completion_text(
+            median_completion_days(completion_days(rows))
+        )
+        for r in rows:
             writer.writerow(
                 [
                     csv_cell(r["followup_id"]),
@@ -207,6 +217,7 @@ class IncidentFollowupsActionsMixin(PageMixin):
                     csv_cell(r["done_by"]),
                     csv_cell(r["evidence_note"]),
                     csv_cell(r["notes"]),
+                    median_text,
                 ]
             )
         return (

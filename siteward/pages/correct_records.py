@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from .. import store
+from ..forms import ARABIC_DIGITS
 from .action_form_common import TextGuardMixin
 from .common import Connection, Fields, Files, Response, esc
 from .correct_action import CorrectActionMixin
@@ -316,8 +317,7 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
     # -- training + permits ----------------------------------------------
     @staticmethod
     def _canonical_asof(raw: str) -> str:
-        digits = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-        return raw.strip(" \t").translate(digits)
+        return raw.strip(" \t").translate(ARABIC_DIGITS)
 
     def _asof(self, q: Fields) -> date:
         raw = self._canonical_asof(q.get("asof") or "")

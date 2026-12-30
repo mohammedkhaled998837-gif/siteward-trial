@@ -18,7 +18,12 @@ from typing import cast
 
 from .common import Connection, Fields, Files, Response, Row, esc
 from .incident_followups_actions import IncidentFollowupsActionsMixin
-from .incident_followups_common import incident_label
+from .incident_followups_common import (
+    completion_days,
+    incident_label,
+    median_completion_days,
+    median_completion_text,
+)
 
 _STATUSES = ("open", "done")
 
@@ -82,6 +87,14 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
             percent_text = f"{percent}%"
         else:
             percent_text = "undefined"
+        durations = completion_days(rows)
+        median = median_completion_days(durations)
+        median_shown = (
+            f"{median_completion_text(median)} days across "
+            f"{len(durations)} live done items"
+            if median is not None
+            else "undefined"
+        )
         incidents = conn.execute(
             "SELECT i.id, i.case_number, i.incident_date, i.privacy_case, "
             "i.id AS incident_id, s.name AS site_name FROM incidents i "
@@ -111,7 +124,15 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
             f"<div class='card'>Live follow-ups: {len(live)}"
             f" · open: {len(open_rows)} · done: {done}"
             f" · overdue: {overdue}"
-            f" · done percent: {percent_text}</div>"
+            f" · done percent: {percent_text}"
+            f" · median completion: {median_shown}"
+            "<p class='small'>The median completion is the middle "
+            "number of days from the incident date to the done date "
+            "of the live done items, or the mean of the two middle "
+            "numbers for an even count (NIST/SEMATECH e-Handbook "
+            "1.3.5.1); open and withdrawn items are outside it, and "
+            "OSHA incident-investigation guidance sets no typical "
+            "completion time, so none is assumed.</p></div>"
             "<p><a href='/incident-followups.csv'>Export CSV</a></p>"
             "<form method='post' class='card'>"
             "<h2>New follow-up item</h2>"

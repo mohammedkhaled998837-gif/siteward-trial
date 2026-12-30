@@ -2,8 +2,10 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import TypedDict
 
-from .common import Connection
+from .. import rules
+from .common import Connection, Row
 from .reports_common import ReportsBaseMixin, hours_total, recordable_cases
 
 
@@ -65,6 +67,19 @@ def rolling12_window(end: str) -> tuple[str, str]:
     return (year_ago + timedelta(days=1)).isoformat(), end
 
 
+class MonthlyFigures(TypedDict):
+    """The monthly counts page and CSV both print, computed once."""
+
+    deaths: int
+    days_away_cases: int
+    restricted_cases: int
+    lost_time_cases: int
+    severity_days: int
+    near_misses: int
+    median_days: Decimal | None
+    mean_days: Decimal | None
+
+
 class ReportsMonthlyRatesMixin(ReportsBaseMixin):
     """Counts the monthly page and its CSV both print."""
 
@@ -83,6 +98,46 @@ class ReportsMonthlyRatesMixin(ReportsBaseMixin):
             sql += " AND site_id=?"
             params = (start, end, site_id)
         return int(conn.execute(sql, params).fetchone()[0])
+
+    def _monthly_figures(
+        self,
+        conn: Connection,
+        start: str,
+        end: str,
+        site_id: int | None,
+        cases: list[Row],
+    ) -> MonthlyFigures:
+        """Aggregate the recordable cases once for page and CSV.
+
+        Deaths (G), days-away (H) and restriction-only (I) counts,
+        lost-time (G + H), severity days (K + L over every case),
+        live near misses, and the median/mean day figures over the
+        H + I cases. Undefined medians stay None, never 0.
+        """
+        deaths = sum(1 for c in cases if c["outcome"] == "G")
+        days_away_cases = sum(1 for c in cases if c["outcome"] == "H")
+        day_counts = [
+            (
+                c["outcome"],
+                rules.case_day_counts(
+                    c["outcome"], c["days_away"], c["restriction_days"]
+                ),
+            )
+            for c in cases
+        ]
+        dart_totals = [
+            sum(days) for outcome, days in day_counts if outcome in ("H", "I")
+        ]
+        return MonthlyFigures(
+            deaths=deaths,
+            days_away_cases=days_away_cases,
+            restricted_cases=sum(1 for c in cases if c["outcome"] == "I"),
+            lost_time_cases=deaths + days_away_cases,
+            severity_days=sum(k + l_days for _outcome, (k, l_days) in day_counts),
+            near_misses=self._near_miss_count(conn, start, end, site_id),
+            median_days=median_dart_days(dart_totals),
+            mean_days=mean_dart_days(dart_totals),
+        )
 
     def _rolling12(
         self, conn: Connection, end: str, site_id: int | None

@@ -8,7 +8,13 @@ from .. import store
 from ..importing_common import canonical_id, identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 from .csv_upload import decode_csv_upload
-from .hazards_common import IMPORT_COLUMNS, _csv_cell, _status
+from .hazards_common import (
+    IMPORT_COLUMNS,
+    _csv_cell,
+    _status,
+    median_open_age,
+    median_open_age_text,
+)
 
 
 class HazardsImportMixin(PageMixin):
@@ -137,7 +143,10 @@ class HazardsImportMixin(PageMixin):
     ) -> Response:
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow([*IMPORT_COLUMNS, "status", "action_id"])
+        median_age, _open_count = median_open_age(conn, self.today_fn())
+        writer.writerow(
+            [*IMPORT_COLUMNS, "status", "action_id", "median_open_age_days"]
+        )
         for r in conn.execute(
             "SELECT h.*, s.name site_name FROM hazard_reports h "
             "JOIN sites s ON s.id=h.site_id ORDER BY h.reported_date, h.id"
@@ -154,6 +163,7 @@ class HazardsImportMixin(PageMixin):
                     _csv_cell(r["immediate_action"]),
                     _status(r),
                     r["action_id"] or "",
+                    median_open_age_text(median_age),
                 ]
             )
         return self.download("hazard-reports.csv", out.getvalue())

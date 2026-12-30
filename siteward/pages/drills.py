@@ -19,6 +19,7 @@ from datetime import date, timedelta
 
 from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import DrillsActionsMixin, missing, next_due
+from .drills_csv import median_evacuation_seconds, median_evacuation_text
 
 _KINDS = ("fire", "emergency evacuation")
 
@@ -74,14 +75,29 @@ class DrillsMixin(DrillsActionsMixin):
                 + "</td></tr>"
             )
         kind_options = "".join(f"<option value='{k}'>{k}</option>" for k in _KINDS)
+        median = median_evacuation_seconds(
+            [int(d["evacuation_seconds"]) for d in rows if not d["withdrawn"]]
+        )
+        median_shown = (
+            f"{median_evacuation_text(median)} seconds"
+            if median is not None
+            else "undefined"
+        )
         body = (
             "<h1>Emergency drills</h1>"
             "<p>Evacuation time and the headcount at the assembly "
             "point — expected, accounted, and who is missing. The "
             "cadence is yours to enter in days; no period and no "
-            "evacuation-time target is preselected.</p>"
+            "evacuation-time target is preselected. The median "
+            "evacuation time is the middle measured time of the "
+            "live drills, or the mean of the two middle times for "
+            "an even count (NIST/SEMATECH e-Handbook 1.3.5.1); "
+            "withdrawn drills are outside it, no live drill is "
+            "undefined, never 0, and no target is set against "
+            "it.</p>"
             f"<div class='card'><b>Live drills:</b> {drills} · "
-            f"findings: {findings} · overdue findings: {overdue} "
+            f"findings: {findings} · overdue findings: {overdue} · "
+            f"median evacuation: {median_shown} "
             f"(as of {today})</div>"
             "<p><a href='/drills.csv'>Export CSV</a></p>"
             "<form method='post' class='card'><h2>New drill</h2>"

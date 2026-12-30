@@ -58,6 +58,11 @@ class ItaAllMixin(PageMixin):
             summary = self._summary_row(conn, site["id"], year)
             for error in validate_establishment(site, company, summary):
                 errors.append(f"{site['name']}: {error}")
+            totals = summary_totals(
+                self.log_cases(conn, f"{year}-01-01", f"{year}-12-31", site)
+            )
+            for error in formlib.stale_certification_errors(summary, totals):
+                errors.append(f"{site['name']}: {error}")
         if errors or not sites:
             return self.html(
                 "ITA CSV not ready",

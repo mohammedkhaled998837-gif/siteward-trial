@@ -31,7 +31,16 @@
   until restored. Drills export as CSV (`/drills.csv`, or one
   drill at `/drills/<id>.csv`), one row per finding carrying
   evacuation seconds, expected/accounted/missing, next due
-  date, overdue flag and the linked action. Each drill also
+  date, overdue flag, the linked action and
+  `median_evacuation_seconds` in every row. The median
+  evacuation time beside the live-drill count is the middle
+  measured time of the live drills, or the mean of the two
+  middle times for an even count (NIST/SEMATECH e-Handbook of
+  Statistical Methods, section 1.3.5.1,
+  <https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm>);
+  withdrawn drills are outside it, no live drill is undefined
+  (blank in the CSV), never 0, and no evacuation-time target
+  is set against it, because 1926.35 sets none. Each drill also
   carries the muster headcount by name: person, muster point,
   accounted or missing chosen explicitly, who counted and at
   what time — all entered by the manager, since

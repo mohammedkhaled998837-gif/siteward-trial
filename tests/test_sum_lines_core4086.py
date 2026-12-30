@@ -11,6 +11,7 @@ Hand numbers:
    I case 0/5 gives K0 L5. Together K=10, L=10.
 4. 100h Mar15-Apr15 in March: 17/32 inside = 53.125 unallocated,
    15/32 outside = 46.875, allocated 0; 0+53.125+46.875=100.
+   Notice prints 2dp parts summing to the total: 53.12+46.88.
    310h Jan1-31 in Jan10-20: 11/31 inside = 110 unallocated,
    200 outside, allocated 0; sum 310. Notice even though the
    entry does not cross a month.
@@ -242,8 +243,8 @@ class SumLinesCoreTests(unittest.TestCase):
         site = self.site("Alpha")
         self.hours(site, "2026-03-15", "2026-04-15", "100")
         body = self.get(f"/reports?site={site}&start=2026-03-01&end=2026-03-31")
-        self.assertIn("53.125 unallocated", body)
-        self.assertIn("46.875 outside", body)
+        self.assertIn("53.12 unallocated", body)
+        self.assertIn("46.88 outside", body)
         csv_body = self.get(f"/reports.csv?site={site}&start=2026-03-01&end=2026-03-31")
         row = next(iter(csv.DictReader(io.StringIO(csv_body))))
         self.assertEqual(Decimal(row["hours_worked"]), Decimal(0))
@@ -262,8 +263,8 @@ class SumLinesCoreTests(unittest.TestCase):
         # Non-cross-month partial: 310h Jan1-31 seen Jan10-20.
         self.hours(site, "2027-01-01", "2027-01-31", "310")
         body = self.get(f"/reports?site={site}&start=2027-01-10&end=2027-01-20")
-        self.assertIn("110 unallocated", body)
-        self.assertIn("200 outside", body)
+        self.assertIn("110.00 unallocated", body)
+        self.assertIn("200.00 outside", body)
 
     # 5 -----------------------------------------------------------------
     def test_companies_subtotal_unassigned_permits_once(self):

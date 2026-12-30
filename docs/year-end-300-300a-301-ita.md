@@ -71,7 +71,11 @@
   300A screen and carried into both the single-establishment and
   all-establishments 300A CSVs; blank means a first submission, it is
   never invented, and over 100 characters saving is refused rather
-  than truncated (same specification,
+  than truncated. A certified summary that has gone stale (a late
+  case moved a certified figure, or no certified figures were
+  recorded) produces no ITA 300A file, single-establishment or
+  all-establishments: the refusal names each figure old → new, and
+  re-certifying on the 300A screen clears it (same specification,
   <https://www.osha.gov/sites/default/files/osha_ita_csv_specifications.pdf>).
   The header rows match OSHA's official template files, retrieved
   2026-12-29: 300A template

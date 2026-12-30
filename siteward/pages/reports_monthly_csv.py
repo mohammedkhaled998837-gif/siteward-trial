@@ -2,6 +2,7 @@
 
 import csv
 import io
+from decimal import ROUND_FLOOR, ROUND_HALF_EVEN, Decimal
 
 from .. import rules
 from .common import Connection, Fields, Files, Response
@@ -9,12 +10,55 @@ from .reports_monthly_rates import (
     ReportsMonthlyRatesMixin,
     _mean_text,
     _median_text,
-    mean_dart_days,
-    median_dart_days,
 )
 
 
 class ReportsMonthlyCsvMixin(ReportsMonthlyRatesMixin):
+    @staticmethod
+    def _dart_rate_texts(
+        dart_cases: int,
+        days_away_cases: int,
+        restricted_cases: int,
+        hours: Decimal,
+    ) -> tuple[str, str, str]:
+        """(DART, DAFW, restricted) rates as printed, parts summing
+        to the total.
+
+        The DART total is rounded exactly as every other rate.
+        Rounding DAFW and restricted independently can leave their
+        printed sum a cent away from the printed DART rate (30,000
+        hours, one case each: 6.67 + 6.67 against a 13.33 total),
+        so the parts are allocated in cents by largest remainder,
+        a tie going to DAFW, the first printed line. Each part
+        stays within 0.01 of its exact rate, and the printed parts
+        sum to the printed total. Undefined at zero hours, never 0.
+        Callers pass dart_cases = days_away_cases + restricted_cases
+        (columns H + I over the same cases), so the exact parts sum
+        to the exact total.
+        """
+        total = rules.incidence_rate(dart_cases, hours)
+        if total is None:
+            return ("—", "—", "—")
+        total_cents = int((total * 100).to_integral_value(rounding=ROUND_HALF_EVEN))
+        floors: list[int] = []
+        remainders: list[Decimal] = []
+        for count in (days_away_cases, restricted_cases):
+            part = rules.incidence_rate(count, hours)
+            exact_cents = (part if part is not None else Decimal(0)) * 100
+            floor = int(exact_cents.to_integral_value(rounding=ROUND_FLOOR))
+            floors.append(floor)
+            remainders.append(exact_cents - floor)
+        cents = list(floors)
+        remaining = total_cents - sum(floors)
+        order = sorted(range(2), key=lambda i: (-remainders[i], i))
+        for i in order[:remaining]:
+            cents[i] += 1
+        return (
+            f"{Decimal(total_cents) / 100:.2f}",
+            f"{Decimal(cents[0]) / 100:.2f}",
+            f"{Decimal(cents[1]) / 100:.2f}",
+        )
+
     def reports_csv(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
     ) -> Response:
@@ -37,41 +81,17 @@ class ReportsMonthlyCsvMixin(ReportsMonthlyRatesMixin):
             ).fetchone()
             site_name = row["name"] if row else "?"
         trir_count, trir_label = self._trir_count(conn, cases)
-        deaths = sum(1 for c in cases if c["outcome"] == "G")
-        days_away_cases = sum(1 for c in cases if c["outcome"] == "H")
-        restricted_cases = sum(1 for c in cases if c["outcome"] == "I")
-        lost_time_cases = deaths + days_away_cases
-        severity_days = sum(
-            k + l_days
-            for k, l_days in (
-                rules.case_day_counts(
-                    c["outcome"], c["days_away"], c["restriction_days"]
-                )
-                for c in cases
-            )
-        )
-        near_misses = self._near_miss_count(conn, start, end, site_id)
-        median_days = median_dart_days(
-            [
-                sum(
-                    rules.case_day_counts(
-                        c["outcome"], c["days_away"], c["restriction_days"]
-                    )
-                )
-                for c in cases
-                if c["outcome"] in ("H", "I")
-            ]
-        )
-        mean_days = mean_dart_days(
-            [
-                sum(
-                    rules.case_day_counts(
-                        c["outcome"], c["days_away"], c["restriction_days"]
-                    )
-                )
-                for c in cases
-                if c["outcome"] in ("H", "I")
-            ]
+        figures = self._monthly_figures(conn, start, end, site_id, cases)
+        deaths = figures["deaths"]
+        days_away_cases = figures["days_away_cases"]
+        restricted_cases = figures["restricted_cases"]
+        lost_time_cases = figures["lost_time_cases"]
+        severity_days = figures["severity_days"]
+        near_misses = figures["near_misses"]
+        median_days = figures["median_days"]
+        mean_days = figures["mean_days"]
+        dart_rate_text, dafw_rate_text, restricted_rate_text = self._dart_rate_texts(
+            dart, days_away_cases, restricted_cases, hours
         )
         trir_text = (
             self._rate_text(trir_count, hours)
@@ -146,11 +166,11 @@ class ReportsMonthlyCsvMixin(ReportsMonthlyRatesMixin):
                 dart,
                 self._csv_safe(trir_text),
                 self._csv_safe(trir_label),
-                self._rate_text(dart, hours),
+                dart_rate_text,
                 days_away_cases,
-                self._rate_text(days_away_cases, hours),
+                dafw_rate_text,
                 restricted_cases,
-                self._rate_text(restricted_cases, hours),
+                restricted_rate_text,
                 lost_time_cases,
                 self._ltifr_text(lost_time_cases, hours),
                 self._csv_safe(trifr_text),

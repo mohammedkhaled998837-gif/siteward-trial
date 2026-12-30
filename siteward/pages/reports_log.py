@@ -5,7 +5,7 @@ Split from reports_common.py by job; ReportsCommonMixin
 inherits this.
 """
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from .. import rules, store
 from .common import Connection, Row, esc
@@ -115,24 +115,76 @@ class ReportsLogMixin(ReportsBaseMixin):
     def _trifr_text(self, recordable_cases: int, hours: Decimal) -> str:
         return self._per_million_text(recordable_cases, hours)
 
+    @staticmethod
+    def _printed_hours(
+        total: Decimal, allocated: Decimal, unallocated: Decimal, outside: Decimal
+    ) -> tuple[str, str, str, str]:
+        """(total, allocated, unallocated, outside) at 2dp for print.
+
+        Parts are rounded half-up, then the largest part absorbs
+        any rounding difference so the printed parts sum to the
+        printed total (53.125 + 46.875 prints 53.12 + 46.88 =
+        100.00, never 53.13 + 46.88 = 100.01). Display only; the
+        breakdown and CSV keep full precision."""
+        cent = Decimal("0.01")
+        with localcontext() as ctx:
+            ctx.prec = max(28, (total.adjusted() + 10) if total else 28)
+            printed_total = total.quantize(cent, rounding=ROUND_HALF_UP)
+            parts = [
+                value.quantize(cent, rounding=ROUND_HALF_UP)
+                for value in (allocated, unallocated, outside)
+            ]
+            difference = printed_total - sum(parts, Decimal(0))
+            if difference:
+                largest = max(range(3), key=lambda i: abs(parts[i]))
+                parts[largest] += difference
+
+        def fmt(value: Decimal) -> str:
+            return f"{value if value else abs(value):.2f}"
+
+        return fmt(printed_total), fmt(parts[0]), fmt(parts[1]), fmt(parts[2])
+
     def _allocation_notice(self, breakdown: HoursBreakdown) -> str:
         """Report text naming the chosen allocation method and any
         partial/cross-month hours period, so a rate never silently
         rests on an invented split. Shown whenever unallocated
-        hours exist, even if no entry crosses a month. Each entry
-        prints allocated + unallocated + outside = entry hours."""
+        hours exist, even if no entry crosses a month. Entries
+        sharing one period print once, summed, at 2dp:
+        allocated + unallocated + outside = entry hours, so forty
+        identical worker entries read as one line, not forty."""
         entries = breakdown.get("partial") or breakdown["cross_month"]
         seen = {c["id"] for c in entries}
         entries = entries + [c for c in breakdown["cross_month"] if c["id"] not in seen]
         if not entries and not breakdown["unallocated"]:
             return ""
-        periods = "; ".join(
-            f"{c['period_start']} to {c['period_end']} "
-            f"({c['hours']} hours = {c['allocated']} allocated here"
-            f" + {c['unallocated']} unallocated"
-            f" + {c.get('outside', '0')} outside this period)"
-            for c in entries
-        )
+        groups: dict[tuple[str, str], list[Decimal | int]] = {}
+        for c in entries:
+            group = groups.setdefault(
+                (c["period_start"], c["period_end"]),
+                [0, Decimal(0), Decimal(0), Decimal(0), Decimal(0)],
+            )
+            group[0] = int(group[0]) + 1
+            group[1] = Decimal(group[1]) + Decimal(c["hours"])
+            group[2] = Decimal(group[2]) + Decimal(c["allocated"])
+            group[3] = Decimal(group[3]) + Decimal(c["unallocated"])
+            group[4] = Decimal(group[4]) + Decimal(c.get("outside", "0"))
+        lines = []
+        for (period_start, period_end), group in groups.items():
+            count = int(group[0])
+            total, allocated, unallocated, outside = self._printed_hours(
+                Decimal(group[1]),
+                Decimal(group[2]),
+                Decimal(group[3]),
+                Decimal(group[4]),
+            )
+            lines.append(
+                f"{period_start} to {period_end}"
+                f"{f', {count} entries' if count > 1 else ''} "
+                f"({total} hours = {allocated} allocated here"
+                f" + {unallocated} unallocated"
+                f" + {outside} outside this period)"
+            )
+        periods = "; ".join(lines)
         if breakdown["allocation"]:
             method = "Hours allocation: " + breakdown["allocation_label"] + "."
         else:
@@ -144,6 +196,6 @@ class ReportsLogMixin(ReportsBaseMixin):
             )
         return (
             "<div class='warn'><b>Partial/cross-month hours period"
-            f"{'s' if len(entries) > 1 else ''}"
+            f"{'s' if len(lines) > 1 else ''}"
             f":</b> {esc(periods)}. {esc(method)}</div>"
         )

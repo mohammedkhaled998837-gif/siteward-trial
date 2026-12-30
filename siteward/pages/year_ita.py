@@ -177,6 +177,17 @@ class YearItaMixin(PageMixin):
             )
         cases = self.log_cases(conn, f"{year}-01-01", f"{year}-12-31", site)
         totals = summary_totals(cases)
+        stale = formlib.stale_certification_errors(summary, totals)
+        if stale:
+            return self.html(
+                "ITA CSV not ready",
+                "<h1>ITA 300A CSV — not ready</h1>"
+                "<div class='err'><b>No file was produced.</b> Fix these:</div><ul>"
+                + "".join(f"<li>{esc(e)}</li>" for e in stale)
+                + "</ul>"
+                f"<p><a href='/forms/300a?site={site['id']}&amp;year={year}'>"
+                "300A summary</a></p>",
+            )
         text = ita_300a_csv(site, company, year, summary, totals)
         return self.download(f"ita-300a-{site['name']}-{year}.csv", text)
 

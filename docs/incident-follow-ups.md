@@ -20,7 +20,16 @@
   privacy case is never named. Complete, reopen, correct and
   withdraw/restore all work from the screen with a reason, and
   items export as CSV (`/incident-followups.csv`) with state and
-  evidence per row.
+  evidence per row. Beside the counts the screen shows the
+  median completion (`median_completion_days`, last CSV column
+  on every row): the middle number of days from the incident
+  date to the done date of the live done items, or the mean of
+  the two middle numbers for an even count — NIST/SEMATECH
+  e-Handbook of Statistical Methods, section 1.3.5.1,
+  https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm
+  — open and withdrawn items are outside it, no live done item
+  is undefined, never 0, and no typical completion time is set
+  against it.
 - **Follow-up board** (`/followup-board`): the same register per
   site at an as-of date you enter — live items on incidents dated
   by then, open overdue / due today / upcoming against the due

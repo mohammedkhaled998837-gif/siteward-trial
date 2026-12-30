@@ -39,6 +39,7 @@ ITA_CASE_COLUMNS = OFFICIAL_300_301_HEADER
 OUTCOME_CODE = {"G": 1, "H": 2, "I": 3, "J": 4}
 
 __all__ = [
+    "ARABIC_DIGITS",
     "CERTIFIED_TOTAL_KEYS",
     "CHANGE_REASON_LIMIT",
     "ITA_300A_COLUMNS",
@@ -60,7 +61,9 @@ __all__ = [
 ]
 
 
-_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+# Arabic-Indic and Extended Arabic-Indic digits, read as ASCII.
+# The one definition every reader of typed numbers shares.
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def canonical_whole_number(value: str | None) -> str | None:
@@ -71,7 +74,7 @@ def canonical_whole_number(value: str | None) -> str | None:
     a superscript digit passes str.isdigit() but int() raises on
     it, so it is refused here by name instead of returning a 500.
     """
-    text = (value or "").strip().translate(_ARABIC_DIGITS)
+    text = (value or "").strip().translate(ARABIC_DIGITS)
     if text.isascii() and text.isdigit():
         return text
     return None
@@ -176,6 +179,50 @@ def certified_differences(
             "total_hours_worked",
         )
         if str(snapshot.get(key, "")) != str(current[key])
+    ]
+
+
+def stale_certification_errors(
+    summary: Record | None, totals: Mapping[str, int]
+) -> list[str]:
+    """Why a certified summary must not be submitted as it stands.
+
+    Empty for an uncertified draft (nothing was certified, so
+    nothing is stale) and for a certification whose frozen figures
+    still match. A late case that moves a certified figure, or a
+    certification with no frozen figures to check against, makes
+    the summary stale: the face says do not submit it, so the ITA
+    300A file must not be produced until it is re-certified.
+    """
+    if not summary_field(summary, "certified_by"):
+        return []
+    frozen = parse_certified_snapshot(summary_field(summary, "certified_snapshot"))
+    if frozen is None:
+        return [
+            (
+                "This summary was certified but no certified totals "
+                "were recorded with that certification, so it is stale "
+                "until re-certified on the 300A screen; the current "
+                "figures cannot be shown to be the certified figures."
+            )
+        ]
+    diffs = certified_differences(
+        frozen,
+        totals,
+        summary_field(summary, "annual_average_employees"),
+        summary_field(summary, "total_hours_worked"),
+    )
+    if not diffs:
+        return []
+    return [
+        (
+            "This summary changed since certification and is stale "
+            "until re-certified: "
+            + "; ".join(diffs)
+            + ". Re-certify on the 300A screen (and state the "
+            "change_reason there if resubmitting) before producing "
+            "the ITA file."
+        )
     ]
 
 
