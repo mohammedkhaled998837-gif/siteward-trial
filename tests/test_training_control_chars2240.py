@@ -8,6 +8,8 @@ and a newline inside the quoted evidence field imports whole:
 count 1, evidence keeps both lines.
 """
 
+from datetime import date
+
 from tests.test_training_permits import TrainingPermitsBase
 
 
@@ -29,6 +31,11 @@ def row(
 
 
 class TrainingControlCharsTests(TrainingPermitsBase):
+    def setUp(self):
+        super().setUp()
+        # After the training day: one after today is refused.
+        self.c.app.today_fn = lambda: date(2030, 2, 1)
+
     def count(self):
         return self.sql("SELECT COUNT(*) FROM training_records")[0][0]
 

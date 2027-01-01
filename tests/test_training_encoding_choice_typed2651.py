@@ -10,6 +10,8 @@ the permits door refuses FF+windows-1256 naming U+000C with
 imports and preserves the topic exactly, count 2.
 """
 
+from datetime import date
+
 from tests.test_training_permits import TrainingPermitsBase
 
 HEADER = (
@@ -27,6 +29,11 @@ PERMIT_HEADER = (
 
 
 class TrainingEncodingChoiceTypedTests(TrainingPermitsBase):
+    def setUp(self):
+        super().setUp()
+        # The training day itself: one after today is refused.
+        self.c.app.today_fn = lambda: date(2030, 1, 10)
+
     def count(self, table):
         return self.sql(f"SELECT COUNT(*) FROM {table}")[0][0]
 

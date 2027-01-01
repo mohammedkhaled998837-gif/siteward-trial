@@ -2,6 +2,8 @@
 variants, ZWSP topic renewal supersede, chronology/kind consistency,
 huge evidence. Permit defects from 377 are a separate sheet."""
 
+from datetime import date
+
 from tests.test_training_permits import TrainingPermitsBase
 
 ZW = "\u200b"
@@ -29,6 +31,8 @@ def row(
 class Training377FixTests(TrainingPermitsBase):
     def setUp(self):
         super().setUp()
+        # After every training date below: one after today is refused.
+        self.c.app.today_fn = lambda: date(2032, 2, 10)
         # The user chose a 366-day future-date horizon in Settings.
         self.c.post("/settings", {"future_date_horizon_days": "366"})
 

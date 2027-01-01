@@ -10,6 +10,8 @@ later days stands, and extending past the expiry is refused
 with the stored end unchanged.
 """
 
+from datetime import date
+
 from tests.test_training_permits import TrainingPermitsBase
 
 
@@ -71,6 +73,8 @@ class CraneCertPermitWindowTests(TrainingPermitsBase):
         self.assertTrue(status.startswith("303"), body)
 
     def test_renewal_interval_covering_later_days_stands(self):
+        # The renewal is recorded on the day it was earned.
+        self.c.app.today_fn = lambda: date(2027, 5, 5)
         _s, _h, body = self.upload_training(
             "C-W01-R,W01,crane operator certification,1926.1427(d),"
             "2027-05-05,Org,osha_calendar,2032-05-05,,,cert\n"

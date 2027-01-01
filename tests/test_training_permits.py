@@ -4,6 +4,7 @@ Fixture: fixtures/training-permits, hand counts in its README.
 Spec: docs/training-permits-subcontractors.md.
 """
 
+from datetime import date
 from pathlib import Path
 
 from tests.test_quarter_month import QuarterBase
@@ -114,6 +115,7 @@ class TrainingTests(TrainingPermitsBase):
         self.assertIn("3 imported", body)
         _s, _h, body = self.c.request("GET", "/training?asof=2027-06-15")
         self.assertIn("expired: 3", body)
+        self.c.app.today_fn = lambda: date(2027, 6, 15)
         _s, _h, body = self.upload_training(
             "R-BEFORE-RENEW,W01,crane operator certification,"
             "1926.1427(d),2027-06-10,Org,osha_calendar,2029-06-15,,,"
@@ -149,6 +151,7 @@ class TrainingTests(TrainingPermitsBase):
         self.assertIn("current: 0", body)
 
     def test_same_file_retraining_supersedes(self):
+        self.c.app.today_fn = lambda: date(2027, 6, 15)
         self.c.post("/settings", {"training_alert_horizon_days": "30"})
         _s, _h, body = self.upload_training(
             "R-OLD,W03,first aid,1926.50,2025-06-14,Org,card_expiry,"
