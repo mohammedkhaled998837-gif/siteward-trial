@@ -3,8 +3,13 @@
 All notable changes to Siteward are recorded here. Dates are the
 real dates changes were made.
 
-## Unreleased
+## 0.2.0 — 2027-01-01
 
+- Something that has already happened (an injury, a training, an
+  inspection, a closing) is refused when dated after today; plans and
+  due dates stay open to the future.
+- Error reporting to an outside service is optional and off unless
+  its address is set; an injured person's name is never sent.
 - Cross-month hours periods are allocated only by the method chosen
   in Settings (split by calendar days, counted whole in the start
   month, or hours supplied ending at month end); reports name the
