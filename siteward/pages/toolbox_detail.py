@@ -1,15 +1,20 @@
 """Toolbox talk detail pages: correct, withdraw, restore, CSV."""
 
-import csv
-import io
 from typing import cast
 
 from .. import store
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
-from .drills_actions import csv_cell as _csv_safe
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+)
+from .toolbox_withdraw import ToolboxWithdrawMixin
 
 
-class ToolboxDetailMixin(PageMixin):
+class ToolboxDetailMixin(ToolboxWithdrawMixin):
     # ToolboxMixin provides these; declared for the type checker.
     def _attendance(self, conn: Connection, talk_id: int) -> list[Row]:
         raise NotImplementedError
@@ -55,6 +60,24 @@ class ToolboxDetailMixin(PageMixin):
                 "404 Not Found",
             )
         return cast(Row, talk), None
+
+    @staticmethod
+    def _corrections(conn: Connection, talk_id: int) -> list[Row]:
+        """Corrections and withdraw/restore events, oldest first.
+
+        The reason is required at correction time; it is read back
+        here so the talk page and the attendance CSV name every
+        correction instead of the changed count looking original.
+        Withdraw and restore reasons are read back too, so a
+        restored talk does not read as if it was never withdrawn.
+        """
+        return conn.execute(
+            "SELECT event, event_date, detail FROM audit_log "
+            "WHERE entity='toolbox_talk' AND entity_id=? "
+            "AND event IN ('corrected', 'withdrawn', 'restored') "
+            "ORDER BY id",
+            (talk_id,),
+        ).fetchall()
 
     def toolbox_detail(
         self,
@@ -121,11 +144,18 @@ class ToolboxDetailMixin(PageMixin):
             f"<ul>{present_rows or '<li>—</li>'}</ul></div>"
             f"<div class='card'><h2>Missing</h2>"
             f"<ul>{missing_rows or '<li>—</li>'}</ul></div></div>"
-            f"<p><a href='/toolbox/{talk['id']}.csv'>Download the "
+            + "".join(
+                f"<p>{esc(c['event'].capitalize())} "
+                f"{esc(c['event_date'])}: {esc(c['detail'])}</p>"
+                for c in self._corrections(conn, talk["id"])
+            )
+            + f"<p><a href='/toolbox/{talk['id']}.csv'>Download the "
             "attendance sheet (CSV)</a></p>"
             "<div class='card'><h2>Correct this talk</h2>"
             "<form method='post' "
             f"action='/toolbox/{talk['id']}/correct'>"
+            f"<label>Talk date <input name='talk_date' "
+            f"value='{esc(talk['talk_date'])}' required></label>"
             f"<label>Topic <input name='topic' "
             f"value='{esc(talk['topic'])}' required></label>"
             f"<label>Presenter <input name='presenter' "
@@ -153,6 +183,11 @@ class ToolboxDetailMixin(PageMixin):
         if talk is None:
             return cast(Response, missing_resp)
         errors: list[str] = []
+        if talk["withdrawn"]:
+            errors.append(
+                f"This talk is withdrawn ({talk['withdraw_reason']}); "
+                "restore it before correcting it. Nothing was saved."
+            )
         topic, presenter, notes = self._talk_fields(f, errors)
         reason = f.get("reason", "").strip()
         if not reason:
@@ -160,6 +195,34 @@ class ToolboxDetailMixin(PageMixin):
                 "Reason for the correction is required — the "
                 "history must say why the record changed."
             )
+        # A mistyped talk date is correctable on the same form;
+        # an absent field (an older form) keeps the recorded
+        # date, a blank one is refused by name.
+        talk_date = (
+            f.get("talk_date", "").strip()
+            if "talk_date" in f
+            else str(talk["talk_date"])
+        )
+        if not talk_date:
+            errors.append(
+                "Talk date is required — it is never filled in; nothing was saved."
+            )
+        elif not self.valid_date(talk_date):
+            errors.append(f"Talk date '{talk_date}' is not a valid YYYY-MM-DD date.")
+        elif talk_date > self.today_fn().isoformat():
+            errors.append(
+                f"Talk date {talk_date} is after today "
+                f"{self.today_fn().isoformat()}; a talk is recorded "
+                "with who attended, so it cannot be dated in the "
+                "future. Nothing was saved."
+            )
+        elif talk_date != talk["talk_date"]:
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (talk["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, talk_date, "toolbox talk")
+            if problem:
+                errors.append(problem)
         rows = self._attendance(conn, talk["id"])
         # Attendance is corrected against the frozen expected
         # roster, keyed by the worker's current id where the worker
@@ -176,18 +239,59 @@ class ToolboxDetailMixin(PageMixin):
         present_keys = self._checked_attendees(
             conn, f, set(key_by_employee.values()), errors
         )
+        recorded_present = {
+            key_by_employee[r["employee_id"]] for r in rows if r["present"]
+        }
+        if talk_date != talk["talk_date"] and self.valid_date(talk_date):
+            # Nobody stands present before they were hired: the
+            # frozen roster was expected on the talk date, so
+            # moving the date before a present worker's hire
+            # date would strand their attendance there.
+            for r in rows:
+                if key_by_employee[r["employee_id"]] not in present_keys:
+                    continue
+                worker = conn.execute(
+                    "SELECT full_name, hire_date FROM workers WHERE employee_id=?",
+                    (r["employee_id"],),
+                ).fetchone()
+                if (
+                    worker is not None
+                    and worker["hire_date"]
+                    and worker["hire_date"] > talk_date
+                ):
+                    errors.append(
+                        f"{worker['full_name']} was hired "
+                        f"{worker['hire_date']}, after the corrected "
+                        f"talk date {talk_date}, so they cannot "
+                        "stand present at a talk held before they "
+                        "were hired; nothing was saved."
+                    )
+        if (
+            not errors
+            and talk_date == talk["talk_date"]
+            and topic == talk["topic"]
+            and presenter == talk["presenter"]
+            and notes == talk["notes"]
+            and present_keys == recorded_present
+        ):
+            errors.append(
+                f"This talk already stands with topic '{topic}', "
+                f"presenter '{presenter}' and the same attendance; "
+                "a correction that changes nothing is refused and "
+                "nothing was saved."
+            )
         if topic:
             dup = self._duplicate_talk(
                 conn,
                 talk["site_id"],
-                talk["talk_date"],
+                talk_date,
                 topic,
                 exclude_id=talk["id"],
             )
             if dup is not None:
                 errors.append(
                     f"A talk on '{dup['topic']}' at this site on "
-                    f"{talk['talk_date']} is already recorded "
+                    f"{talk_date} is already recorded "
                     f"(#{dup['id']}); nothing was saved."
                 )
         if errors:
@@ -196,8 +300,9 @@ class ToolboxDetailMixin(PageMixin):
                 "<h1>Toolbox talk</h1>" + self.errors_block(errors),
             )
         conn.execute(
-            "UPDATE toolbox_talks SET topic=?,presenter=?,notes=? WHERE id=?",
-            (topic, presenter, notes, talk["id"]),
+            "UPDATE toolbox_talks SET talk_date=?,topic=?,presenter=?,"
+            "notes=? WHERE id=?",
+            (talk_date, topic, presenter, notes, talk["id"]),
         )
         for r in rows:
             conn.execute(
@@ -208,123 +313,28 @@ class ToolboxDetailMixin(PageMixin):
                 ),
             )
         present, missing, _pct = self._summary(self._attendance(conn, talk["id"]))
+        # Name what the correction replaced, so a mistyped topic
+        # or wrong presenter is not silently swapped for the new
+        # words; the talk page and attendance CSV read this back.
+        changed = "; ".join(
+            f"{label} {talk[key]} -> {value}"
+            for label, key, value in (
+                ("talk_date", "talk_date", talk_date),
+                ("topic", "topic", topic),
+                ("presenter", "presenter", presenter),
+                ("notes", "notes", notes),
+            )
+            if talk[key] != value
+        )
+        detail = f"{reason}; present {present} missing {missing}"
+        if changed:
+            detail += f"; {changed}"
         store.audit(
             conn,
             "toolbox_talk",
             talk["id"],
             "corrected",
-            f"{reason}; present {present} missing {missing}",
+            detail,
+            on=self.today_fn(),
         )
         return self.redirect(f"/toolbox/{talk['id']}")
-
-    def toolbox_withdraw(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        talk_id: str,
-        action: str,
-    ) -> Response:
-        talk, missing_resp = self._talk_or_404(conn, talk_id)
-        if talk is None:
-            return cast(Response, missing_resp)
-        reason = f.get("reason", "").strip()
-        errors: list[str] = []
-        if not reason:
-            errors.append(f"{action.capitalize()} reason is required.")
-        if action == "withdraw" and talk["withdrawn"]:
-            errors.append(
-                "This talk is already withdrawn — "
-                f"{talk['withdraw_reason']}; nothing was saved."
-            )
-        if action == "restore" and not talk["withdrawn"]:
-            errors.append(
-                "This talk is not withdrawn, so there is nothing "
-                "to restore; nothing was saved."
-            )
-        if action == "restore" and talk["withdrawn"]:
-            # The same talk may have been recorded again while this
-            # one was withdrawn; restoring would count it twice.
-            dup = self._duplicate_talk(
-                conn,
-                talk["site_id"],
-                talk["talk_date"],
-                talk["topic"],
-                exclude_id=talk["id"],
-            )
-            if dup is not None:
-                errors.append(
-                    f"A talk on '{dup['topic']}' at this site on "
-                    f"{talk['talk_date']} is already recorded "
-                    f"(#{dup['id']}); restoring this one would count "
-                    "the talk and its attendance twice, so nothing "
-                    "was saved. Withdraw that talk first if this "
-                    "sheet is the right one."
-                )
-        if errors:
-            return self.html(
-                "Toolbox talk",
-                "<h1>Toolbox talk</h1>" + self.errors_block(errors),
-                "400 Bad Request",
-            )
-        if action == "withdraw":
-            conn.execute(
-                "UPDATE toolbox_talks SET withdrawn=1,withdraw_reason=? WHERE id=?",
-                (reason, talk["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE toolbox_talks SET withdrawn=0,withdraw_reason='' WHERE id=?",
-                (talk["id"],),
-            )
-        store.audit(
-            conn,
-            "toolbox_talk",
-            talk["id"],
-            "withdrawn" if action == "withdraw" else "restored",
-            reason,
-        )
-        return self.redirect(f"/toolbox/{talk['id']}")
-
-    def toolbox_csv(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        talk_id: str,
-    ) -> Response:
-        talk, missing_resp = self._talk_or_404(conn, talk_id)
-        if talk is None:
-            return cast(Response, missing_resp)
-        buf = io.StringIO()
-        writer = csv.writer(buf, lineterminator="\n")
-        writer.writerow(
-            [
-                "talk_date",
-                "site",
-                "topic",
-                "presenter",
-                "employee_id",
-                "full_name",
-                "attendance",
-            ]
-        )
-        for r in self._attendance(conn, talk["id"]):
-            writer.writerow(
-                [
-                    talk["talk_date"],
-                    _csv_safe(talk["site_name"]),
-                    _csv_safe(talk["topic"]),
-                    _csv_safe(talk["presenter"]),
-                    _csv_safe(r["employee_id"]),
-                    _csv_safe(r["full_name"]),
-                    "present" if r["present"] else "missing",
-                ]
-            )
-        return self.download(
-            f"toolbox-{talk['talk_date']}-{talk['id']}.csv", buf.getvalue()
-        )

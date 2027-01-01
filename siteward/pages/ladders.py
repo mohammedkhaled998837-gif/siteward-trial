@@ -21,14 +21,24 @@ from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
 from .equipment import _validate_item, equipment_state
-from .equipment_common import inspection_errors, inspection_fields, record_inspection
+from .equipment_common import (
+    LADDER_FAIL_NOTES_ERROR,
+    duplicate_inspection_error,
+    inspection_errors,
+    inspection_fields,
+    record_inspection,
+)
+from .equipment_lifecycle import correct_return_form
+from .ladders_inspection import LaddersInspectionMixin, _ladder_site
+
+__all__ = ["LaddersMixin", "_ladder_site"]
 
 
 def _is_ladder(item: Row) -> bool:
     return str(item["kind"]).strip().lower() == "ladder"
 
 
-class LaddersMixin(PageMixin):
+class LaddersMixin(LaddersInspectionMixin, PageMixin):
     def _ladder_rows(
         self, conn: Connection
     ) -> list[tuple[Row, Row | None, str, str, bool, Row | None]]:
@@ -105,6 +115,19 @@ class LaddersMixin(PageMixin):
                         " <b class='overdue'>recall: assigned but not "
                         "cleared — return it now</b>"
                     )
+                assign_html += (
+                    f"<form method='post' "
+                    f"action='/equipment/{item['id']}/correct-assignment'>"
+                    f"<input name='employee_id' "
+                    f"value='{esc(assignment['employee_id'])}' "
+                    "placeholder='correct employee ID'>"
+                    f"<input name='assigned_date' "
+                    f"value='{esc(assignment['assigned_date'])}' "
+                    "placeholder='assigned YYYY-MM-DD'>"
+                    "<input name='reason' placeholder='correction reason'>"
+                    "<button>Correct assignment</button></form>"
+                )
+            assign_html += correct_return_form(conn, item)
             history = conn.execute(
                 "SELECT * FROM equipment_inspections WHERE item_id=? "
                 "ORDER BY inspection_date, id",
@@ -114,6 +137,32 @@ class LaddersMixin(PageMixin):
                 f"<div>{esc(h['inspection_date'])} {esc(h['result'])} by "
                 f"{esc(h['inspector'])}"
                 + (f" — {esc(h['notes'])}" if h["notes"] else "")
+                + (
+                    f" <i>corrected: {esc(h['correction_note'])}</i>"
+                    if h["correction_note"]
+                    else ""
+                )
+                + (
+                    f"<form method='post' action='/ladders/inspection/"
+                    f"{h['id']}/correct-inspector'>"
+                    "<input name='inspector' placeholder='correct inspector name'>"
+                    f"<input name='inspection_date' "
+                    f"value='{esc(h['inspection_date'])}' "
+                    "placeholder='inspection YYYY-MM-DD'>"
+                    "<select name='result' required>"
+                    "<option value=''>— result —</option>"
+                    f"<option value='pass'"
+                    f"{' selected' if h['result'] == 'pass' else ''}>pass</option>"
+                    f"<option value='fail'"
+                    f"{' selected' if h['result'] == 'fail' else ''}>"
+                    "fail — out of service</option></select>"
+                    f"<input name='notes' value='{esc(h['notes'])}' "
+                    "placeholder='notes / defect found'>"
+                    "<input name='reason' placeholder='correction reason'>"
+                    "<button>Correct inspection</button></form>"
+                    if not h["void_reason"]
+                    else ""
+                )
                 + (
                     f" <i>void: {esc(h['void_reason'])}</i>"
                     f"<form method='post' action='/ladders/inspection/"
@@ -142,7 +191,12 @@ class LaddersMixin(PageMixin):
                 state_text = "do not use (failed inspection)"
             rows_html += (
                 f"<tr><td>{esc(item['item_id'])}<br>{esc(item['description'])}"
-                f"</td><td>{esc(item['site'])}</td><td>{basis_text}</td>"
+                + (
+                    f"<br><i>corrected: {esc(item['correction_note'])}</i>"
+                    if item["correction_note"]
+                    else ""
+                )
+                + f"</td><td>{esc(item['site'])}</td><td>{basis_text}</td>"
                 f"<td>{esc(state_text)}"
                 + (f"<br>next due: {esc(next_due)}" if next_due else "")
                 + (
@@ -212,6 +266,14 @@ class LaddersMixin(PageMixin):
             for r in conn.execute("SELECT item_id FROM equipment_items")
         }
         errors, cleaned = _validate_item(fields, existing)
+        if not errors:
+            problem = self.lifecycle_error(
+                _ladder_site(conn, cleaned["site"]),
+                self.today_fn().isoformat(),
+                "ladder registration",
+            )
+            if problem:
+                errors.append(problem)
         if errors:
             return self._ladder_refuse(errors)
         conn.execute(
@@ -226,7 +288,14 @@ class LaddersMixin(PageMixin):
                 cleaned["interval_days"],
             ),
         )
-        store.audit(conn, "equipment", cleaned["item_id"], "registered", "ladder")
+        store.audit(
+            conn,
+            "equipment",
+            cleaned["item_id"],
+            "registered",
+            "ladder",
+            on=self.today_fn(),
+        )
         return self.redirect("/ladders")
 
     def ladders_csv(
@@ -248,6 +317,7 @@ class LaddersMixin(PageMixin):
                 "last_inspector",
                 "defect_notes",
                 "assigned_to",
+                "correction_note",
             ]
         )
         for item, latest, label, next_due, _cleared, assignment in self._ladder_rows(
@@ -274,6 +344,7 @@ class LaddersMixin(PageMixin):
                     csv_cell(latest["inspector"] if latest else ""),
                     csv_cell(latest["notes"] if latest else ""),
                     csv_cell(assignment["employee_id"] if assignment else ""),
+                    csv_cell(item["correction_note"]),
                 ]
             )
         return self.download("ladder-register.csv", out.getvalue())
@@ -314,75 +385,26 @@ class LaddersMixin(PageMixin):
             inspector_required="inspector is required — the competent person.",
             result=result,
             notes=notes,
-            fail_notes_error=(
-                "A failed ladder is tagged Do Not Use, so the defect is "
-                "required in notes — what is wrong with it; nothing was saved."
-            ),
+            fail_notes_error=LADDER_FAIL_NOTES_ERROR,
         )
+        if item is not None and _is_ladder(item) and when is not None:
+            problem = self.lifecycle_error(
+                _ladder_site(conn, str(item["site"])),
+                when.isoformat(),
+                "ladder inspection",
+            )
+            if problem:
+                errors.append(problem)
+        if item is not None and not errors:
+            duplicate = duplicate_inspection_error(
+                conn, item, when, inspector, result, notes
+            )
+            if duplicate:
+                errors.append(duplicate)
         if errors:
             return self._ladder_refuse(errors)
         assert item is not None and when is not None
-        record_inspection(conn, item, when, inspector, result, notes)
-        return self.redirect("/ladders")
-
-    def ladder_inspection_void(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        pk: str,
-    ) -> Response:
-        return self._ladder_inspection_void_restore(conn, f, pk, void=True)
-
-    def ladder_inspection_restore(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        pk: str,
-    ) -> Response:
-        return self._ladder_inspection_void_restore(conn, f, pk, void=False)
-
-    def _ladder_inspection_void_restore(
-        self, conn: Connection, f: Fields, pk: str, void: bool
-    ) -> Response:
-        row: Row | None = conn.execute(
-            "SELECT i.*, e.item_id AS item_code, e.kind AS item_kind "
-            "FROM equipment_inspections i "
-            "JOIN equipment_items e ON e.id=i.item_id WHERE i.id=?",
-            (int(pk),),
-        ).fetchone()
-        reason = f.get("reason", "").strip()
-        errors: list[str] = []
-        if row is None:
-            errors.append("Inspection not found.")
-        elif str(row["item_kind"]).strip().lower() != "ladder":
-            errors.append(
-                f"{row['item_code']} is not a ladder; change its "
-                "inspections on the Equipment page, nothing changed here."
-            )
-        elif void and row["void_reason"]:
-            errors.append(f"That inspection is already void: {row['void_reason']}.")
-        elif not void and not row["void_reason"]:
-            errors.append("That inspection is not void; nothing changed.")
-        if not reason:
-            errors.append("A written reason is required; the record stays visible.")
-        if errors:
-            return self._ladder_refuse(errors)
-        assert row is not None
-        conn.execute(
-            "UPDATE equipment_inspections SET void_reason=? WHERE id=?",
-            (reason if void else "", row["id"]),
-        )
-        store.audit(
-            conn,
-            "equipment",
-            row["item_code"],
-            "inspection voided" if void else "inspection restored",
-            reason if void else f"void was: {row['void_reason']} — {reason}",
+        record_inspection(
+            conn, item, when, inspector, result, notes, on=self.today_fn()
         )
         return self.redirect("/ladders")

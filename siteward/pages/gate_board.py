@@ -23,6 +23,7 @@ import io
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
 
@@ -107,10 +108,10 @@ class GateBoardMixin(PageMixin):
                 total.still += 1
                 site.still += 1
                 total.still_rows.append(row)
-            total.people.add(str(row["person_name"]).strip().lower())
-            site.people.add(str(row["person_name"]).strip().lower())
-            total.companies.add(str(row["company"]).strip().lower())
-            site.companies.add(str(row["company"]).strip().lower())
+            total.people.add(identity_key(str(row["person_name"])))
+            site.people.add(identity_key(str(row["person_name"])))
+            total.companies.add(identity_key(str(row["company"])))
+            site.companies.add(identity_key(str(row["company"])))
         movements.sort(key=lambda m: (m[0], m[2]["entry_id"]))
         return total, per_site, movements
 

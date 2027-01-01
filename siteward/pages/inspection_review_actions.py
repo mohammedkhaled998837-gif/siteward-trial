@@ -17,6 +17,11 @@ class InspectionReviewActionsMixin(PageMixin):
             label: str, value: str, long_text: bool = False
         ) -> str | None: ...
 
+        # Provided by CorrectRecordsMixin in the combined app.
+        def _too_far_future(
+            self, label: str, value: str | None, days: int | None, tail: str
+        ) -> str | None: ...
+
     def _inspection_errors(self, errors: list[str]) -> Response:
         return self.html("Inspection", self.errors_block(errors))
 
@@ -42,7 +47,8 @@ class InspectionReviewActionsMixin(PageMixin):
                 ]
             )
         actions = conn.execute(
-            "SELECT a.* FROM actions a JOIN observations o "
+            "SELECT a.*, o.observed_date AS linked_observed_date "
+            "FROM actions a JOIN observations o "
             "ON o.id=a.observation_id WHERE o.inspection_id=?",
             (previous["id"],),
         ).fetchall()
@@ -102,6 +108,90 @@ class InspectionReviewActionsMixin(PageMixin):
                     "evidence; it cannot be amended or withdrawn "
                     "by a round decision."
                 )
+            if choice == "amend":
+                # Amending obeys the same guards as editing the
+                # action itself: a cleared title, owner, or due
+                # date is refused by name, never filled back in
+                # from the record; the due date must be a real
+                # date inside the site's life and not decades
+                # ahead and not before the observation that
+                # spawned it; and the amend cannot land on an
+                # identical open action, which would count the
+                # work twice.
+                title = f.get(f"action_title_{action['id']}", "").strip()
+                owner = f.get(f"action_owner_{action['id']}", "").strip()
+                due = f.get(f"action_due_{action['id']}", "").strip()
+                for label, value in (
+                    ("title", title),
+                    ("owner", owner),
+                    ("due date", due),
+                ):
+                    if not value:
+                        errors.append(
+                            f"Amended {label} for action "
+                            f"'{action['title']}' is empty; enter it — "
+                            "it is never filled in for you. "
+                            "Nothing was saved."
+                        )
+                if due and not self.valid_date(due):
+                    errors.append(
+                        f"Amended due date '{due}' for action "
+                        f"'{action['title']}' is not a valid date. "
+                        "Nothing was saved."
+                    )
+                elif due:
+                    problem = self._too_far_future(
+                        "Amended due date",
+                        due,
+                        3650,
+                        "this cannot be a corrective-action due date",
+                    )
+                    if problem:
+                        errors.append(problem)
+                    if due < action["linked_observed_date"]:
+                        errors.append(
+                            f"Amended due date '{due}' for action "
+                            f"'{action['title']}' is before the "
+                            f"observation that spawned it "
+                            f"({action['linked_observed_date']}); "
+                            "work cannot be due before the finding "
+                            "existed. Nothing was saved."
+                        )
+                    if due != action["due_date"]:
+                        site = conn.execute(
+                            "SELECT * FROM sites WHERE id=?",
+                            (action["site_id"],),
+                        ).fetchone()
+                        problem = self.lifecycle_error(site, due, "corrective action")
+                        if problem:
+                            errors.append(problem)
+                if (
+                    title
+                    and owner
+                    and due
+                    and self.valid_date(due)
+                    and (
+                        (title, owner, due)
+                        != (action["title"], action["owner"], action["due_date"])
+                        or action["status"] != "open"
+                    )
+                ):
+                    duplicate = self.find_duplicate_action(
+                        conn,
+                        title,
+                        owner,
+                        action["site_id"],
+                        due,
+                        exclude_id=action["id"],
+                    )
+                    if duplicate is not None:
+                        errors.append(
+                            "An identical open action already exists "
+                            f"(action #{duplicate['id']}: same title, "
+                            "site, owner and due date); amending "
+                            f"'{action['title']}' onto it would count "
+                            "the work twice. Nothing was saved."
+                        )
             for label, key, limit in (
                 ("Action title", f"action_title_{action['id']}", 300),
                 ("Action owner", f"action_owner_{action['id']}", 300),
@@ -148,18 +238,12 @@ class InspectionReviewActionsMixin(PageMixin):
                         if correction
                         else ""
                     ),
+                    on=self.today_fn(),
                 )
             elif choice == "amend":
-                title = (
-                    f.get(f"action_title_{action['id']}", "").strip() or action["title"]
-                )
-                owner = (
-                    f.get(f"action_owner_{action['id']}", "").strip() or action["owner"]
-                )
-                due = (
-                    f.get(f"action_due_{action['id']}", "").strip()
-                    or action["due_date"]
-                )
+                title = f.get(f"action_title_{action['id']}", "").strip()
+                owner = f.get(f"action_owner_{action['id']}", "").strip()
+                due = f.get(f"action_due_{action['id']}", "").strip()
                 conn.execute(
                     "UPDATE actions SET title=?, owner=?, "
                     "due_date=?, status='open' WHERE id=?",
@@ -172,6 +256,7 @@ class InspectionReviewActionsMixin(PageMixin):
                     f"title {action['title']} -> {title}; owner "
                     f"{action['owner']} -> {owner}; due "
                     f"{action['due_date']} -> {due}",
+                    on=self.today_fn(),
                 )
             else:
                 reason = f[f"action_reason_{action['id']}"].strip()
@@ -180,7 +265,11 @@ class InspectionReviewActionsMixin(PageMixin):
                     (action["id"],),
                 )
                 store.log_action(
-                    conn, action["id"], "withdrawn after round rework", reason
+                    conn,
+                    action["id"],
+                    "withdrawn after round rework",
+                    reason,
+                    on=self.today_fn(),
                 )
             detail = f"inspection version {insp['version']}" + (
                 f"; correction {old_choice} -> {choice}: {correction}"
@@ -197,6 +286,11 @@ class InspectionReviewActionsMixin(PageMixin):
                 (inspection_id, action["id"], choice, detail, today),
             )
             store.audit(
-                conn, "action", action["id"], f"{choice} after round rework", detail
+                conn,
+                "action",
+                action["id"],
+                f"{choice} after round rework",
+                detail,
+                on=self.today_fn(),
             )
         return self.redirect(f"/inspections/{inspection_id}")

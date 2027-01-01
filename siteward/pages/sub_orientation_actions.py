@@ -4,12 +4,14 @@ Split from sub_orientation.py by job; SubOrientationMixin
 inherits this.
 """
 
-import csv
-import io
+from collections.abc import Callable, Mapping
+from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row
-from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
+from .. import importing
+from .common import Connection, Fields, Response, Row
+from .sub_orientation_restore import SubOrientationRestoreMixin
+
+identity_key = cast(Callable[[object], str], importing.identity_key)
 
 
 def session_status(session: Row) -> str:
@@ -30,7 +32,7 @@ def orientation_future_error(field: str, value: str, today: str) -> str | None:
     return None
 
 
-class SubOrientationActionsMixin(ReasonErrorsMixin):
+class SubOrientationActionsMixin(SubOrientationRestoreMixin):
     # SubOrientationMixin provides these; declared for the checker.
     def _session(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
@@ -40,6 +42,108 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
 
     def _attendees(self, conn: Connection, session_pk: object) -> list[Row]:
         raise NotImplementedError
+
+    @staticmethod
+    def _identical_live_session(
+        conn: Connection,
+        site_id: object,
+        values: Mapping[str, str],
+        exclude_id: object = None,
+    ) -> Row | None:
+        # The identical live session under another id is the same
+        # session entered twice and would double the live count,
+        # however it arrives: create, correct or restore. A
+        # withdrawn session does not block.
+        text_fields = ("company_name", "presenter", "topics", "notes")
+        for other in conn.execute(
+            "SELECT * FROM sub_orientation_sessions "
+            "WHERE site_id=? AND session_date=? "
+            "AND withdrawn=0 ORDER BY id",
+            (site_id, values["session_date"]),
+        ):
+            if other["id"] == exclude_id:
+                continue
+            if all(
+                identity_key(str(other[k] or "")) == identity_key(values[k])
+                for k in text_fields
+            ):
+                return cast(Row, other)
+        return None
+
+    @staticmethod
+    def _duplicate_session_error(other: Row) -> str:
+        return (
+            f"This session is already recorded as "
+            f"{other['session_id']} with the same site, "
+            f"company, session date, presenter, topics "
+            f"and notes; the same session is never "
+            f"recorded twice. Nothing was saved."
+        )
+
+    @staticmethod
+    def _ended_company_session_error(
+        conn: Connection,
+        company_name: str,
+        session_date: str,
+        what: str = "orientation session",
+    ) -> str | None:
+        # The session names its subcontractor in text; when that
+        # company is recorded and its engagement ended before the
+        # session date, the crew was oriented after its company
+        # left, like a permit naming an ended company. Create,
+        # correct and restore all refuse it; an unregistered name
+        # is free text with no engagement to check against, and a
+        # session on the end date itself stands. An attendee's
+        # acknowledgement is given by that same crew, so the same
+        # door refuses an acknowledgement dated after the end at
+        # add, correct and restore (the attendee or the session).
+        company = next(
+            (
+                row
+                for row in conn.execute("SELECT * FROM companies ORDER BY id")
+                if identity_key(str(row["name"])) == identity_key(company_name)
+            ),
+            None,
+        )
+        if (
+            company is not None
+            and company["ended_date"]
+            and session_date > str(company["ended_date"])
+        ):
+            return (
+                f"{what} date {session_date} is after "
+                f"'{company['name']}' ended its engagement "
+                f"{company['ended_date']}; a subcontractor crew is "
+                "not oriented after its company has left — reopen "
+                "the engagement, or correct the company or the "
+                f"{what.removeprefix('orientation ')} date. "
+                "Nothing was saved."
+            )
+        return None
+
+    @staticmethod
+    def _live_attendee_clash(
+        conn: Connection,
+        session_id: object,
+        person_name: str,
+        exclude_id: object = None,
+    ) -> Row | None:
+        # One person is not listed twice on one roster, however
+        # the name is respelled: add, correct and restore all
+        # compare by identity, and a withdrawn attendee does
+        # not block re-recording.
+        for other in conn.execute(
+            "SELECT * FROM sub_orientation_attendees "
+            "WHERE session_id=? AND withdrawn=0 ORDER BY id",
+            (session_id,),
+        ):
+            if other["id"] == exclude_id:
+                continue
+            if identity_key(str(other["person_name"] or "")) == identity_key(
+                person_name
+            ):
+                return cast(Row, other)
+        return None
 
     def _session_refusal(self, session: Row, errors: list[str]) -> Response:
         return self.html(
@@ -61,7 +165,9 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
         )
         return {k: f.get(k, "").strip() for k in keys}
 
-    def _attendee_errors(self, session: Row, values: dict[str, str]) -> list[str]:
+    def _attendee_errors(
+        self, conn: Connection, session: Row, values: dict[str, str]
+    ) -> list[str]:
         errors = [
             f"{k} is empty; enter it — it is never filled in for you."
             for k in ("person_name", "trade")
@@ -96,6 +202,27 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
                     f"session date {session['session_date']}; an "
                     "acknowledgement cannot predate the session."
                 )
+            if values["ack_date"] and self.valid_date(values["ack_date"]):
+                # The acknowledgement is given at the session's
+                # site too, so it cannot be dated after that site
+                # closed, as the session itself cannot; add and
+                # correct share this door.
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (session["site_id"],)
+                ).fetchone()
+                problem = self.lifecycle_error(
+                    site, values["ack_date"], "orientation acknowledgement"
+                )
+                if problem:
+                    errors.append(problem)
+                ended_problem = self._ended_company_session_error(
+                    conn,
+                    str(session["company_name"]),
+                    values["ack_date"],
+                    "orientation acknowledgement",
+                )
+                if ended_problem:
+                    errors.append(ended_problem)
         else:
             carried = [k for k in ("ack_date", "ack_method") if values[k]]
             if carried:
@@ -111,6 +238,12 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
     def _session_correct(self, conn: Connection, session: Row, f: Fields) -> Response:
         keys = ("company_name", "session_date", "presenter", "topics")
         values = {k: f.get(k, "").strip() for k in keys}
+        # Notes are optional at creation, so a submitted blank
+        # clears them with the reason; an old form without the
+        # field keeps the recorded notes.
+        values["notes"] = (
+            f.get("notes", "").strip() if "notes" in f else str(session["notes"])
+        )
         errors = self._reason_errors(f)
         errors += [
             f"{k} is empty; enter it — it is never filled in for you."
@@ -142,30 +275,91 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
                     f"acknowledgement on {early['ack_date']}; "
                     "correct that attendee first."
                 )
+        if values["session_date"] and self.valid_date(values["session_date"]):
+            # Same site-life rule as creating the session: a
+            # correction cannot move it before the site opened
+            # or after it closed.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (session["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["session_date"], "orientation session"
+            )
+            if problem:
+                errors.append(problem)
+            ended_problem = self._ended_company_session_error(
+                conn, values["company_name"], values["session_date"]
+            )
+            if ended_problem:
+                errors.append(ended_problem)
+            if not session["withdrawn"]:
+                # Correcting the company name re-homes the standing
+                # roster too: an acknowledgement dated after the
+                # new company's engagement ended would strand it
+                # the same way adding it there would.
+                for attendee in conn.execute(
+                    "SELECT ack_date FROM sub_orientation_attendees "
+                    "WHERE session_id=? AND withdrawn=0 AND ack_date<>'' "
+                    "ORDER BY ack_date",
+                    (session["id"],),
+                ):
+                    ack_problem = self._ended_company_session_error(
+                        conn,
+                        values["company_name"],
+                        str(attendee["ack_date"]),
+                        "orientation acknowledgement",
+                    )
+                    if ack_problem:
+                        errors.append(ack_problem)
+                        break
+        if not session["withdrawn"] and values["session_date"]:
+            other = self._identical_live_session(
+                conn, session["site_id"], values, exclude_id=session["id"]
+            )
+            if other is not None:
+                errors.append(self._duplicate_session_error(other))
         if errors:
             return self._session_refusal(session, errors)
         changes = [
             f"{k} {session[k]} -> {values[k]}"
-            for k in keys
+            for k in (*keys, "notes")
             if str(session[k]) != values[k]
         ]
-        note = ("; ".join(changes) if changes else "no change") + (
+        if not changes:
+            return self._session_refusal(
+                session,
+                [
+                    (
+                        f"Session {session['session_id']} already stands "
+                        "with these values; nothing changed, so no "
+                        "correction was recorded."
+                    )
+                ],
+            )
+        note = "; ".join(changes) + (
             f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
         )
         conn.execute(
             "UPDATE sub_orientation_sessions SET company_name=?, "
-            "session_date=?, presenter=?, topics=?, "
+            "session_date=?, presenter=?, topics=?, notes=?, "
             "correction_note=? WHERE id=?",
             (
                 values["company_name"],
                 values["session_date"],
                 values["presenter"],
                 values["topics"],
+                values["notes"],
                 self._note(session["correction_note"], note),
                 session["id"],
             ),
         )
         return self.redirect(f"/subcontractor-orientation/{session['id']}")
+
+    @staticmethod
+    def _event_text(f: Fields) -> str:
+        return (
+            f"{f['reason'].strip()} ({f['actor'].strip()}, {f['event_date'].strip()})"
+        )
 
     def _session_withdraw(self, conn: Connection, session: Row, f: Fields) -> Response:
         errors = self._reason_errors(f)
@@ -175,233 +369,14 @@ class SubOrientationActionsMixin(ReasonErrorsMixin):
             return self._session_refusal(session, errors)
         conn.execute(
             "UPDATE sub_orientation_sessions SET withdrawn=1, "
-            "withdraw_reason=? WHERE id=?",
+            "withdraw_reason=?, correction_note=? WHERE id=?",
             (
-                (
-                    f"{f['reason'].strip()} ({f['actor'].strip()}, "
-                    f"{f['event_date'].strip()})"
+                self._event_text(f),
+                self._note(
+                    session["correction_note"],
+                    f"withdrawn: {self._event_text(f)}",
                 ),
                 session["id"],
             ),
         )
         return self.redirect(f"/subcontractor-orientation/{session['id']}")
-
-    def _session_restore(self, conn: Connection, session: Row, f: Fields) -> Response:
-        errors = self._reason_errors(f)
-        if not session["withdrawn"]:
-            errors.append(f"Session {session['session_id']} is not withdrawn.")
-        if errors:
-            return self._session_refusal(session, errors)
-        conn.execute(
-            "UPDATE sub_orientation_sessions SET withdrawn=0, "
-            "withdraw_reason='' WHERE id=?",
-            (session["id"],),
-        )
-        return self.redirect(f"/subcontractor-orientation/{session['id']}")
-
-    # -- attendee correct / withdraw / restore ----------------------------
-    def sub_orientation_attendee_action(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        session_pk: str,
-        attendee_pk: str,
-    ) -> Response:
-        session = self._session(conn, session_pk)
-        if session is None:
-            return self.html(
-                "Subcontractor orientation", "<h1>Not found</h1>", "404 Not Found"
-            )
-        attendee = conn.execute(
-            "SELECT * FROM sub_orientation_attendees WHERE id=? AND session_id=?",
-            (attendee_pk, session_pk),
-        ).fetchone()
-        if attendee is None:
-            return self.html(
-                "Orientation attendee", "<h1>Not found</h1>", "404 Not Found"
-            )
-        if method != "POST":
-            return self.redirect(f"/subcontractor-orientation/{session['id']}")
-        form = f.get("form", "")
-        if form == "restore":
-            return self._attendee_restore(conn, session, attendee, f)
-        if session["withdrawn"]:
-            return self._session_refusal(
-                session,
-                [
-                    (
-                        f"Session {session['session_id']} is withdrawn "
-                        f"({session['withdraw_reason']}); restore it "
-                        "before changing its roster."
-                    )
-                ],
-            )
-        if attendee["withdrawn"]:
-            return self._session_refusal(
-                session,
-                [
-                    (
-                        f"Attendee {attendee['attendee_id']} is "
-                        f"withdrawn ({attendee['withdraw_reason']}); "
-                        "restore it before correcting or withdrawing "
-                        "it again."
-                    )
-                ],
-            )
-        if form == "correct":
-            return self._attendee_correct(conn, session, attendee, f)
-        if form == "withdraw":
-            return self._attendee_withdraw(conn, session, attendee, f)
-        return self._session_refusal(session, [f"Unknown form '{form}'."])
-
-    def _attendee_correct(
-        self, conn: Connection, session: Row, attendee: Row, f: Fields
-    ) -> Response:
-        values = self._attendee_values(f)
-        values["attendee_id"] = attendee["attendee_id"]
-        errors = self._reason_errors(f)
-        errors += self._attendee_errors(session, values)
-        if values["person_name"]:
-            clash = conn.execute(
-                "SELECT attendee_id FROM sub_orientation_attendees "
-                "WHERE session_id=? AND lower(person_name)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (session["id"], values["person_name"], attendee["id"]),
-            ).fetchone()
-            if clash is not None:
-                errors.append(
-                    f"{values['person_name']} is already on this "
-                    f"roster as {clash['attendee_id']}; one person "
-                    "is not listed twice on one session."
-                )
-        if errors:
-            return self._session_refusal(session, errors)
-        keys = ("person_name", "trade", "acknowledgement", "ack_date", "ack_method")
-        changes = [
-            f"{k} {attendee[k]} -> {values[k]}"
-            for k in keys
-            if str(attendee[k]) != values[k]
-        ]
-        note = ("; ".join(changes) if changes else "no change") + (
-            f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
-        )
-        conn.execute(
-            "UPDATE sub_orientation_attendees SET person_name=?, "
-            "trade=?, acknowledgement=?, ack_date=?, ack_method=?, "
-            "correction_note=? WHERE id=?",
-            (
-                values["person_name"],
-                values["trade"],
-                values["acknowledgement"],
-                values["ack_date"],
-                values["ack_method"],
-                self._note(attendee["correction_note"], note),
-                attendee["id"],
-            ),
-        )
-        return self.redirect(f"/subcontractor-orientation/{session['id']}")
-
-    def _attendee_withdraw(
-        self, conn: Connection, session: Row, attendee: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if errors:
-            return self._session_refusal(session, errors)
-        conn.execute(
-            "UPDATE sub_orientation_attendees SET withdrawn=1, "
-            "withdraw_reason=? WHERE id=?",
-            (
-                (
-                    f"{f['reason'].strip()} ({f['actor'].strip()}, "
-                    f"{f['event_date'].strip()})"
-                ),
-                attendee["id"],
-            ),
-        )
-        return self.redirect(f"/subcontractor-orientation/{session['id']}")
-
-    def _attendee_restore(
-        self, conn: Connection, session: Row, attendee: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if not attendee["withdrawn"]:
-            errors.append(f"Attendee {attendee['attendee_id']} is not withdrawn.")
-        else:
-            clash = conn.execute(
-                "SELECT attendee_id FROM sub_orientation_attendees "
-                "WHERE session_id=? AND lower(person_name)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (session["id"], attendee["person_name"], attendee["id"]),
-            ).fetchone()
-            if clash is not None:
-                errors.append(
-                    f"{attendee['person_name']} is already on this "
-                    f"roster as {clash['attendee_id']}; restoring "
-                    "this attendee would list one person twice."
-                )
-        if errors:
-            return self._session_refusal(session, errors)
-        conn.execute(
-            "UPDATE sub_orientation_attendees SET withdrawn=0, "
-            "withdraw_reason='' WHERE id=?",
-            (attendee["id"],),
-        )
-        return self.redirect(f"/subcontractor-orientation/{session['id']}")
-
-    # -- export -----------------------------------------------------------
-    def sub_orientation_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(
-            [
-                "session_id",
-                "site",
-                "company_name",
-                "session_date",
-                "presenter",
-                "topics",
-                "session_status",
-                "attendee_id",
-                "person_name",
-                "trade",
-                "acknowledgement",
-                "ack_date",
-                "ack_method",
-                "attendee_status",
-            ]
-        )
-        for session in reversed(self._session_rows(conn)):
-            attendees = self._attendees(conn, session["id"])
-            base = (
-                session["session_id"],
-                session["site_name"],
-                session["company_name"],
-                session["session_date"],
-                session["presenter"],
-                session["topics"],
-                session_status(session),
-            )
-            if not attendees:
-                writer.writerow([csv_cell(v) for v in (*base, "", "", "", "", "", "")])
-            for a in attendees:
-                writer.writerow(
-                    [
-                        csv_cell(v)
-                        for v in (
-                            *base,
-                            a["attendee_id"],
-                            a["person_name"],
-                            a["trade"],
-                            a["acknowledgement"],
-                            a["ack_date"],
-                            a["ack_method"],
-                            ack_status(a),
-                        )
-                    ]
-                )
-        return self.download("subcontractor-orientation.csv", out.getvalue())

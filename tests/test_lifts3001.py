@@ -148,7 +148,7 @@ class Lifts3001Tests(unittest.TestCase):
             f"/lifts/{self.pk('LP-2')}",
             {
                 "form": "complete",
-                "completed_date": "2027-01-12",
+                "completed_date": "2027-01-11",
                 "actor": "Dina3001",
             },
         )
@@ -199,7 +199,7 @@ class Lifts3001Tests(unittest.TestCase):
             f"/lifts/{self.pk('LP-1')}",
             {
                 "form": "complete",
-                "completed_date": "2027-01-12",
+                "completed_date": "2027-01-11",
                 "actor": "Dina3001",
             },
         )

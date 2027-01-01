@@ -80,7 +80,7 @@ class LiftChecklist3194Tests(unittest.TestCase):
         self.assertTrue(status.startswith("200"), (path, status, body[-400:]))
         return str(body)
 
-    def add_plan(self, plan_id: str = "LP-3194") -> int:
+    def add_plan(self, plan_id: str = "LP-3194", operator: str = "Omar3194") -> int:
         self.post_ok(
             "/lifts",
             {
@@ -95,7 +95,7 @@ class LiftChecklist3194Tests(unittest.TestCase):
                 "radius_unit": "m",
                 "chart_capacity": "24",
                 "critical_threshold_percent": "75",
-                "operator": "Omar3194",
+                "operator": operator,
                 "planned_date": "2027-01-12",
                 "notes": "",
             },
@@ -253,7 +253,7 @@ class LiftChecklist3194Tests(unittest.TestCase):
             f"/lifts/{pk}",
             {
                 "form": "complete",
-                "completed_date": "2027-01-12",
+                "completed_date": "2027-01-11",
                 "actor": "Omar3194",
             },
         )
@@ -288,7 +288,7 @@ class LiftChecklist3194Tests(unittest.TestCase):
                 "form": "checklist_check",
                 "item_pk": c5,
                 "checked_by": "Nadia3194",
-                "checked_date": "2027-01-12",
+                "checked_date": "2027-01-11",
             },
         )
         body = self.get_ok(f"/lifts/{pk}")
@@ -300,7 +300,7 @@ class LiftChecklist3194Tests(unittest.TestCase):
             f"/lifts/{pk}",
             {
                 "form": "complete",
-                "completed_date": "2027-01-12",
+                "completed_date": "2027-01-11",
                 "actor": "Omar3194",
             },
         )
@@ -355,8 +355,11 @@ class LiftChecklist3194Tests(unittest.TestCase):
         )
         self.assertIn("done of applicable: 100.00%", self.get_ok(f"/lifts/{pk}"))
 
-        # Export carries the formula label escaped.
-        pk2 = self.add_plan("LP-3196")
+        # Export carries the formula label escaped. A second
+        # plan identical in every field would now be refused
+        # as the same lift entered twice (wd13100), so this
+        # one carries a different operator.
+        pk2 = self.add_plan("LP-3196", operator="Omar3196")
         self.add_item(pk2, "C1", "=power line clearance confirmed")
         body = self.get_ok("/lifts-checklist.csv")
         rows = list(csv.reader(io.StringIO(body)))

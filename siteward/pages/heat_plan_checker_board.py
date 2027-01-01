@@ -25,6 +25,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -68,10 +69,10 @@ class HeatPlanCheckerBoardMixin(BoardCommonMixin):
             "ORDER BY h.check_date, h.id"
         ):
             name = str(row["checked_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Checker(name)
-                people[name] = person
+                people[identity_key(name)] = person
             checked = str(row["check_date"])[:10]
             if asof is not None and checked > asof.isoformat():
                 person.after += 1
@@ -85,8 +86,8 @@ class HeatPlanCheckerBoardMixin(BoardCommonMixin):
                 person.all_ready += 1
             for element in missing:
                 person.gap_counts[element] += 1
-            person.sites.add(str(row["site_name"]))
-            person.shifts.add(str(row["shift"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.shifts.add(identity_key(str(row["shift"])))
             person.latest_check = str(row["check_id"])
             person.latest_date = checked
             person.latest_shift = str(row["shift"])

@@ -1,6 +1,7 @@
 """SQLite storage. One database file; photos/documents kept as blobs."""
 
 import sqlite3
+from datetime import date
 from typing import cast
 
 from . import clock
@@ -30,11 +31,13 @@ def audit(
     entity_id: object,
     event: str,
     detail: str = "",
+    *,
+    on: date | None = None,
 ) -> None:
     conn.execute(
         "INSERT INTO audit_log(entity,entity_id,event,detail,event_date) "
         "VALUES(?,?,?,?,?)",
-        (entity, str(entity_id), event, detail, clock.today().isoformat()),
+        (entity, str(entity_id), event, detail, (on or clock.today()).isoformat()),
     )
 
 

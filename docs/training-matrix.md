@@ -15,18 +15,30 @@ site requires and how often each one must be refreshed.
   the Training page — so the interval here is yours, never an
   OSHA expiry. The matrix is every worker by every live
   requirement: a cell takes the latest active training record
-  for that worker and topic, expiry is that training date plus
-  your interval, and the cell is named current, expired or
+  for that worker and topic, expiry is the earlier of that
+  training date plus your interval and the record's card/OSHA
+  expiry date (owner-review and trigger dates do not cap it),
+  and the cell is named current, expired or
   missing (no record is never counted current), with cell
   counts and coverage. The same live topic twice, a duplicate
   requirement ID and a blank or non-positive interval are
-  refused by name. Correcting topic/interval keeps old → new
-  with a reason; withdraw/restore need a reason and a withdrawn
-  requirement leaves the matrix until restored. Cells export as
-  CSV (`/training-matrix.csv`), one row per cell. The matrix
+  refused by name. Correcting topic/interval/basis keeps every
+  correction old → new with its reason on the screen, a later
+  correction never erasing an earlier one; a correction
+  submitted with the values the requirement already stands at
+  is refused by name and writes no history. Withdraw/restore
+  need a reason and a withdrawn requirement leaves the matrix
+  until restored; restoring one whose topic already has a live
+  requirement is refused naming that requirement, so a cell is
+  never counted twice. Each withdraw and restore stays named with
+  its reason and date in the requirement history, so a restored
+  requirement never reads as if it was never withdrawn. Cells
+  export as CSV (`/training-matrix.csv`),
+  one row per cell, with the correction history in a
+  `correction_note` column. The matrix
   board (`/matrix-board?asof=YYYY-MM-DD`) reads the same live
   topics at a date you enter, per topic: workers current,
-  expired, or missing on your entered interval, with the
+  expired, or missing on the same earlier-of expiry, with the
   coverage share in Decimal (undefined when there are no
   cells), withdrawn requirements and records trained after
   the date counted apart, and the oldest expired cell and

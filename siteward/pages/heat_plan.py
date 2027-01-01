@@ -14,7 +14,7 @@ names the gaps per element instead of calling the shift ready.
 from typing import cast
 
 from .boards_common import share
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, duplicate_id_error, esc
 from .heat_plan_actions import ELEMENTS, HeatPlanActionsMixin, check_status, gaps
 
 ready_percent = share
@@ -131,22 +131,26 @@ class HeatPlanMixin(HeatPlanActionsMixin):
             )
         site = None
         if site_id.isdigit():
-            site = conn.execute(
-                "SELECT id, name FROM sites WHERE id=?", (site_id,)
-            ).fetchone()
+            site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         if site is None:
             errors.append("site_id is not chosen; choose the site.")
         errors += self._heat_plan_value_errors(values)
-        if (
-            check_id
-            and conn.execute(
-                "SELECT 1 FROM heat_plan_checks WHERE lower(check_id)=lower(?)",
-                (check_id,),
-            ).fetchone()
-        ):
-            errors.append(
-                f"check ID {check_id} is already recorded; nothing was stored."
+        if site is not None and self.valid_date(values["check_date"]):
+            problem = self.lifecycle_error(
+                site, values["check_date"], "heat-plan check"
             )
+            if problem:
+                errors.append(problem)
+        duplicate = duplicate_id_error(
+            conn,
+            "heat_plan_checks",
+            "check_id",
+            check_id,
+            "Check ID",
+            "heat-plan check",
+        )
+        if duplicate:
+            errors.append(duplicate + " Nothing was stored.")
         if site is not None and values["check_date"] and values["shift"]:
             errors += self._heat_plan_duplicate_errors(conn, site["id"], values)
         if errors:

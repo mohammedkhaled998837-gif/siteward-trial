@@ -57,7 +57,7 @@ class ToolboxBoard3505Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 17)))
         for name in ("Site A3505", "Site B3505", "Site C3505", "=D3505"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
             self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))

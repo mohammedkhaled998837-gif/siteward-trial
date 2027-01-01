@@ -39,20 +39,26 @@ class Week1629Part7Stage:
         self.assertIn("standing rows: 4", body)
         self.assertIn("standing share: 66.67%", body)
 
-        # Same week, issued-reports board: January monthly issued
-        # 2027-01-11 and standing, so at 2027-01-11 kinds 4,
-        # issued 1, standing 1, standing share 100.00%.
+        # Issued-reports board: January monthly issued 2027-02-01,
+        # once January had ended, so at 2027-01-11 kinds 4,
+        # issued 0, issued after as-of 1, share undefined; at
+        # 2027-02-01 issued 1, standing 1, share 100.00%.
         status, _h, body = self.c.request("GET", "/issued-board?asof=2027-01-11")
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("kinds: 4", body)
+        self.assertIn("issued: 0", body)
+        self.assertIn("issued after as-of: 1", body)
+        self.assertIn("standing share: undefined", body)
+        status, _h, body = self.c.request("GET", "/issued-board?asof=2027-02-01")
+        self.assertTrue(status.startswith("200"), status)
         self.assertIn("issued: 1", body)
         self.assertIn("standing: 1", body)
         self.assertIn("standing share: 100.00%", body)
 
-        # Same week, issuer board: Dina1629 issued the January
-        # monthly on 2027-01-11 and it stands, so issuers 1,
+        # Issuer board: Dina1629 issued the January monthly on
+        # 2027-02-01 and it stands, so at 2027-02-01 issuers 1,
         # issued 1, standing 1, standing share 100.00%.
-        status, _h, body = self.c.request("GET", "/issuer-board?asof=2027-01-11")
+        status, _h, body = self.c.request("GET", "/issuer-board?asof=2027-02-01")
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("issuers: 1", body)
         self.assertIn("Dina1629", body)

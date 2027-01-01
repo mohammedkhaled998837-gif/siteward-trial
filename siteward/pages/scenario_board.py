@@ -27,6 +27,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _scenario_share
 from .common import Connection, Fields, Files, Response, esc
@@ -60,10 +61,11 @@ class ScenarioBoardMixin(BoardCommonMixin):
         rows = conn.execute("SELECT * FROM emergency_drills ORDER BY drill_date, id")
         for row in rows:
             name = str(row["scenario"] or "")
-            scenario = scenarios.get(name)
+            key = identity_key(name)
+            scenario = scenarios.get(key)
             if scenario is None:
                 scenario = _Scenario(name)
-                scenarios[name] = scenario
+                scenarios[key] = scenario
             if asof is not None and row["drill_date"] > asof.isoformat():
                 scenario.after += 1
                 continue
@@ -80,8 +82,8 @@ class ScenarioBoardMixin(BoardCommonMixin):
             scenario.expected += expected
             scenario.accounted += accounted
             scenario.sites.add(int(row["site_id"]))
-            scenario.kinds.add(str(row["kind"] or ""))
-            scenario.conductors.add(str(row["conducted_by"] or ""))
+            scenario.kinds.add(identity_key(str(row["kind"] or "")))
+            scenario.conductors.add(identity_key(str(row["conducted_by"] or "")))
             scenario.latest_id = str(row["drill_id"] or "")
             scenario.latest_date = str(row["drill_date"])
         return list(scenarios.values())

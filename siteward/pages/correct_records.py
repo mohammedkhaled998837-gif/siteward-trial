@@ -7,15 +7,17 @@ from typing import Any
 
 from .. import store
 from ..forms import ARABIC_DIGITS
-from .action_form_common import TextGuardMixin
 from .common import Connection, Fields, Files, Response, esc
 from .correct_action import CorrectActionMixin
 from .correct_records_common import canonical_id as canonical_id
 from .correct_records_common import identity_key as identity_key
+from .correct_records_incident import CorrectRecordsIncidentMixin
 from .correct_site import CorrectSiteMixin
 
 
-class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
+class CorrectRecordsMixin(
+    CorrectActionMixin, CorrectSiteMixin, CorrectRecordsIncidentMixin
+):
     _control_char_tail = ", which is not text — nothing was saved."
 
     def _too_far_future(
@@ -124,6 +126,30 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
                     if n.strip()
                 )
             )
+            # The same registers the worker-delete guard counts:
+            # PPE issues, toolbox attendance and equipment
+            # assignments name the employee ID as text, and
+            # lone-worker shifts reference the worker row itself,
+            # so deleting past them here would orphan those
+            # registers (or crash on the foreign key) exactly as
+            # the screen delete would.
+            text_registers = {
+                "PPE issue(s)": "ppe_issues",
+                "toolbox attendance row(s)": "toolbox_attendance",
+                "equipment assignment(s)": "equipment_assignments",
+            }
+            register_counts = {
+                label: sum(
+                    1
+                    for r in conn.execute(f"SELECT employee_id FROM {table}")
+                    if identity_key(r["employee_id"]) == key
+                )
+                for label, table in text_registers.items()
+            }
+            lone_shifts = conn.execute(
+                "SELECT COUNT(*) AS n FROM lone_worker_shifts WHERE worker_id=?",
+                (worker["id"],),
+            ).fetchone()["n"]
             attached: list[str] = []
             if hours:
                 attached.append(f"{hours} hours row(s)")
@@ -133,6 +159,11 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
                 attached.append(f"{training} training record(s)")
             if permits:
                 attached.append(f"{permits} permit(s) naming them")
+            for label, count in register_counts.items():
+                if count:
+                    attached.append(f"{count} {label}")
+            if lone_shifts:
+                attached.append(f"{lone_shifts} lone-worker shift(s)")
             if attached:
                 blockers.append(
                     f"Worker {employee_id} ({worker['full_name']}) has "
@@ -265,87 +296,13 @@ class CorrectRecordsMixin(CorrectActionMixin, CorrectSiteMixin, TextGuardMixin):
             "reversed",
             f"{batch['kind']} file {batch['filename']} reversed; "
             "its rows were removed/restored.",
+            on=self.today_fn(),
         )
         return self.html(
             "Import",
             f"<div class='ok'>Batch #{batch_id} reversed. The file can be "
             "applied again if needed.</div><p><a href='/import'>Import</a></p>",
         )
-
-    def incident_withdraw(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        incident_id: str,
-        verb: str,
-    ) -> Response:
-        incident = conn.execute(
-            "SELECT withdrawn, withdraw_reason FROM incidents WHERE id=?",
-            (incident_id,),
-        ).fetchone()
-        if incident is None:
-            return self.html(
-                "Not found",
-                f"<h1>Case #{esc(incident_id)} not found</h1><p>Nothing changed.</p>",
-                "404 Not Found",
-            )
-        if method != "POST":
-            return self.redirect(f"/incidents/{incident_id}")
-        if verb == "withdraw":
-            raw_reason = f.get("reason", "")
-            reason = raw_reason.strip()
-            if not reason:
-                return self.html(
-                    "Case",
-                    self.errors_block(["A reason is required to withdraw a case."]),
-                )
-            problem = self._control_char(
-                "Withdraw reason", raw_reason, long_text=True
-            ) or self._too_long("Withdraw reason", reason, 10000)
-            if problem:
-                return self.html("Case", self.errors_block([problem]))
-            if incident["withdrawn"]:
-                return self.html(
-                    "Case",
-                    self.errors_block(
-                        [
-                            (
-                                f"Case #{incident_id} was already withdrawn: "
-                                f"{incident['withdraw_reason']}. Nothing was "
-                                "saved; the original reason stands."
-                            )
-                        ]
-                    ),
-                )
-            conn.execute(
-                "UPDATE incidents SET withdrawn=1, withdraw_reason=? "
-                "WHERE id=? AND withdrawn=0",
-                (reason, incident_id),
-            )
-            store.audit(conn, "incident", incident_id, "withdrawn", reason)
-        else:
-            if not incident["withdrawn"]:
-                return self.html(
-                    "Case",
-                    self.errors_block(
-                        [
-                            (
-                                f"Case #{incident_id} is not withdrawn, so it "
-                                "cannot be restored. Nothing was saved."
-                            )
-                        ]
-                    ),
-                )
-            conn.execute(
-                "UPDATE incidents SET withdrawn=0, withdraw_reason='' "
-                "WHERE id=? AND withdrawn=1",
-                (incident_id,),
-            )
-            store.audit(conn, "incident", incident_id, "restored")
-        return self.redirect(f"/incidents/{incident_id}")
 
     # -- training + permits ----------------------------------------------
     @staticmethod

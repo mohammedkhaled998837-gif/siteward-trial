@@ -21,6 +21,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -59,10 +60,10 @@ class PresenterBoardMixin(BoardCommonMixin):
             "ORDER BY t.talk_date, t.id"
         ):
             name = str(row["presenter"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Presenter(name)
-                people[name] = person
+                people[identity_key(name)] = person
             if asof is not None and str(row["talk_date"]) > asof.isoformat():
                 person.after += 1
                 continue
@@ -72,7 +73,7 @@ class PresenterBoardMixin(BoardCommonMixin):
             person.live += 1
             person.present += int(row["present"])
             person.expected += int(row["expected"])
-            person.sites.add(str(row["site_name"]))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.latest_date = str(row["talk_date"])
             person.latest_topic = str(row["topic"])
         return list(people.values())

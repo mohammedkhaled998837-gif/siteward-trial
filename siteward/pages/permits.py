@@ -46,6 +46,14 @@ class PermitsMixin(
             return bad
         asof = self._asof(q)
         permits = conn.execute("SELECT * FROM permits ORDER BY permit_id").fetchall()
+        extensions: dict[int, list[str]] = {}
+        for e in conn.execute(
+            "SELECT permit_id, at, note FROM permit_events "
+            "WHERE event='extended' ORDER BY id"
+        ):
+            extensions.setdefault(int(e["permit_id"]), []).append(
+                f"extended to {e['at']} — {e['note']}"
+            )
         counts: dict[str, int] = {}
         rows_html = ""
         for p in permits:
@@ -53,12 +61,16 @@ class PermitsMixin(
             counts[state] = counts.get(state, 0) + 1
             retain = ""
             if p["state"] in ("cancelled_retained", "terminated") and p["closed_at"]:
-                retain = (
-                    " retain until "
-                    + str(int(p["closed_at"][:4]) + 1)
-                    + p["closed_at"][4:10]
-                    + " (1926.1205(f))"
-                )
+                # At least 1 year (1926.1205(f)): a leap-day closure
+                # has no anniversary in a non-leap year, so retain
+                # until the next real day (1 Mar), never a date that
+                # does not exist and never a day early.
+                closed = date.fromisoformat(p["closed_at"][:10])
+                try:
+                    retain_until = closed.replace(year=closed.year + 1)
+                except ValueError:
+                    retain_until = date(closed.year + 1, 3, 1)
+                retain = f" retain until {retain_until.isoformat()} (1926.1205(f))"
             rows_html += (
                 f"<tr><td>{esc(p['permit_id'])}</td>"
                 f"<td>{esc(p['type'])}</td><td>{esc(p['site'])}</td>"
@@ -69,6 +81,14 @@ class PermitsMixin(
                 # The entered close/cancel time is evidence: show it,
                 # never leave it stored-only.
                 + (f"<br>closed_at: {esc(p['closed_at'])}" if p["closed_at"] else "")
+                + "".join(
+                    f"<br>{esc(note)}" for note in extensions.get(int(p["id"]), [])
+                )
+                + f"<br>issued by {esc(p['issued_by'])}"
+                # The entered controls are evidence: show them,
+                # never leave them stored-only.
+                + (f"<br>controls: {esc(p['controls'])}" if p["controls"] else "")
+                + (f"<br>{esc(p['correction_note'])}" if p["correction_note"] else "")
                 + "</td><td>"
                 + (
                     f"<form method='post' action='/permits/{p['id']}"
@@ -81,10 +101,39 @@ class PermitsMixin(
                     "placeholder='cancelled at YYYY-MM-DDTHH:MM'>"
                     "<input name='reason' placeholder='cancel reason'>"
                     "<button>Cancel permit</button></form>"
+                    f"<form method='post' action='/permits/{p['id']}"
+                    "/extend'><input name='ends_at' "
+                    "placeholder='new ends at YYYY-MM-DDTHH:MM'>"
+                    "<input name='reason' placeholder='extension reason'>"
+                    "<button>Extend permit</button></form>"
                     if p["state"] in ("issued", "open", "suspended")
-                    else ""
+                    # A draft was never issued: cancelling it
+                    # is its only way out of the register.
+                    else (
+                        f"<form method='post' action='/permits/{p['id']}"
+                        "/cancel'><input name='cancelled_at' "
+                        "placeholder='cancelled at YYYY-MM-DDTHH:MM'>"
+                        "<input name='reason' placeholder='cancel reason'>"
+                        "<button>Cancel draft</button></form>"
+                        if p["state"] == "draft"
+                        else ""
+                    )
                 )
-                + "</td></tr>"
+                + f"<form method='post' action='/permits/{p['id']}"
+                "/correct-issuer'><input name='issued_by' "
+                f"value='{esc(p['issued_by'])}'>"
+                "<input name='reason' placeholder='correction reason'>"
+                "<button>Correct issuer</button></form>"
+                + f"<form method='post' action='/permits/{p['id']}"
+                "/correct-location'><input name='location' "
+                f"value='{esc(p['location'])}'>"
+                "<input name='reason' placeholder='correction reason'>"
+                "<button>Correct location</button></form>"
+                + f"<form method='post' action='/permits/{p['id']}"
+                "/correct-start'><input name='starts_at' "
+                f"value='{esc(p['starts_at'])}'>"
+                "<input name='reason' placeholder='correction reason'>"
+                "<button>Correct start</button></form>" + "</td></tr>"
             )
         order = [
             "closed",
@@ -183,8 +232,10 @@ class PermitsMixin(
             company_refs,
             worker_ids,
             closed_sites,
+            opened_sites,
             ended_companies,
             ended_workers,
+            hire_dates,
         ) = self._permit_refs(conn)
         import csv as _csv
         import io as _io
@@ -200,8 +251,10 @@ class PermitsMixin(
             company_refs=company_refs,
             worker_ids=worker_ids,
             closed_sites=closed_sites,
+            opened_sites=opened_sites,
             ended_companies=ended_companies,
             worker_company_ended=ended_workers,
+            hire_dates=hire_dates,
             today=self.today_fn(),
             future_horizon_days=store.future_horizon_days(conn),
         )
@@ -243,6 +296,10 @@ class PermitsMixin(
                     "work ended, so nothing was saved."
                 )
             errors.extend(ended_errors)
+        if not errors:
+            duplicate = self._duplicate_permit_error(conn, rows[0])
+            if duplicate:
+                errors.append(duplicate)
         if errors:
             return self.html(
                 "Permits",
@@ -274,5 +331,6 @@ class PermitsMixin(
             r["permit_id"],
             "issued",
             f"{r['type']} at {r['site']} {r['location']}",
+            on=self.today_fn(),
         )
         return self.redirect("/permits")

@@ -31,6 +31,7 @@ class CommitteeCsvMixin(CommitteeCommonMixin):
                 "overdue",
                 "action_title",
                 "action_status",
+                "correction_note",
             ]
         )
         for m in meetings:
@@ -50,9 +51,21 @@ class CommitteeCsvMixin(CommitteeCommonMixin):
                 int(present or 0),
                 int(absent or 0),
             ]
+            note = "; ".join(
+                f"corrected {e['event_date']}: {e['detail']}"
+                for e in conn.execute(
+                    "SELECT event_date, detail FROM audit_log WHERE "
+                    "entity='committee_meeting' AND entity_id=? AND "
+                    "event IN ('chair_corrected','decision_owner_corrected',"
+                    "'withdrawn','restored',"
+                    "'decision_text_corrected','decision_due_corrected') "
+                    "ORDER BY event_date, id",
+                    (str(m["id"]),),
+                ).fetchall()
+            )
             decs = self._decision_rows(conn, m["id"])
             if not decs:
-                writer.writerow([_csv_cell(v) for v in base + [""] * 6])
+                writer.writerow([_csv_cell(v) for v in base + [""] * 6 + [note]])
             for d in decs:
                 writer.writerow(
                     [
@@ -67,6 +80,7 @@ class CommitteeCsvMixin(CommitteeCommonMixin):
                             else "",
                             d["action_title"] or "",
                             d["action_status"] or "",
+                            note,
                         ]
                     ]
                 )

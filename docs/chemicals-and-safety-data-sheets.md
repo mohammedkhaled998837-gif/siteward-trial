@@ -20,17 +20,44 @@ their safety data sheets at each site.
   accessible to employees in their work areas during each work
   shift (1910.1200(g)(8)). A present chemical with no SDS file
   attached is counted and named as **SDS missing** — a gap to
-  close, never shown as covered. The same product identifier
-  present twice at one site is refused by name. Correct a present
+  close, never shown as covered. A revised SDS replaces the
+  older sheet from the same screen: the current revision date is
+  named on the list, the replaced filename and revision stay in
+  the audit log, and uploading a sheet older than the recorded
+  revision — or a sheet with no revision date while one is
+  recorded — is refused by name with nothing saved, whether or
+  not a file is attached yet: the recorded revision binds from
+  registration or import, so the SDS-missing gap is never closed
+  by a superseded sheet. The same product identifier
+  present twice at one site is refused by name, including the same
+  identifier respelled with invisible characters, extra spacing or
+  different case; a removed chemical does not block registering it
+  again. Correct a present
   chemical's identifier, manufacturer, hazard wording, work area,
-  quantity, unit or SDS access place from the same screen, with a
+  quantity, unit, SDS revision date, SDS access place or container expiry date (copied
+  from the container as printed, where it has one; no expiry
+  interval is assumed) from the same screen, with a
   written reason; the old and new values are kept in the audit
-  log, and a removed chemical must be restored before it can be
-  corrected. Remove a chemical from the site with its date and
-  reason, and restore it from the same screen. No rule in 1910.1200 sets quantities, units, storage
+  log; a removed chemical can be corrected the same way and
+  stays removed, with its removed date and reason standing,
+  including a removed batch standing beside a present batch of
+  the same product — the duplicate-present refusal binds present
+  rows only. A present chemical expiring today, or past its
+  entered container expiry date, stays named on the morning list
+  until it is removed or replaced. Remove a chemical from the site with its date and
+  reason, and restore it from the same screen; each removal
+  and restore stays named with its date and reason on the
+  screen and in the CSV correction note. A chemical is not
+  registered present, restored, or removed dated outside its
+  site's life; the refusal names the site and its opening or
+  closure date. No rule in 1910.1200 sets quantities, units, storage
   places, hazard wording, or an SDS revision-age limit, so the
   program invents none: you copy those from the container and the
-  SDS and choose the unit.
+  SDS and choose the unit. A quantity of zero is none of it on
+  site, so it is never registered, imported, corrected or restored
+  as present — remove it from the site when the last of it is
+  gone; a removed chemical may stand at zero as its history, and
+  a blank quantity stays unknown.
 - **Import/export:** import the inventory as CSV with columns
   `site,product_identifier,manufacturer,hazard_wording,work_area,quantity,unit,sds_revision_date,sds_accessible_at`
   (encoding chosen explicitly, UTF-8 or Windows-1256; a
@@ -38,7 +65,13 @@ their safety data sheets at each site.
   error is reported at once with its line number — unknown site,
   empty product identifier or work area, a quantity that is not a
   number, a duplicate product identifier — and any error imports
-  **0 rows**. Imported rows carry no SDS file, so each shows as
+  **0 rows**. The identical removed row twice in one file is a
+  duplicate too: the second copy is refused by line and the
+  removal history is never doubled, while a removed row with
+  different details is a distinct batch and imports — container
+  expiry date and removal history count as details, so two removed
+  batches alike in quantity but expiring on different dates both
+  stand. Imported rows carry no SDS file, so each shows as
   SDS missing until its file is attached. Export
   (`/chemicals.csv`) writes the same columns plus `sds_on_file`
   (yes/no), the SDS filename, and the status.
@@ -55,7 +88,9 @@ their safety data sheets at each site.
   total, with formula-leading cells escaped;
   counts appear on the first CSV row per storage place only;
   later unit rows leave them blank, so the count columns sum
-  to the board totals.
+  to the board totals. A respelled storage place or unit is the
+  same place or unit, counted once under the first spelling
+  recorded.
 - **SDS access board** (`/sds-board`): the same register grouped by
   site and the SDS access point as entered — an SDS in the
   workplace for each hazardous chemical used (1910.1200(g)(1)),
@@ -67,6 +102,8 @@ their safety data sheets at each site.
   apart. No SDS expiry or review interval is claimed, because
   (g)(1)/(g)(8) set none here. Board CSV (`/sds-board.csv`) writes
   one row per access point, with formula-leading cells escaped.
+  A respelled access point at the same site is the same point,
+  counted once.
 - **Container label board** (`/label-board`): the same register
   grouped by site and work area as entered, checking the
   workplace-label information the register holds — each container
@@ -81,4 +118,13 @@ their safety data sheets at each site.
   area and check the containers, and correct the wording on the
   chemicals screen. Removed chemicals are counted apart. Board
   CSV (`/label-board.csv`) writes one row per work area, with
-  formula-leading cells escaped.
+  formula-leading cells escaped. A work area respelled with
+  different case or spacing is the same area, counted once under
+  its first entered spelling.
+
+- Correcting a chemical record keeps every correction named
+  old -> new with its reason on the chemicals screen and in the
+  `correction_note` column of the inventory CSV, so corrected
+  values never read as first recorded; re-importing the export
+  keeps the note. A correction submitted with the values already
+  recorded is refused by name and writes no history line.

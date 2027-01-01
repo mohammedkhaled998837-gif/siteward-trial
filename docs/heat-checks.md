@@ -19,10 +19,30 @@ and emergency response against the site heat plan.
   checks, all-ready checks, checks with gaps and the gap count
   per element, with the all-ready share undefined when there
   are no live checks. A second live check for the same site,
-  date and shift is refused by name. Correct, withdraw and
+  date and shift is refused by name, however the shift is
+  respelled with different spacing or case, and a check ID
+  already recorded is refused naming the recorded spelling,
+  however the ID itself is respelled. Correct, withdraw and
   restore need a reason from the screen, corrections keeping
-  old -> new. Checks export as CSV (`/heat-plan.csv`), one row
-  per check with each element's status.
+  old -> new; restoring a check dated outside its site's life
+  (for example after the site closed while the check stood
+  withdrawn) is refused naming the site and the closing date,
+  and the check stays withdrawn. A correction submitted with
+  the recorded values unchanged is refused by name and writes
+  no history. Checks
+  export as CSV (`/heat-plan.csv`), one row
+  per check with each element's status and the correction
+  history in a `correction_note` column, so corrected values
+  never read as the first record. An open site with
+  workers on its roster and no live check recorded for today
+  is named on the Today morning list with its worker count
+  and last check date until today's check is recorded.
+  A check that found an element not ready stays named on
+  Today in its own card — the latest live check per site and
+  shift, with the gap elements and its corrective action —
+  until a later all-ready check for that site and shift
+  stands, so recording a check with gaps never reads as a
+  clean morning list.
   The **Heat-plan board** (`/heat-plan-board`) reads the same
   checks per site at a date you enter: live checks by then,
   all-ready, with gaps and the gap count per element, the
@@ -39,7 +59,9 @@ and emergency response against the site heat plan.
   live check by then), sites and shifts covered, and the
   latest live check with its gaps named; withdrawn checks and
   checks after the date count apart, and no checking quota or
-  all-ready target is assumed. It exports as CSV
+  all-ready target is assumed. A checker recorded under a
+  respelled name (different case or spacing) is one checker,
+  shown under the first recorded spelling. It exports as CSV
   (`/heat-plan-checker-board.csv`) with the as-of date in
   every row.
   The **Hours board** (`/hours-board`) reads the same hours

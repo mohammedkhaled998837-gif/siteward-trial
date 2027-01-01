@@ -1,0 +1,134 @@
+"""Scaffold restored outside site life (watchdog0816d1).
+
+Hand calculation first (today 2027-01-11): Alpha0816D1 opened
+2026-12-01, scaffold SC-A0816D1 at North bay0816D1, tube and
+fitting0816D1, erected 2027-01-09, competent person
+Mona0816D1, interval 7 days, first inspection due 2027-01-16;
+live scaffolds at Alpha0816D1 = 1. Withdrawn (entered
+twice0816D1, Dana0816D1, 2027-01-10), then Alpha0816D1 closes
+2027-01-08 (a withdrawn scaffold does not block closure);
+live = 0. Restoring it is refused naming Alpha0816D1 and
+2027-01-08; it stays withdrawn, live stays 0. Control:
+Beta0816D1 opened 2026-12-01, SC-B0816D1 same
+location/description/person/interval erected 2027-01-07, due
+2027-01-14; withdrawn, Beta0816D1 closes 2027-01-08, restore
+stands (inside site life): live scaffolds at Beta0816D1 = 1.
+"""
+
+import os
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from typing import Any
+
+from siteward.web import SitewardApp
+from tests.test_import_form_bugs import Client
+
+
+class ScaffoldRestoreSiteLifeWatchdog0816d1Tests(unittest.TestCase):
+    def setUp(self) -> None:
+        fd, self.db = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 1, 11)))
+        for name in ("Alpha0816D1", "Beta0816D1"):
+            self.post_ok(
+                "/sites",
+                {
+                    "name": name,
+                    "opened_date": "2026-12-01",
+                    "expected_duration": "one_year_or_longer",
+                    "log_arrangement": "own_log",
+                    "is_establishment": "1",
+                },
+            )
+
+    def tearDown(self) -> None:
+        os.unlink(self.db)
+
+    def sql(self, query: str) -> list[tuple[Any, ...]]:
+        conn = sqlite3.connect(self.db)
+        rows = conn.execute(query).fetchall()
+        conn.close()
+        return rows
+
+    def post_ok(self, path: str, fields: dict[str, str]) -> str:
+        status, _h, body = self.c.post(path, fields)
+        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        return str(body)
+
+    def scaffold(self, tag_id: str, site_id: str, erected: str) -> int:
+        self.post_ok(
+            "/scaffolds",
+            {
+                "tag_id": tag_id,
+                "site_id": site_id,
+                "location": "North bay0816D1",
+                "description": "tube and fitting0816D1",
+                "erected_date": erected,
+                "competent_person": "Mona0816D1",
+                "inspection_interval_days": "7",
+                "notes": "",
+            },
+        )
+        return int(self.sql(f"SELECT id FROM scaffolds WHERE tag_id='{tag_id}'")[0][0])
+
+    def withdraw(self, pk: int) -> None:
+        self.post_ok(
+            f"/scaffolds/{pk}",
+            {
+                "form": "withdraw",
+                "reason": "entered twice0816D1",
+                "actor": "Dana0816D1",
+                "event_date": "2027-01-10",
+            },
+        )
+
+    def close(self, site_id: int) -> None:
+        self.post_ok(
+            f"/sites/{site_id}/close",
+            {"closed_date": "2027-01-08", "closure_reason": "work finished0816D1"},
+        )
+
+    def restore(self, pk: int) -> tuple[str, str]:
+        status, _h, body = self.c.post(
+            f"/scaffolds/{pk}",
+            {
+                "form": "restore",
+                "reason": "record confirmed0816D1",
+                "actor": "Dana0816D1",
+                "event_date": "2027-01-11",
+            },
+        )
+        return str(status), str(body)
+
+    def test_restore_outside_site_life_refused_inside_stands(self) -> None:
+        pk = self.scaffold("SC-A0816D1", "1", "2027-01-09")
+        self.assertEqual(
+            self.sql("SELECT COUNT(*) FROM scaffolds WHERE site_id=1 AND withdrawn=0"),
+            [(1,)],
+        )
+        self.withdraw(pk)
+        self.close(1)
+        status, body = self.restore(pk)
+        self.assertTrue(status.startswith("200"), (status, body[-400:]))
+        self.assertIn("Alpha0816D1", body)
+        self.assertIn("2027-01-08", body)
+        self.assertEqual(
+            self.sql("SELECT COUNT(*) FROM scaffolds WHERE site_id=1 AND withdrawn=0"),
+            [(0,)],
+        )
+
+        pk = self.scaffold("SC-B0816D1", "2", "2027-01-07")
+        self.withdraw(pk)
+        self.close(2)
+        status, body = self.restore(pk)
+        self.assertTrue(status.startswith(("200", "303")), (status, body[-400:]))
+        self.assertEqual(
+            self.sql("SELECT COUNT(*) FROM scaffolds WHERE site_id=2 AND withdrawn=0"),
+            [(1,)],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

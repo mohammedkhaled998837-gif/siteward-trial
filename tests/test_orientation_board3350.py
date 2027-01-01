@@ -42,7 +42,7 @@ class OrientationBoard3350Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 3, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 3, 15)))
         for name in ("North3350", "South3350"):
             self.post_ok(
                 "/sites",

@@ -28,6 +28,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -60,7 +61,13 @@ class IssuerBoardMixin(BoardCommonMixin):
         issuers: dict[str, _Issuer] = {}
         rows = list(conn.execute("SELECT * FROM issued_reports ORDER BY id"))
         for row in rows:
-            issuers.setdefault(str(row["issued_by"]), _Issuer(str(row["issued_by"])))
+            # One issuer respelled with different case or spacing
+            # is the same row, never two splitting its reports;
+            # the first recorded spelling stays the row name.
+            issuers.setdefault(
+                identity_key(str(row["issued_by"])),
+                _Issuer(str(row["issued_by"])),
+            )
         superseded_ids = {
             int(row["supersedes_id"])
             for row in rows
@@ -72,9 +79,9 @@ class IssuerBoardMixin(BoardCommonMixin):
             if asof is not None and row["issued_date"] > asof.isoformat():
                 after += 1
                 continue
-            issuer = issuers[str(row["issued_by"])]
+            issuer = issuers[identity_key(str(row["issued_by"]))]
             issuer.issued += 1
-            issuer.kinds.add(str(row["kind"]))
+            issuer.kinds.add(identity_key(str(row["kind"])))
             if row["withdrawn"]:
                 issuer.withdrawn += 1
             elif int(row["id"]) in superseded_ids:

@@ -27,6 +27,7 @@ import io
 from datetime import datetime
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 from .drills_actions import csv_cell
 from .fire_watch_actions import _FMT, _moment, _until
@@ -68,10 +69,10 @@ class WatcherBoardMixin(PageMixin):
             "ORDER BY fw.work_ended_at, fw.id"
         ):
             name = str(row["watcher"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Watcher(name)
-                people[name] = person
+                people[identity_key(name)] = person
             ended = _moment(str(row["work_ended_at"]))
             if as_of is not None and (ended is None or ended > as_of):
                 person.after += 1
@@ -92,10 +93,10 @@ class WatcherBoardMixin(PageMixin):
                     person.oldest_overdue_permit = str(row["permit_code"])
             else:
                 person.watching += 1
-            person.sites.add(str(row["permit_site"]))
-            person.permits.add(str(row["permit_code"]))
+            person.sites.add(identity_key(str(row["permit_site"])))
+            person.permits.add(identity_key(str(row["permit_code"])))
             if str(row["completed_by"]):
-                person.signoffs.add(str(row["completed_by"]))
+                person.signoffs.add(identity_key(str(row["completed_by"])))
             person.latest_permit = str(row["permit_code"])
             person.latest_at = str(row["work_ended_at"])
         return list(people.values())

@@ -10,7 +10,7 @@ from .board_equipment_common import (
     equipment_inspection_correct_form,
     kind_options,
 )
-from .common import Connection, Fields, Response, Row
+from .common import Connection, Fields, Response, Row, duplicate_id_error
 
 GUARD_STATES = {
     "present": "guard present",
@@ -69,7 +69,7 @@ class ToolBoardInspectionsMixin(EquipmentBoardCommonMixin):
                 )
             return errors
 
-        return self._equipment_inspect_errors(
+        errors = self._equipment_inspect_errors(
             conn,
             record,
             values,
@@ -79,6 +79,16 @@ class ToolBoardInspectionsMixin(EquipmentBoardCommonMixin):
             extra_errors_fn=guard_errors,
             exclude_pk=exclude_pk,
         )
+        if values["inspected_date"] and self.valid_date(values["inspected_date"]):
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["inspected_date"], "tool inspection"
+            )
+            if problem:
+                errors.append(problem)
+        return errors
 
     @staticmethod
     def _tool_inspect_form() -> str:
@@ -108,11 +118,17 @@ class ToolBoardInspectionsMixin(EquipmentBoardCommonMixin):
             errors.append(
                 "inspection_id is empty; enter it — it is never filled in for you."
             )
-        elif conn.execute(
-            "SELECT 1 FROM tool_inspections WHERE lower(inspection_id)=lower(?)",
-            (inspection_id,),
-        ).fetchone():
-            errors.append(f"inspection ID {inspection_id} is already recorded.")
+        else:
+            duplicate = duplicate_id_error(
+                conn,
+                "tool_inspections",
+                "inspection_id",
+                inspection_id,
+                "Inspection ID",
+                "inspection",
+            )
+            if duplicate:
+                errors.append(duplicate)
         errors += self._tool_inspect_errors(conn, record, values)
         if errors:
             return self._tool_refusal(record, errors)
@@ -151,6 +167,19 @@ class ToolBoardInspectionsMixin(EquipmentBoardCommonMixin):
             errors.append("this inspection is already withdrawn.")
         if form == "restore_inspection" and not row["withdrawn"]:
             errors.append("this inspection is not withdrawn.")
+        if form in ("restore_inspection", "correct_inspection") and record["withdrawn"]:
+            # A live inspection must not stand on a withdrawn
+            # tool: recording one there is refused, so restoring
+            # or correcting one is too, until the tool itself is
+            # restored. Withdrawing an inspection stays allowed,
+            # so the record can still be cleaned up.
+            errors.append(
+                f"tool {record['tool_id']} is withdrawn "
+                f"({record['withdraw_reason']}); restore it before "
+                "restoring or correcting an inspection on it, so no "
+                "live inspection stands on a withdrawn tool. "
+                "Nothing was saved."
+            )
         values = {k: f.get(k, "").strip() for k in INSPECT_FIELDS}
         if form == "correct_inspection":
             if row["withdrawn"]:
@@ -169,11 +198,20 @@ class ToolBoardInspectionsMixin(EquipmentBoardCommonMixin):
                 for k in INSPECT_FIELDS
                 if str(row[k]) != values[k]
             )
+            if not changes:
+                return self._tool_refusal(
+                    record,
+                    [
+                        (
+                            f"Inspection {row['inspection_id']} already "
+                            "stands with these values; nothing was changed."
+                        )
+                    ],
+                )
             note = self._tool_note(
                 row["correction_note"],
                 f"Corrected {f['event_date'].strip()} by "
-                f"{f['actor'].strip()}: {f['reason'].strip()}"
-                + (f" ({changes})" if changes else " (no field changed)"),
+                f"{f['actor'].strip()}: {f['reason'].strip()} ({changes})",
             )
             conn.execute(
                 "UPDATE tool_inspections SET inspected_date=?, "

@@ -22,7 +22,7 @@ interval.
 from datetime import date, timedelta
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, duplicate_id_error, esc
 from .scaffolds_actions import (
     ScaffoldsActionsMixin,
     next_due,
@@ -245,16 +245,28 @@ class ScaffoldsMixin(ScaffoldsActionsMixin):
                 ).fetchone()
             if site is None:
                 errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
-        if values["tag_id"]:
-            existing = conn.execute(
-                "SELECT tag_id FROM scaffolds WHERE lower(tag_id)=lower(?)",
-                (values["tag_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Tag ID '{existing['tag_id']}' is already "
-                    "recorded; the same scaffold is not recorded twice."
-                )
+            elif self.valid_date(values["erected_date"]):
+                problem = self.lifecycle_error(site, values["erected_date"], "scaffold")
+                if problem:
+                    errors.append(problem)
+        duplicate = duplicate_id_error(
+            conn, "scaffolds", "tag_id", values["tag_id"], "Tag ID", "scaffold"
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if not errors and site is not None:
+            identical = self._scaffold_duplicate_error(
+                conn,
+                site_id=int(values["site_id"]),
+                location=values["location"],
+                description=values["description"],
+                erected_date=values["erected_date"],
+                competent_person=values["competent_person"],
+                interval_days=int(values["inspection_interval_days"].lstrip("0")),
+                notes=values["notes"],
+            )
+            if identical:
+                errors.append(identical)
         if errors:
             return self.html(
                 "Scaffold tags",
@@ -369,6 +381,64 @@ class ScaffoldsMixin(ScaffoldsActionsMixin):
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Correct</button></form>"
                 "<form method='post' class='card'>"
+                "<h2>Replace tag</h2>"
+                "<input type='hidden' name='form' value='correct_tag'>"
+                "<label>Replacement tag</label><input name='tag_id'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Replace tag</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct competent person</h2>"
+                "<input type='hidden' name='form' value='correct_competent'>"
+                "<label>Competent person</label>"
+                f"<input name='competent_person' "
+                f"value='{esc(scaffold['competent_person'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct competent person</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct location</h2>"
+                "<input type='hidden' name='form' value='correct_location'>"
+                "<label>Location</label>"
+                f"<input name='location' value='{esc(scaffold['location'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct location</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct description</h2>"
+                "<input type='hidden' name='form' "
+                "value='correct_description'>"
+                "<label>Description</label>"
+                f"<input name='description' value='{esc(scaffold['description'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct description</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct erected date</h2>"
+                "<input type='hidden' name='form' value='correct_erected'>"
+                "<label>Erected date (YYYY-MM-DD)</label>"
+                f"<input name='erected_date' "
+                f"value='{esc(scaffold['erected_date'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct erected date</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct site</h2>"
+                "<input type='hidden' name='form' value='correct_site'>"
+                "<label>Site</label><select name='site_id'>"
+                "<option value=''>— choose —</option>"
+                + self.site_options(conn, scaffold["site_id"])
+                + "</select>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct site</button></form>"
+                "<form method='post' class='card'>"
                 "<h2>Withdraw scaffold</h2>"
                 "<input type='hidden' name='form' value='withdraw'>"
                 "<label>Reason</label><input name='reason'>"
@@ -394,8 +464,25 @@ class ScaffoldsMixin(ScaffoldsActionsMixin):
             return ""
         form = "restore_inspection" if insp["withdrawn"] else "withdraw_inspection"
         label = "Restore inspection" if insp["withdrawn"] else "Withdraw inspection"
+        correct = ""
+        if not insp["withdrawn"]:
+            correct = (
+                "<form method='post'>"
+                "<input type='hidden' name='form' value='correct_inspection'>"
+                f"<input type='hidden' name='inspection_id' value='{insp['id']}'>"
+                "<label>Result</label><select name='result'>"
+                "<option value=''>— choose —</option>"
+                "<option value='pass'>pass</option>"
+                "<option value='fail'>fail</option></select>"
+                "<label>Findings</label>"
+                f"<input name='findings' value='{esc(insp['findings'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct inspection</button></form>"
+            )
         return (
-            "<form method='post'>"
+            correct + "<form method='post'>"
             f"<input type='hidden' name='form' value='{form}'>"
             f"<input type='hidden' name='inspection_id' value='{insp['id']}'>"
             "<label>Reason</label><input name='reason'>"

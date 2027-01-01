@@ -4,13 +4,20 @@ import csv
 import io
 
 from ..importing_common import csv_records, nul_errors
-from .chemicals_common import COLUMNS, chemical_errors, key
+from .chemicals_common import COLUMNS, chemical_errors, expiry_error, key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 
 # The export writes the import columns plus these three, and the
 # importer accepts that exported header back, so the program's own
 # export can be re-imported into an empty database.
-EXPORT_COLUMNS = [*COLUMNS, "sds_on_file", "sds_filename", "status"]
+EXPORT_COLUMNS = [
+    *COLUMNS,
+    "sds_on_file",
+    "sds_filename",
+    "status",
+    "container_expiry_date",
+    "correction_note",
+]
 
 
 class ChemicalsImportMixin(PageMixin):
@@ -57,6 +64,13 @@ class ChemicalsImportMixin(PageMixin):
                     key(r["name"]): r["id"]
                     for r in conn.execute("SELECT id, name FROM sites")
                 }
+                # The removed-row identity carries every exported
+                # field that tells one removed batch from another,
+                # container expiry and removal history included:
+                # two batches alike in product, quantity and SDS
+                # but expiring on different dates (or removed on
+                # different days) are distinct history, and an
+                # export holding both re-imports whole.
                 removed_recorded = {
                     (
                         r["site_id"],
@@ -69,6 +83,8 @@ class ChemicalsImportMixin(PageMixin):
                         r["sds_revision_date"],
                         r["sds_accessible_at"],
                         r["sds_filename"],
+                        r["container_expiry_date"] or "",
+                        r["correction_note"] or "",
                     )
                     for r in conn.execute(
                         "SELECT * FROM chemicals WHERE status='removed'"
@@ -97,6 +113,8 @@ class ChemicalsImportMixin(PageMixin):
                             "sds_on_file": "no",
                             "sds_filename": "",
                             "status": "present",
+                            "container_expiry_date": "",
+                            "correction_note": "",
                         }
                     site_id = sites.get(key(values["site"]))
                     if site_id is None:
@@ -109,7 +127,11 @@ class ChemicalsImportMixin(PageMixin):
                         str(site_id),
                         {k: values[k] for k in COLUMNS[1:]},
                         self.today_fn(),
+                        present=values["status"] != "removed",
                     )
+                    xerr = expiry_error(values["container_expiry_date"])
+                    if xerr:
+                        row_errors.append(xerr)
                     if values["status"] not in ("present", "removed"):
                         row_errors.append(
                             f"status {values['status']!r} is not present "
@@ -126,13 +148,6 @@ class ChemicalsImportMixin(PageMixin):
                         # with the same identifier, as the export holds
                         # after a removal and re-registration. The same
                         # removed row recorded again is a duplicate.
-                        row_errors = [
-                            e
-                            for e in row_errors
-                            if not e.endswith(
-                                "the same product identifier is not registered twice"
-                            )
-                        ]
                         recorded = (
                             site_id,
                             key(values["product_identifier"]),
@@ -144,6 +159,8 @@ class ChemicalsImportMixin(PageMixin):
                             values["sds_revision_date"],
                             values["sds_accessible_at"],
                             values["sds_filename"],
+                            values["container_expiry_date"],
+                            values["correction_note"],
                         )
                         if recorded in removed_recorded:
                             row_errors.append(
@@ -152,6 +169,11 @@ class ChemicalsImportMixin(PageMixin):
                                 "same details; the same removed row is not "
                                 "imported twice"
                             )
+                        # The same removed row twice in one file is
+                        # the same duplicate as against the register:
+                        # remember it, so the second copy is refused
+                        # by line instead of doubling the history.
+                        removed_recorded.add(recorded)
                     else:
                         marker = (site_id, key(values["product_identifier"]))
                         if values["product_identifier"] and marker in seen:
@@ -179,8 +201,9 @@ class ChemicalsImportMixin(PageMixin):
             conn.execute(
                 "INSERT INTO chemicals (site_id, product_identifier,"
                 " manufacturer, hazard_wording, work_area, quantity, unit,"
-                " sds_revision_date, sds_accessible_at, sds_filename, status)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " sds_revision_date, sds_accessible_at, sds_filename, status,"
+                " container_expiry_date, correction_note)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     int(values["_site_id"]),
                     values["product_identifier"],
@@ -193,6 +216,8 @@ class ChemicalsImportMixin(PageMixin):
                     values["sds_accessible_at"],
                     values["sds_filename"],
                     values["status"],
+                    values["container_expiry_date"],
+                    values["correction_note"],
                 ),
             )
         conn.execute(
@@ -227,6 +252,8 @@ class ChemicalsImportMixin(PageMixin):
                 "yes" if r["sds_data"] is not None else "no",
                 r["sds_filename"],
                 r["status"],
+                r["container_expiry_date"],
+                r["correction_note"] or "",
             ]
             writer.writerow(
                 ["'" + c if c[:1] in ("=", "+", "-", "@") else c for c in cells]

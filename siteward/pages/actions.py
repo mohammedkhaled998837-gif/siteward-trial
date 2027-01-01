@@ -122,6 +122,16 @@ class ActionsMixin(ActionFormMixin):
                     f"{noun} '{typed}' does not exist; no form is "
                     "shown for a link to a record that is not there."
                 )
+            elif row["withdrawn"]:
+                # Live work must not stand on a withdrawn source:
+                # withdrawing an observation with a live action is
+                # refused for the same reason, so no form is shown
+                # to create that state from the other side either.
+                link_errors.append(
+                    f"{noun} #{typed} is withdrawn; restore it "
+                    "before creating a corrective action that "
+                    "answers it. No form is shown."
+                )
             linked_rows[field] = row
             linked_ids[field] = canonical or ""
         if link_errors and method != "POST":
@@ -147,7 +157,7 @@ class ActionsMixin(ActionFormMixin):
                 posted_ids[field] = canonical or ""
                 row = (
                     conn.execute(
-                        f"SELECT site_id FROM {table} WHERE id=?",
+                        f"SELECT site_id, withdrawn FROM {table} WHERE id=?",
                         (int(canonical),),
                     ).fetchone()
                     if canonical is not None and len(canonical.lstrip("0")) <= 18
@@ -158,6 +168,13 @@ class ActionsMixin(ActionFormMixin):
                         f"{noun} #{linked} does not exist; the "
                         "action was not linked to a record that is "
                         "not there. Nothing was saved."
+                    )
+                elif row is not None and row["withdrawn"]:
+                    errors.append(
+                        f"{noun} #{linked} is withdrawn; a live "
+                        "corrective action cannot answer a withdrawn "
+                        "record — restore it first, or create the "
+                        "action unlinked. Nothing was saved."
                     )
                 elif row is not None and f.get("site_id"):
                     # The linked record happened at its own site; an
@@ -180,6 +197,15 @@ class ActionsMixin(ActionFormMixin):
                             "Nothing was saved."
                         )
             self._action_due_errors(f, errors, invalid_suffix="")
+            self._action_linked_due_errors(
+                conn,
+                f.get("due_date", ""),
+                (
+                    ("Observation", posted_ids["observation_id"]),
+                    ("Injury case", posted_ids["incident_id"]),
+                ),
+                errors,
+            )
             if not f.get("site_id"):
                 errors.append("Choose a site.")
             site = fetch_site(conn, f["site_id"]) if f.get("site_id") else None
@@ -235,6 +261,7 @@ class ActionsMixin(ActionFormMixin):
                     cast(int, cur.lastrowid),
                     "assigned",
                     f"Owner {owner}, due {f['due_date']}",
+                    on=self.today_fn(),
                 )
                 if duplicate_action is not None:
                     store.audit(
@@ -245,6 +272,7 @@ class ActionsMixin(ActionFormMixin):
                         f"Identical to open action "
                         f"#{duplicate_action['id']}; created as "
                         "separate because: " + f["duplicate_action_reason"].strip(),
+                        on=self.today_fn(),
                     )
                 return self.redirect(f"/actions/{cur.lastrowid}")
         site_id = ""

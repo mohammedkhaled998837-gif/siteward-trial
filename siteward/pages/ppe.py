@@ -19,11 +19,21 @@ one replaced, so the live count never doubles.
 from datetime import date
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    ended_company_worker_error,
+    esc,
+)
 from .ppe_actions import (
     PpeActionsMixin,
     due_date,
     issue_status,
+    ppe_before_hire_error,
     ppe_interval_errors,
 )
 
@@ -170,23 +180,27 @@ class PpeMixin(PpeActionsMixin):
                 errors.append(
                     f"employee_id '{values['employee_id']}' is not a recorded worker."
                 )
-        if values["issue_id"]:
-            existing = conn.execute(
-                "SELECT issue_id FROM ppe_issues WHERE lower(issue_id)=lower(?)",
-                (values["issue_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Issue ID '{existing['issue_id']}' is already "
-                    "recorded; the same issue is not recorded twice."
+            elif self.valid_date(values["issued_date"]):
+                before_hire = ppe_before_hire_error(worker, values["issued_date"])
+                if before_hire:
+                    errors.append(before_hire)
+                ended = ended_company_worker_error(
+                    conn,
+                    worker,
+                    values["issued_date"],
+                    f"a PPE issue dated {values['issued_date']}",
                 )
+                if ended:
+                    errors.append(ended)
+        duplicate = duplicate_id_error(
+            conn, "ppe_issues", "issue_id", values["issue_id"], "Issue ID", "issue"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if worker is not None and values["item"]:
-            live_same = conn.execute(
-                "SELECT issue_id FROM ppe_issues WHERE employee_id=? "
-                "AND lower(item)=lower(?) AND withdrawn=0 "
-                "AND replaced_by_id IS NULL AND returned_date=''",
-                (values["employee_id"], values["item"]),
-            ).fetchone()
+            live_same = self._live_same_item(
+                conn, values["employee_id"], values["item"]
+            )
             if live_same is not None:
                 errors.append(
                     f"{worker['full_name']} already has a live "
@@ -270,6 +284,25 @@ class PpeMixin(PpeActionsMixin):
             + "<p><a href='/ppe'>All PPE issues</a></p>"
         )
         if status == "live":
+            worker_options = "".join(
+                f"<option value='{esc(w['employee_id'])}'>"
+                f"{esc(w['full_name'])} ({esc(w['employee_id'])})</option>"
+                for w in conn.execute(
+                    "SELECT employee_id, full_name FROM workers "
+                    "ORDER BY full_name, employee_id"
+                )
+            )
+            body += (
+                "<form method='post' class='card'><h2>Correct worker</h2>"
+                "<input type='hidden' name='form' value='correct_worker'>"
+                "<label>Worker it was handed to</label>"
+                "<select name='employee_id'>"
+                "<option value=''>— choose —</option>" + worker_options + "</select>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct worker</button></form>"
+            )
             body += (
                 "<form method='post' class='card'><h2>Replace this item</h2>"
                 "<input type='hidden' name='form' value='replace'>"
@@ -291,10 +324,21 @@ class PpeMixin(PpeActionsMixin):
                 "<label>Actor</label><input name='actor'>"
                 "<button>Record return</button></form>"
                 "<form method='post' class='card'>"
-                "<h2>Correct replacement interval</h2>"
+                "<h2>Correct item, specification, issued date, "
+                "interval and issuer</h2>"
                 "<input type='hidden' name='form' value='correct'>"
+                "<label>Item</label>"
+                f"<input name='item' value='{esc(issue['item'])}'>"
+                "<label>Specification / size as issued</label>"
+                f"<input name='specification' "
+                f"value='{esc(issue['specification'])}'>"
+                "<label>Issued date (YYYY-MM-DD)</label>"
+                f"<input name='issued_date' value='{esc(issue['issued_date'])}'>"
                 "<label>Replacement interval in days</label>"
-                "<input name='replacement_interval_days'>"
+                f"<input name='replacement_interval_days' "
+                f"value='{issue['replacement_interval_days']}'>"
+                "<label>Issued by</label>"
+                f"<input name='issued_by' value='{esc(issue['issued_by'])}'>"
                 "<label>Reason</label><input name='reason'>"
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
@@ -305,6 +349,24 @@ class PpeMixin(PpeActionsMixin):
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Withdraw</button></form>"
+            )
+        elif status == "returned":
+            plain_reason = str(issue["return_reason"] or "").partition(
+                " (recorded by "
+            )[0]
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct return date and reason</h2>"
+                "<input type='hidden' name='form' value='correct_return'>"
+                "<label>Returned date (YYYY-MM-DD)</label>"
+                f"<input name='returned_date' "
+                f"value='{esc(issue['returned_date'])}'>"
+                "<label>Return reason</label>"
+                f"<input name='return_reason' value='{esc(plain_reason)}'>"
+                "<label>Reason for correction</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct return</button></form>"
             )
         elif status == "withdrawn":
             body += (

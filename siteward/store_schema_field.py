@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS loto_entries (
   equipment TEXT NOT NULL, energy_source TEXT NOT NULL,
   isolation_point TEXT NOT NULL, device_kind TEXT NOT NULL,
   applied_by TEXT NOT NULL, applied_at TEXT NOT NULL,
+  transferred_at TEXT DEFAULT '',
   work_task TEXT NOT NULL,
   released_at TEXT DEFAULT '', released_by TEXT DEFAULT '',
   notes TEXT DEFAULT '',
@@ -45,7 +46,7 @@ CREATE TABLE IF NOT EXISTS first_aid_checks (
   kit_pk INTEGER NOT NULL REFERENCES first_aid_kits(id),
   checked_date TEXT NOT NULL, checked_by TEXT NOT NULL,
   result TEXT NOT NULL, missing_items TEXT DEFAULT '',
-  notes TEXT DEFAULT '',
+  notes TEXT DEFAULT '', correction_note TEXT DEFAULT '',
   withdrawn INTEGER NOT NULL DEFAULT 0, withdraw_reason TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS gfci_items (
   id INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE,
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS excavation_inspections (
   inspected_date TEXT NOT NULL, competent_person TEXT NOT NULL,
   result TEXT NOT NULL, findings TEXT DEFAULT '',
   precautions TEXT DEFAULT '', notes TEXT DEFAULT '',
+  correction_note TEXT DEFAULT '',
   withdrawn INTEGER NOT NULL DEFAULT 0, withdraw_reason TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS heat_bands (
   id INTEGER PRIMARY KEY, band_id TEXT NOT NULL UNIQUE,
@@ -163,7 +165,8 @@ CREATE TABLE IF NOT EXISTS lone_worker_shifts (
   work_date TEXT NOT NULL, start_time TEXT NOT NULL,
   end_time TEXT NOT NULL, interval_minutes INTEGER NOT NULL,
   contact_name TEXT NOT NULL, location TEXT NOT NULL,
-  task TEXT DEFAULT '', returned_at TEXT DEFAULT '',
+  task TEXT DEFAULT '', correction_note TEXT DEFAULT '',
+  returned_at TEXT DEFAULT '',
   close_reason TEXT DEFAULT '',
   withdrawn INTEGER NOT NULL DEFAULT 0, withdraw_reason TEXT DEFAULT '',
   created_date TEXT NOT NULL);

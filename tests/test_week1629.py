@@ -122,7 +122,8 @@ class Week1629Tests(
     def setUp(self):
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 1, 11)))
+        self.today = date(2027, 1, 11)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
 
     def tearDown(self):
         os.unlink(self.db)

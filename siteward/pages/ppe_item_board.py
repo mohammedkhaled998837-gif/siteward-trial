@@ -30,6 +30,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _ppe_item_share
 from .common import Connection, Fields, Files, Response, esc
@@ -74,7 +75,9 @@ class PpeItemBoardMixin(BoardCommonMixin):
             "ORDER BY p.issued_date, p.id"
         ).fetchall()
         for row in rows:
-            item = items.setdefault(str(row["item"]), _Item(str(row["item"])))
+            item = items.setdefault(
+                identity_key(str(row["item"])), _Item(str(row["item"]))
+            )
             if asof is not None and row["issued_date"] > asof.isoformat():
                 item.after += 1
                 continue
@@ -89,11 +92,13 @@ class PpeItemBoardMixin(BoardCommonMixin):
                 item.returned += 1
                 continue
             item.live += 1
-            item.workers.add(str(row["worker_name"] or row["employee_id"]))
-            item.sites.add(str(row["site_name"] or "no site recorded"))
-            item.issuers.add(str(row["issued_by"]))
+            item.workers.add(
+                identity_key(str(row["worker_name"] or row["employee_id"]))
+            )
+            item.sites.add(identity_key(str(row["site_name"] or "no site recorded")))
+            item.issuers.add(identity_key(str(row["issued_by"])))
             if row["specification"]:
-                item.specs.add(str(row["specification"]))
+                item.specs.add(identity_key(str(row["specification"])))
             due = due_date(row)
             if not item.next_due or due < item.next_due:
                 item.next_due = due

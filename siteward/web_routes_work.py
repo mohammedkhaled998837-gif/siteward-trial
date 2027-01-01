@@ -259,6 +259,11 @@ def work_routes(
         ),
         (r"^/lone-workers/(\d+)/close$", app.lone_worker_close, None),
         (
+            r"^/lone-workers/(\d+)/correct-contact$",
+            app.lone_worker_correct_contact,
+            None,
+        ),
+        (
             r"^/lone-workers/(\d+)/(withdraw|restore)$",
             app.lone_worker_withdraw,
             None,

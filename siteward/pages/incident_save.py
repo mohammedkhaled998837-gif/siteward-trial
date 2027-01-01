@@ -3,15 +3,18 @@
 from typing import TYPE_CHECKING
 
 from .. import forms as formlib
-from .. import rules, store
+from .. import store
 from .common import Connection, Fields
 from .control_chars import first_control_char
 from .incident_ended import ended_company_case_error
 from .incident_persist import IncidentPersistMixin
+from .incident_save_checks import IncidentSaveChecksMixin
 from .incident_validate import IncidentValidateMixin
 
 
-class IncidentSaveMixin(IncidentValidateMixin, IncidentPersistMixin):
+class IncidentSaveMixin(
+    IncidentSaveChecksMixin, IncidentValidateMixin, IncidentPersistMixin
+):
     if TYPE_CHECKING:
         # Provided by the corrections/inspections mixins in the
         # combined app class; declared here so this module checks on
@@ -257,6 +260,75 @@ class IncidentSaveMixin(IncidentValidateMixin, IncidentPersistMixin):
         incident_ok = bool(incident_date) and self.valid_date(incident_date)
         if incident_date and not incident_ok:
             errors.append(f"Incident date '{incident_date}' is not a valid date.")
+        if incident_id is not None and incident_ok:
+            # Moving the incident later must not strand a live
+            # follow-up due or done before the incident that
+            # raised it; follow-up entry and correction already
+            # refuse those dates by name. An edit leaving the
+            # date alone still records.
+            stored = conn.execute(
+                "SELECT incident_date FROM incidents WHERE id=?",
+                (incident_id,),
+            ).fetchone()
+            if stored is not None and incident_date != stored["incident_date"]:
+                for item in conn.execute(
+                    "SELECT followup_id, due_date, done_date "
+                    "FROM incident_followups WHERE incident_id=? "
+                    "AND withdrawn=0 ORDER BY followup_id",
+                    (incident_id,),
+                ):
+                    if item["due_date"] < incident_date:
+                        errors.append(
+                            f"Follow-up {item['followup_id']} due_date "
+                            f"{item['due_date']} is before the incident "
+                            f"date {incident_date}; a follow-up cannot "
+                            "fall due before the incident happened. "
+                            "Nothing was saved. Correct the follow-up "
+                            "or the incident date."
+                        )
+                    if item["done_date"] and item["done_date"] < incident_date:
+                        errors.append(
+                            f"Follow-up {item['followup_id']} done_date "
+                            f"{item['done_date']} is before the incident "
+                            f"date {incident_date}; there was nothing "
+                            "to follow up yet. Nothing was saved. "
+                            "Correct the follow-up or the incident date."
+                        )
+                # The same stranding through a linked corrective
+                # action: action entry and correction refuse a due
+                # date before the incident it answers, and an action
+                # cannot close before that incident either, so
+                # moving the incident later past either date is
+                # refused naming the action, as observation
+                # correction already refuses it. Withdrawn actions
+                # count too: restoring one does not recheck its due
+                # date against the incident.
+                for action in conn.execute(
+                    "SELECT title, due_date, closed_date FROM actions "
+                    "WHERE incident_id=? ORDER BY id",
+                    (incident_id,),
+                ):
+                    if str(action["due_date"]) < incident_date:
+                        errors.append(
+                            f"Incident date {incident_date} is after "
+                            f"corrective action '{action['title']}' is "
+                            f"due {action['due_date']}; an action "
+                            "cannot be due before the incident it "
+                            "answers, so nothing was saved. Correct "
+                            "the action or the incident date."
+                        )
+                    elif (
+                        action["closed_date"]
+                        and str(action["closed_date"]) < incident_date
+                    ):
+                        errors.append(
+                            f"Incident date {incident_date} is after "
+                            f"corrective action '{action['title']}' "
+                            f"was closed {action['closed_date']}; an "
+                            "action cannot close before the incident "
+                            "it answers, so nothing was saved. "
+                            "Correct the action or the incident date."
+                        )
 
         def dated(label: str, value: str, relation: str) -> None:
             if not value:
@@ -278,6 +350,21 @@ class IncidentSaveMixin(IncidentValidateMixin, IncidentPersistMixin):
 
         dated("Date learned", f.get("learned_date", "").strip(), "after")
         dated("Date completed", f.get("completed_date", "").strip(), "after")
+        learned_date = f.get("learned_date", "").strip()
+        completed_date = f.get("completed_date", "").strip()
+        if (
+            learned_date
+            and completed_date
+            and self.valid_date(learned_date)
+            and self.valid_date(completed_date)
+            and completed_date < learned_date
+        ):
+            errors.append(
+                f"Date completed {completed_date} is before the date "
+                f"learned {learned_date}; the form cannot be completed "
+                "before the case was learned of. Nothing was saved. "
+                "Correct the date that is wrong."
+            )
         dated("Hire date", pick("hire_date", "hire_date"), "before")
         dob = pick("date_of_birth", "date_of_birth")
         dated("Date of birth", dob, "before")
@@ -326,73 +413,9 @@ class IncidentSaveMixin(IncidentValidateMixin, IncidentPersistMixin):
             )
             if problem:
                 errors.append(problem)
-        # One whole-number guard per part: a superscript digit
-        # passes isdigit() but int() raises on it, and Arabic-Indic
-        # digits are stored in the canonical HH:MM spelling, never
-        # verbatim.
-        times: dict[str, str] = {}
-        for field, label in (
-            ("incident_time", "Time of incident"),
-            ("time_began_work", "Time work began"),
-        ):
-            raw = f.get(field, "").strip()
-            times[field] = ""
-            if not raw:
-                continue
-            parts = raw.split(":")
-            canonical = [formlib.canonical_whole_number(part) for part in parts]
-            ok = (
-                len(parts) == 2
-                and all(c is not None for c in canonical)
-                and len(parts[1]) == 2
-                and len((canonical[0] or "").lstrip("0") or "0") <= 2
-                and 0 <= int(canonical[0] or "0") <= 23
-                and 0 <= int(canonical[1] or "0") <= 59
-            )
-            if not ok:
-                errors.append(
-                    f"{label} '{raw}' is not a time of day "
-                    "(HH:MM, 00:00-23:59); nothing was saved."
-                )
-            else:
-                times[field] = (
-                    f"{int(canonical[0] or '0'):02d}:{int(canonical[1] or '0'):02d}"
-                )
-        restricted = flags["restricted"] or restriction_days > 0
-        # Closed choice lists, read as typed: a value the form
-        # never offered (banana, EATING, a VT-padded eating) used
-        # to be stored verbatim and ignored by the decision, so
-        # the case froze a bogus choice with no effect; the
-        # injury/illness type was refused without naming what was
-        # typed. Empty is none (required for the type); anything
-        # else not offered is refused by name.
-        for field, label, offered in (
-            ("case_type", "Injury/illness type", rules.CASE_TYPES),
-            (
-                "work_related_exception",
-                "Work-related exception",
-                rules.WORK_RELATED_EXCEPTIONS,
-            ),
-            (
-                "special_criterion",
-                "Special recording criterion",
-                rules.SPECIAL_CRITERIA,
-            ),
-        ):
-            typed = f.get(field, "")
-            if field == "case_type" and not typed:
-                errors.append("Choose a valid injury/illness type.")
-            elif typed and typed not in offered:
-                bad = first_control_char(typed)
-                shown = f"U+{ord(bad):04X}" if bad else f"'{typed}'"
-                tail = (
-                    "choose from the list. Nothing was saved."
-                    if field == "case_type"
-                    else "choose from the list or leave it empty. Nothing was saved."
-                )
-                errors.append(
-                    f"{label} {shown} is not one of the choices offered; {tail}"
-                )
+        times, restricted = self._incident_times_choices(
+            f, errors, pick, flags, restriction_days
+        )
         if errors:
             return None, errors
         return self._persist_incident(

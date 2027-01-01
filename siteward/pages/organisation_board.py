@@ -30,6 +30,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _organisation_share
 from .common import Connection, Fields, Files, Response, esc
@@ -75,10 +76,12 @@ class OrganisationBoardMixin(BoardCommonMixin):
             "ORDER BY v.induction_date, v.id"
         ):
             name = str(row["organisation"])
-            org = orgs.get(name)
+            # One organisation respelled with different case or
+            # spacing is the same row; first spelling stays its name.
+            org = orgs.get(identity_key(name))
             if org is None:
                 org = _Organisation(name)
-                orgs[name] = org
+                orgs[identity_key(name)] = org
             day = str(row["induction_date"])[:10]
             if asof is not None and day > asof.isoformat():
                 org.after += 1
@@ -109,10 +112,10 @@ class OrganisationBoardMixin(BoardCommonMixin):
                 org.escorted += 1
             elif row["escort"] == "unescorted":
                 org.unescorted += 1
-            org.visitors.add(str(row["visitor_name"]))
-            org.sites.add(str(row["site_name"]))
-            org.hosts.add(str(row["host_name"]))
-            org.inductors.add(str(row["inductor"]))
+            org.visitors.add(identity_key(str(row["visitor_name"])))
+            org.sites.add(identity_key(str(row["site_name"])))
+            org.hosts.add(identity_key(str(row["host_name"])))
+            org.inductors.add(identity_key(str(row["inductor"])))
             org.latest_id = str(row["induction_id"])
             org.latest_state = state
             org.latest_date = day

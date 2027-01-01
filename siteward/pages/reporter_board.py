@@ -10,12 +10,16 @@ not named and is never merged into a person. No deadline,
 frequency or reporter quota is prescribed, so none is assumed.
 The board is read at an as-of date the manager enters and
 nothing is preselected. Per reporter as recorded it shows live
-reports reported by then split by kind, converted and open,
-the converted share in Decimal and undefined when there is no
-live report, the sites covered, and the oldest open report
+reports reported by then split by kind, converted by then
+(a conversion counts from the day its action was created,
+never before) and open, the converted share in Decimal and
+undefined when there is
+no live report, the sites covered, and the oldest open report
 named with its age. Withdrawn reports and reports dated after
 the entered date are counted apart and enter no live count; a
-reporter with no live report by then is named. Recording,
+reporter with no live report by then is named. A reporter typed
+respelled (case or spacing) is the same reporter and counts once
+under the first recorded spelling. Recording,
 correcting, converting, withdrawing, or restoring a report on
 the hazard screens moves the board.
 """
@@ -25,6 +29,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -59,15 +64,17 @@ class ReporterBoardMixin(BoardCommonMixin):
     ) -> list[_Reporter]:
         people: dict[str, _Reporter] = {}
         for row in conn.execute(
-            "SELECT h.*, s.name AS site_name FROM hazard_reports h "
+            "SELECT h.*, s.name AS site_name, "
+            "a.created_date AS converted_on FROM hazard_reports h "
             "JOIN sites s ON s.id=h.site_id "
+            "LEFT JOIN actions a ON a.id=h.action_id "
             "ORDER BY h.reported_date, h.id"
         ):
             name = str(row["reporter"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Reporter(name)
-                people[name] = person
+                people[identity_key(name)] = person
             if asof is not None and str(row["reported_date"]) > asof.isoformat():
                 person.after += 1
                 continue
@@ -79,8 +86,11 @@ class ReporterBoardMixin(BoardCommonMixin):
                 person.near_misses += 1
             else:
                 person.hazards += 1
-            person.sites.add(str(row["site_name"]))
-            if row["action_id"]:
+            person.sites.add(identity_key(str(row["site_name"])))
+            converted_on = str(row["converted_on"] or "")[:10]
+            if row["action_id"] and (
+                asof is None or not converted_on or converted_on <= asof.isoformat()
+            ):
                 person.converted += 1
             elif not person.oldest_open_id:
                 person.oldest_open_id = str(row["report_id"])
@@ -121,7 +131,8 @@ class ReporterBoardMixin(BoardCommonMixin):
             "<p>Near-miss and hazard reports per reporter as "
             "recorded, from the <a href='/hazards'>hazard "
             "register</a>: live reports reported by the date you "
-            "enter, split by kind, converted and open, sites "
+            "enter, split by kind, converted by that date and "
+            "open, sites "
             "covered, and the oldest open report. A blank "
             "reporter reads not named and is never merged into a "
             "person. No reporting deadline or reporter quota is "

@@ -40,6 +40,9 @@ class ItaAllMixin(PageMixin):
     def _summary_row(self, conn: Connection, site_id: int, year: int) -> Row | None:
         raise NotImplementedError
 
+    def _imported_hours(self, conn: Connection, site: Row, year: int) -> object:
+        raise NotImplementedError
+
     def ita_300a_all(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
     ) -> Response:
@@ -61,7 +64,9 @@ class ItaAllMixin(PageMixin):
             totals = summary_totals(
                 self.log_cases(conn, f"{year}-01-01", f"{year}-12-31", site)
             )
-            for error in formlib.stale_certification_errors(summary, totals):
+            for error in formlib.stale_certification_errors(
+                summary, totals, self._imported_hours(conn, site, year)
+            ):
                 errors.append(f"{site['name']}: {error}")
         if errors or not sites:
             return self.html(

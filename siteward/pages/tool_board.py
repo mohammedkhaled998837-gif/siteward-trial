@@ -31,6 +31,7 @@ from .common import (
     Files,
     Response,
     Row,
+    duplicate_id_error,
     esc,
     interval_days_value,
 )
@@ -148,20 +149,19 @@ class ToolBoardMixin(ToolBoardActionsMixin):
             errors.append("tool_id is empty; enter it — it is never filled in for you.")
         site = None
         if site_id.isdigit():
-            site = conn.execute(
-                "SELECT id, name FROM sites WHERE id=?", (site_id,)
-            ).fetchone()
+            site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         if site is None:
             errors.append("site_id is not chosen; choose the site.")
         errors += self._tool_field_errors(values)
-        if (
-            tool_id
-            and conn.execute(
-                "SELECT 1 FROM tools WHERE lower(tool_id)=lower(?)",
-                (tool_id,),
-            ).fetchone()
-        ):
-            errors.append(f"tool ID {tool_id} is already recorded.")
+        if site is not None and self.valid_date(values["in_service_date"]):
+            problem = self.lifecycle_error(site, values["in_service_date"], "tool")
+            if problem:
+                errors.append(problem)
+        duplicate = duplicate_id_error(
+            conn, "tools", "tool_id", tool_id, "Tool ID", "tool"
+        )
+        if duplicate:
+            errors.append(duplicate)
         errors += self._tool_serial_errors(conn, values["serial"])
         if errors:
             return self._tool_page(conn, errors)

@@ -6,6 +6,7 @@ job; ToolBoardMixin inherits this.
 import csv
 import io
 
+from ..importing_common import identity_key
 from .board_equipment_common import (
     equipment_correct_form,
     equipment_detail_forms,
@@ -80,18 +81,21 @@ class ToolBoardActionsMixin(ToolBoardInspectionsMixin):
     ) -> list[str]:
         if not serial:
             return []
-        row = conn.execute(
-            "SELECT tool_id FROM tools WHERE lower(serial)=lower(?) "
-            "AND withdrawn=0 AND id IS NOT ?",
-            (serial, exclude_pk),
-        ).fetchone()
-        if row:
-            return [
-                (
-                    f"serial {serial} is already recorded on live tool "
-                    f"{row[0]}; the same tool is never registered twice."
-                )
-            ]
+        # One serial, one identity: case and whitespace respelling
+        # of a live tool's serial is the same tool, never a second
+        # live record splitting its inspection history.
+        for row in conn.execute(
+            "SELECT tool_id, serial FROM tools WHERE withdrawn=0 "
+            "AND id IS NOT ? ORDER BY id",
+            (exclude_pk,),
+        ):
+            if identity_key(row[1]) == identity_key(serial):
+                return [
+                    (
+                        f"serial {serial} is already recorded on live tool "
+                        f"{row[0]}; the same tool is never registered twice."
+                    )
+                ]
         return []
 
     # -- detail -----------------------------------------------------------
@@ -166,19 +170,38 @@ class ToolBoardActionsMixin(ToolBoardInspectionsMixin):
         values = {k: f.get(k, "").strip() for k in TOOL_FIELDS}
         errors = self._tool_reason_errors(f)
         errors += self._tool_field_errors(values)
+        errors += self._equipment_in_service_errors(
+            conn,
+            record,
+            values["in_service_date"],
+            table="tool_inspections",
+            fk="tool_pk",
+            subject="tool",
+        )
         errors += self._tool_serial_errors(conn, values["serial"], record["id"])
         if errors:
             return self._tool_refusal(record, errors)
+        # 07 is the recorded 7, not a change; compare the number.
+        values["interval_days"] = str(interval_days_value(values["interval_days"]))
         changes = "; ".join(
             f"{k} {record[k]} -> {values[k]}"
             for k in TOOL_FIELDS
             if str(record[k]) != values[k]
         )
+        if not changes:
+            return self._tool_refusal(
+                record,
+                [
+                    (
+                        f"Tool {record['tool_id']} already "
+                        "stands with these values; nothing was changed."
+                    )
+                ],
+            )
         note = self._tool_note(
             record["correction_note"],
             f"Corrected {f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}"
-            + (f" ({changes})" if changes else " (no field changed)"),
+            f"{f['actor'].strip()}: {f['reason'].strip()} ({changes})",
         )
         conn.execute(
             "UPDATE tools SET kind=?, name=?, serial=?, location=?, "
@@ -211,6 +234,37 @@ class ToolBoardActionsMixin(ToolBoardInspectionsMixin):
             errors.append("this tool is not withdrawn.")
         if form == "restore" and record["withdrawn"]:
             errors += self._tool_serial_errors(conn, record["serial"], record["id"])
+            # Restoring brings the tool back live at its site, so
+            # the same site-life rule as recording it applies: a
+            # tool entering service after the site closed
+            # (withdrawn before closure, so closure was not
+            # blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, str(record["in_service_date"]), "tool")
+            if problem:
+                errors.append(problem)
+            # Restoring the tool also revives its standing
+            # inspections, so each binds to the site's life
+            # like recording or restoring that inspection: one
+            # dated after the site closed (tool withdrawn
+            # before closure, so closure was not blocked)
+            # stays out with the tool.
+            for inspection in conn.execute(
+                "SELECT inspected_date FROM tool_inspections "
+                "WHERE tool_pk=? AND withdrawn=0 "
+                "ORDER BY inspected_date",
+                (record["id"],),
+            ):
+                problem = self.lifecycle_error(
+                    site,
+                    str(inspection["inspected_date"]),
+                    "tool inspection",
+                )
+                if problem:
+                    errors.append(problem)
+                    break
         if errors:
             return self._tool_refusal(record, errors)
         note = self._tool_note(
@@ -258,6 +312,7 @@ class ToolBoardActionsMixin(ToolBoardInspectionsMixin):
                 "next_due",
                 "status",
                 "notes",
+                "correction_note",
             ]
         )
         latest = self._tool_latest(conn)
@@ -282,6 +337,7 @@ class ToolBoardActionsMixin(ToolBoardInspectionsMixin):
                     due,
                     label,
                     csv_cell(r["notes"]),
+                    csv_cell(r["correction_note"]),
                 ]
             )
         return self.download("tool-board.csv", out.getvalue())

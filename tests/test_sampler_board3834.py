@@ -7,12 +7,13 @@ program holds no limit and sets no sampling frequency, so the
 sampler is read as recorded and no quota is assumed), as of
 2027-02-10:
 - =Mona3834 <b>Lab</b>: EX1-3834 site A 2027-01-20 silica
-  62/50 over, converted; EX3-3834 site A 2027-01-25 silica
+  62/50 over, converted on 2027-02-25 (after the as-of
+  date, so still over without action on 2027-02-10); EX3-3834 site A 2027-01-25 silica
   50/50 at; EX2-3834 site B 2027-02-01 noise 88/90 under;
   EXW-3834 withdrawn over (apart); EXF-3834 2027-02-15 after
   (apart). Live 3, over 1, at 1, under 1, share 33.33%,
   agents 2, sites 2, highest EX1-3834 124.00%, over without
-  action 0, latest EX2-3834 on 2027-02-01, 9 days before.
+  action 1, latest EX2-3834 on 2027-02-01, 9 days before.
 - Omar3834: EX4-3834 site A 2027-01-30 silica 60/50 over, no
   action; EX5-3834 site A 2027-02-05 silica 40/50 under.
   Live 2, over 1, under 1, share 50.00%, agents 1, sites 1,
@@ -21,7 +22,7 @@ sampler is read as recorded and no quota is assumed), as of
 - Sara3834: only withdrawn EX6-3834 (apart). Live 0, share
   undefined, no live sample by then.
 Totals: samplers 3, samples 5, over 2, at 1, under 2, over
-share 40.00%, over without action 1, withdrawn 2, after
+share 40.00%, over without action 2, withdrawn 2, after
 as-of 1. CSV header + 3 rows, asof in every row, formula
 sampler escaped. Adding an under-limit Omar3834 sample on
 the exposure screen moves the board: samples 6, over share
@@ -174,7 +175,7 @@ class SamplerBoard3834Tests(unittest.TestCase):
             "at limit: 1",
             "under limit: 2",
             "over share: 40.00%",
-            "over without action: 1",
+            "over without action: 2",
             "withdrawn samples: 2",
             "after as-of: 1",
             "33.33%",

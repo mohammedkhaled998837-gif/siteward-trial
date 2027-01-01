@@ -220,6 +220,7 @@ class ReportsIssuedMixin(ReportsBaseMixin):
                 if previous
                 else ""
             ),
+            on=self.today_fn(),
         )
         return cur.lastrowid, []
 
@@ -389,5 +390,7 @@ class ReportsIssuedMixin(ReportsBaseMixin):
             "WHERE id=? AND withdrawn=0",
             (reason, report_id),
         )
-        store.audit(conn, "issued report", report_id, "withdrawn", reason)
+        store.audit(
+            conn, "issued report", report_id, "withdrawn", reason, on=self.today_fn()
+        )
         return self.redirect(f"/reports/issued/{report_id}")

@@ -20,10 +20,11 @@ from .equipment_common import BASES as BASES
 from .equipment_common import IMPORT_COLUMNS as IMPORT_COLUMNS
 from .equipment_common import _parse_date as _parse_date
 from .equipment_common import _validate_item as _validate_item
+from .equipment_common import equipment_site as equipment_site
 from .equipment_common import equipment_state as equipment_state
 from .equipment_import import EquipmentImportMixin
 from .equipment_inspections import EquipmentInspectionsMixin
-from .equipment_lifecycle import EquipmentLifecycleMixin
+from .equipment_lifecycle import EquipmentLifecycleMixin, correct_return_form
 
 
 class EquipmentMixin(
@@ -69,6 +70,16 @@ class EquipmentMixin(
                     "<input name='returned_date' placeholder='returned YYYY-MM-DD'>"
                     "<input name='note' placeholder='return note'>"
                     "<button>Return</button></form>"
+                    f"<form method='post' "
+                    f"action='/equipment/{item['id']}/correct-assignment'>"
+                    f"<input name='employee_id' "
+                    f"value='{esc(assignment['employee_id'])}' "
+                    "placeholder='correct employee ID'>"
+                    f"<input name='assigned_date' "
+                    f"value='{esc(assignment['assigned_date'])}' "
+                    "placeholder='assigned YYYY-MM-DD'>"
+                    "<input name='reason' placeholder='correction reason'>"
+                    "<button>Correct assignment</button></form>"
                 )
             elif not item["retired_reason"]:
                 assign_html = (
@@ -77,6 +88,7 @@ class EquipmentMixin(
                     "<input name='assigned_date' placeholder='assigned YYYY-MM-DD'>"
                     "<button>Assign</button></form>"
                 )
+            assign_html += correct_return_form(conn, item)
             history = conn.execute(
                 "SELECT * FROM equipment_inspections WHERE item_id=? "
                 "ORDER BY inspection_date, id",
@@ -87,6 +99,11 @@ class EquipmentMixin(
                 f"{esc(h['inspector'])}"
                 + (f" — {esc(h['notes'])}" if h["notes"] else "")
                 + (
+                    f" <i>corrected: {esc(h['correction_note'])}</i>"
+                    if h["correction_note"]
+                    else ""
+                )
+                + (
                     f" <i>void: {esc(h['void_reason'])}</i>"
                     f"<form method='post' action='/equipment/inspection/"
                     f"{h['id']}/restore'><input name='reason' "
@@ -94,11 +111,39 @@ class EquipmentMixin(
                     "<button>Restore inspection</button></form>"
                     if h["void_reason"]
                     else f"<form method='post' action='/equipment/inspection/"
+                    f"{h['id']}/correct-inspector'>"
+                    "<input name='inspector' "
+                    "placeholder='correct inspector name'>"
+                    f"<input name='inspection_date' "
+                    f"value='{esc(h['inspection_date'])}' "
+                    "placeholder='inspection YYYY-MM-DD'>"
+                    "<select name='result' required>"
+                    "<option value=''>— result —</option>"
+                    f"<option value='pass'"
+                    f"{' selected' if h['result'] == 'pass' else ''}>pass</option>"
+                    f"<option value='fail'"
+                    f"{' selected' if h['result'] == 'fail' else ''}>"
+                    "fail — out of service</option></select>"
+                    f"<input name='notes' value='{esc(h['notes'])}' "
+                    "placeholder='notes / defect found'>"
+                    "<input name='reason' placeholder='correction reason'>"
+                    "<button>Correct inspection</button></form>"
+                    f"<form method='post' action='/equipment/inspection/"
                     f"{h['id']}/void'><input name='reason' "
                     "placeholder='void reason'><button>Void</button></form>"
                 )
                 + "</div>"
                 for h in history
+            )
+            corrections = conn.execute(
+                "SELECT event_date, detail FROM audit_log WHERE "
+                "entity='equipment' AND entity_id=? AND event='corrected' "
+                "ORDER BY event_date, id",
+                (item["item_id"],),
+            ).fetchall()
+            history_html += "".join(
+                f"<div>corrected {esc(c['event_date'])}: {esc(c['detail'])}</div>"
+                for c in corrections
             )
             basis_text = (
                 "before each use"
@@ -127,13 +172,24 @@ class EquipmentMixin(
                 "<button>Record inspection</button></form>"
                 + history_html
                 + f"<form method='post' action='/equipment/{item['id']}/correct'>"
+                f"<input name='kind' value='{esc(item['kind'])}' "
+                "placeholder='kind'>"
+                f"<input name='description' value='{esc(item['description'])}' "
+                "placeholder='description'>"
                 "<select name='basis'><option value=''>— basis —</option>"
-                "<option value='each_use'>before each use</option>"
-                "<option value='days'>every N days</option></select>"
-                "<input name='interval_days' placeholder='interval days'>"
-                "<input name='site' placeholder='site'>"
+                f"<option value='each_use'"
+                f"{' selected' if item['basis'] == 'each_use' else ''}>"
+                "before each use</option>"
+                f"<option value='days'"
+                f"{' selected' if item['basis'] == 'days' else ''}>"
+                "every N days</option></select>"
+                f"<input name='interval_days' "
+                f"value='{esc(item['interval_days'] or '')}' "
+                "placeholder='interval days'>"
+                f"<input name='site' value='{esc(item['site'])}' "
+                "placeholder='site'>"
                 "<input name='reason' placeholder='correction reason'>"
-                "<button>Correct basis/site</button></form>"
+                "<button>Correct item</button></form>"
                 + (
                     f"<form method='post' action='/equipment/{item['id']}/restore'>"
                     "<input name='reason' placeholder='restore reason'>"
@@ -195,6 +251,14 @@ class EquipmentMixin(
             for r in conn.execute("SELECT item_id FROM equipment_items")
         }
         errors, cleaned = _validate_item(f, existing)
+        if not errors:
+            problem = self.lifecycle_error(
+                equipment_site(conn, cleaned["site"]),
+                self.today_fn().isoformat(),
+                "equipment registration",
+            )
+            if problem:
+                errors.append(problem)
         if errors:
             return self._refuse(errors)
         conn.execute(
@@ -210,6 +274,11 @@ class EquipmentMixin(
             ),
         )
         store.audit(
-            conn, "equipment", cleaned["item_id"], "registered", cleaned["kind"]
+            conn,
+            "equipment",
+            cleaned["item_id"],
+            "registered",
+            cleaned["kind"],
+            on=self.today_fn(),
         )
         return self.redirect("/equipment")

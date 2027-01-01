@@ -37,7 +37,7 @@ class SuperscriptWholeNumbers(QuarterBase):
         status, _h, body = self.c.request("GET", "/reports?site=" + quote("²"))
         self.assertFalse(status.startswith("500"), status)
         self.assertIn("²", body)
-        self.assertIn("is not a site", body)
+        self.assertIn("does not exist", body)
 
     def test_year_superscript_site_refused_named_not_500(self):
         status, _h, body = self.c.request("GET", "/year?site=" + quote("²"))

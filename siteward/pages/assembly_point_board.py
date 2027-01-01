@@ -25,6 +25,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -69,10 +70,10 @@ class AssemblyPointBoardMixin(BoardCommonMixin):
             "JOIN sites s ON s.id=d.site_id ORDER BY d.drill_date, d.id"
         ):
             name = str(row["assembly_point"])
-            point = points.get(name)
+            point = points.get(identity_key(name))
             if point is None:
                 point = _Point(name)
-                points[name] = point
+                points[identity_key(name)] = point
             if asof is not None and str(row["drill_date"]) > asof.isoformat():
                 point.after += 1
                 continue
@@ -86,10 +87,10 @@ class AssemblyPointBoardMixin(BoardCommonMixin):
                 point.fully += 1
             point.expected += expected
             point.accounted += accounted
-            point.sites.add(str(row["site_name"]))
-            point.kinds.add(str(row["kind"]))
-            point.conductors.add(str(row["conducted_by"]))
-            point.scenarios.add(str(row["scenario"]))
+            point.sites.add(identity_key(str(row["site_name"])))
+            point.kinds.add(identity_key(str(row["kind"])))
+            point.conductors.add(identity_key(str(row["conducted_by"])))
+            point.scenarios.add(identity_key(str(row["scenario"])))
             point.latest_date = str(row["drill_date"])
             point.latest_id = str(row["drill_id"])
             seconds = int(row["evacuation_seconds"])

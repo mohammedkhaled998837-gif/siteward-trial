@@ -13,97 +13,48 @@ chart carry that flag. The critical-lift threshold percent
 has no federal value, so the manager enters it per plan.
 """
 
-import csv
-import io
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from collections.abc import Callable
+from decimal import Decimal
+from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row
-from .drills_actions import csv_cell
-from .lifts_checklist import LiftChecklistMixin, checklist_pending, pending_gate_error
+from .. import importing
+from .common import Connection, Fields, Response, Row
+from .lifts_figures import (
+    chart_error,
+    identical_lift_error,
+    lift_candidate,
+    lift_critical,
+    lift_numbers,
+    lift_percent,
+    lift_ratio,
+    lift_status,
+    parse_positive,
+    percent_text,
+    threshold_errors,
+    threshold_text,
+)
+from .lifts_lifecycle import LiftsLifecycleMixin
 
+__all__ = [
+    "LiftsActionsMixin",
+    "chart_error",
+    "identical_lift_error",
+    "lift_candidate",
+    "lift_critical",
+    "lift_numbers",
+    "lift_percent",
+    "lift_ratio",
+    "lift_status",
+    "parse_positive",
+    "percent_text",
+    "threshold_errors",
+    "threshold_text",
+]
 
-def lift_ratio(plan: Row) -> Decimal:
-    """Exact percent of chart; flags follow this, not the
-    rounded percent shown (75.004% is above 75)."""
-    load = Decimal(plan["load_weight"])
-    capacity = Decimal(plan["chart_capacity"])
-    with localcontext() as ctx:
-        ctx.prec = 50
-        return load * 100 / capacity
-
-
-def lift_percent(plan: Row) -> Decimal:
-    with localcontext() as ctx:
-        ctx.prec = 50
-        return lift_ratio(plan).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-
-def percent_text(pct: Decimal) -> str:
-    """Percent for display, rounded half-up like every board
-    share (0.625% prints 0.63%, never half-even 0.62%)."""
-    return f"{pct.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}%"
-
-
-def lift_status(plan: Row) -> str:
-    if plan["withdrawn"]:
-        return "withdrawn"
-    if plan["completed_date"]:
-        return "completed"
-    if plan["approved_by"]:
-        return "approved"
-    return "planned"
-
-
-def lift_critical(plan: Row) -> bool:
-    return lift_ratio(plan) >= Decimal(plan["critical_threshold_percent"])
+identity_key = cast(Callable[[object], str], importing.identity_key)
 
 
-def threshold_text(plan: Row) -> str:
-    """Entered threshold at two places when that is exact
-    (75 -> 75.00); a threshold entered with more places
-    (75.555) prints as entered, never rounded into a
-    different threshold. A stored value that cannot be
-    quantized at two places (a huge exponent such as 1E+30,
-    reachable only by editing the database directly) also
-    prints as entered instead of raising."""
-    entered = str(plan["critical_threshold_percent"])
-    try:
-        value = Decimal(entered)
-        quantized = value.quantize(Decimal("0.01"))
-    except InvalidOperation:
-        return entered
-    return str(quantized) if quantized == value else entered
-
-
-def parse_positive(field: str, value: str) -> tuple[Decimal | None, str]:
-    """A positive Decimal as entered, or a named refusal."""
-    if not value:
-        return None, f"{field} is empty; enter it — it is never filled in for you."
-    try:
-        number = Decimal(value)
-    except InvalidOperation:
-        return None, f"{field} '{value}' is not a number; enter it as measured."
-    digits = len(value.replace(".", "").replace("-", "").lstrip("0"))
-    if not number.is_finite() or number <= 0 or digits > 18:
-        return None, (
-            f"{field} '{value}' is not a positive number that can be "
-            "shown; enter it as measured."
-        )
-    return number, ""
-
-
-def chart_error(load: Decimal, capacity: Decimal, unit: str) -> str:
-    if load <= capacity:
-        return ""
-    return (
-        f"load_weight {load} {unit} exceeds the chart_capacity "
-        f"{capacity} {unit} at the entered radius; 29 CFR "
-        "1926.1417(o)(1) does not allow operating in excess of "
-        "the rated capacity, so this plan is not recorded."
-    )
-
-
-class LiftsActionsMixin(LiftChecklistMixin):
+class LiftsActionsMixin(LiftsLifecycleMixin):
     # LiftsMixin provides these; declared for the type checker.
     def _lift_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
@@ -111,117 +62,29 @@ class LiftsActionsMixin(LiftChecklistMixin):
     def _lift_refusal(self, plan: Row, errors: list[str]) -> Response:
         raise NotImplementedError
 
-    def _lift_action(self, conn: Connection, plan: Row, f: Fields) -> Response:
-        form = f.get("form", "")
-        status = lift_status(plan)
-        if form in ("withdraw", "restore"):
-            return self._lift_withdraw(conn, plan, f, form)
-        if form == "approve":
-            return self._lift_approve(conn, plan, f, status)
-        if form == "complete":
-            return self._lift_complete(conn, plan, f, status)
-        if form == "correct":
-            return self._lift_correct(conn, plan, f, status)
-        if form.startswith("checklist_"):
-            return self._checklist_action(conn, plan, f, status)
-        return self._lift_refusal(plan, [f"Unknown form '{form}'."])
-
-    def _lift_event_errors(self, f: Fields, date_field: str) -> list[str]:
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k in ("reason", "actor", date_field)
-            if not f.get(k, "").strip()
-        ]
-        value = f.get(date_field, "").strip()
-        if value and not self.valid_date(value):
-            errors.append(f"{date_field} '{value}' is not a valid YYYY-MM-DD date.")
-        future = self.future_event_date_error(value, date_field)
-        if future:
-            errors.append(future)
-        return errors
-
-    def _lift_approve(
-        self, conn: Connection, plan: Row, f: Fields, status: str
-    ) -> Response:
-        if status != "planned":
-            return self._lift_refusal(
-                plan,
-                [
-                    (
-                        f"Plan {plan['plan_id']} is already {status}; "
-                        "only a planned lift is approved."
-                    )
-                ],
-            )
-        approved_by = f.get("approved_by", "").strip()
-        approved_date = f.get("approved_date", "").strip()
-        errors = []
-        if not approved_by:
-            errors.append(
-                "approved_by is empty; name the lift director who approved this plan."
-            )
-        if not approved_date:
-            errors.append("approved_date is empty; enter it.")
-        elif not self.valid_date(approved_date):
-            errors.append(
-                f"approved_date '{approved_date}' is not a valid YYYY-MM-DD date."
-            )
-        pending = checklist_pending(conn, int(plan["id"]))
-        if pending:
-            errors.append(pending_gate_error(pending))
-        if errors:
-            return self._lift_refusal(plan, errors)
-        conn.execute(
-            "UPDATE lift_plans SET approved_by=?, approved_date=? WHERE id=?",
-            (approved_by, approved_date, plan["id"]),
+    def _checklist_decided_after_error(
+        self, conn: Connection, plan: Row, day: str, field: str
+    ) -> str | None:
+        # Approval and completion rest on the decided checklist:
+        # neither can be dated before a live item was marked done
+        # or not applicable (the day typed one early at sign-off).
+        # A withdrawn item's decision is not live and does not count.
+        if not self.valid_date(day):
+            return None
+        row = conn.execute(
+            "SELECT item_id, checked_date FROM lift_checklist_items "
+            "WHERE plan_pk=? AND withdrawn=0 AND checked_date>? "
+            "ORDER BY checked_date, id LIMIT 1",
+            (plan["id"], day),
+        ).fetchone()
+        if row is None:
+            return None
+        return (
+            f"{field} {day} is before checklist item {row['item_id']} "
+            f"was decided on {row['checked_date']}; a plan is not "
+            "approved or recorded complete before its pre-lift "
+            "checks were decided."
         )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def _lift_complete(
-        self, conn: Connection, plan: Row, f: Fields, status: str
-    ) -> Response:
-        if status == "planned":
-            return self._lift_refusal(
-                plan,
-                [
-                    (
-                        f"Plan {plan['plan_id']} is not approved; a named "
-                        "lift director approves it before the lift is "
-                        "recorded complete."
-                    )
-                ],
-            )
-        if status != "approved":
-            return self._lift_refusal(
-                plan,
-                [f"Plan {plan['plan_id']} is already {status}."],
-            )
-        completed_date = f.get("completed_date", "").strip()
-        actor = f.get("actor", "").strip()
-        errors = []
-        if not completed_date:
-            errors.append("completed_date is empty; enter it.")
-        elif not self.valid_date(completed_date):
-            errors.append(
-                f"completed_date '{completed_date}' is not a valid YYYY-MM-DD date."
-            )
-        elif completed_date < plan["approved_date"]:
-            errors.append(
-                f"completed_date {completed_date} is before the "
-                f"approval date {plan['approved_date']}."
-            )
-        if not actor:
-            errors.append("actor is empty; enter who recorded completion.")
-        pending = checklist_pending(conn, int(plan["id"]))
-        if pending:
-            errors.append(pending_gate_error(pending))
-        if errors:
-            return self._lift_refusal(plan, errors)
-        conn.execute(
-            "UPDATE lift_plans SET completed_date=?, completed_by=? WHERE id=?",
-            (completed_date, actor, plan["id"]),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
 
     def _lift_correct(
         self, conn: Connection, plan: Row, f: Fields, status: str
@@ -249,11 +112,48 @@ class LiftsActionsMixin(LiftChecklistMixin):
             over = chart_error(load, capacity, plan["weight_unit"])
             if over:
                 errors.append(over)
+        planned_date = f.get("planned_date", "").strip() or str(plan["planned_date"])
+        if not self.valid_date(planned_date):
+            errors.append(
+                f"planned_date '{planned_date}' is not a valid YYYY-MM-DD date."
+            )
+        else:
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (plan["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, planned_date, "lift plan")
+            if problem:
+                errors.append(problem)
+        if (
+            not errors
+            and load is not None
+            and capacity is not None
+            and load == Decimal(plan["load_weight"])
+            and capacity == Decimal(plan["chart_capacity"])
+            and planned_date == plan["planned_date"]
+        ):
+            errors.append(
+                f"Plan {plan['plan_id']} already stands with load "
+                f"{plan['load_weight']} on chart "
+                f"{plan['chart_capacity']} planned "
+                f"{plan['planned_date']}; nothing was changed and "
+                "the approval stands."
+            )
+        if not errors and load is not None and capacity is not None:
+            identical = identical_lift_error(
+                conn,
+                lift_candidate(plan, planned_date=planned_date),
+                lift_numbers(plan, load_weight=load, chart_capacity=capacity),
+                int(plan["id"]),
+            )
+            if identical:
+                errors.append(identical)
         if errors or load is None or capacity is None:
             return self._lift_refusal(plan, errors)
         note = (
             f"load_weight {plan['load_weight']} -> {load}, "
-            f"chart_capacity {plan['chart_capacity']} -> {capacity} "
+            f"chart_capacity {plan['chart_capacity']} -> {capacity}, "
+            f"planned_date {plan['planned_date']} -> {planned_date} "
             f"on {f.get('event_date', '').strip()} by "
             f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
         )
@@ -263,94 +163,306 @@ class LiftsActionsMixin(LiftChecklistMixin):
         # approval was for the figures as first entered.
         conn.execute(
             "UPDATE lift_plans SET load_weight=?, chart_capacity=?, "
-            "approved_by='', approved_date='', correction_note=? WHERE id=?",
-            (str(load), str(capacity), note, plan["id"]),
+            "planned_date=?, approved_by='', approved_date='', "
+            "correction_note=? WHERE id=?",
+            (str(load), str(capacity), planned_date, note, plan["id"]),
         )
         return self.redirect(f"/lifts/{plan['id']}")
 
-    def _lift_withdraw(
-        self, conn: Connection, plan: Row, f: Fields, form: str
+    def _lift_correct_approved_date(
+        self, conn: Connection, plan: Row, f: Fields, status: str
     ) -> Response:
-        status = lift_status(plan)
-        if form == "withdraw" and status == "completed":
+        # A mistyped approval date is corrected on its own, under
+        # the same guards as approving: a happened sign-off inside
+        # the site's life, never before a decided checklist item,
+        # and never after a recorded completion it approved.
+        if status == "withdrawn":
             return self._lift_refusal(
                 plan,
-                [f"Plan {plan['plan_id']} is completed; it is not withdrawn."],
+                [f"Plan {plan['plan_id']} is withdrawn; restore it first."],
             )
-        if form == "withdraw" and status == "withdrawn":
+        if not plan["approved_by"]:
             return self._lift_refusal(
-                plan, [f"Plan {plan['plan_id']} is already withdrawn."]
-            )
-        if form == "restore" and status != "withdrawn":
-            return self._lift_refusal(
-                plan, [f"Plan {plan['plan_id']} is not withdrawn."]
+                plan,
+                [
+                    (
+                        f"Plan {plan['plan_id']} is not approved yet; "
+                        "there is no approval date to correct."
+                    )
+                ],
             )
         errors = self._lift_event_errors(f, "event_date")
-        if errors:
-            return self._lift_refusal(plan, errors)
-        reason = f.get("reason", "").strip()
-        actor = f.get("actor", "").strip()
-        event_date = f.get("event_date", "").strip()
-        if form == "withdraw":
-            conn.execute(
-                "UPDATE lift_plans SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} ({actor}, {event_date})", plan["id"]),
+        approved_date = f.get("approved_date", "").strip()
+        if not approved_date:
+            errors.append(
+                "approved_date is empty; enter it — it is never filled in for you."
+            )
+        elif not self.valid_date(approved_date):
+            errors.append(
+                f"approved_date '{approved_date}' is not a valid YYYY-MM-DD date."
+            )
+        elif approved_date == plan["approved_date"]:
+            errors.append(
+                f"approved_date {approved_date} is unchanged; nothing changed."
             )
         else:
-            conn.execute(
-                "UPDATE lift_plans SET withdrawn=0, withdraw_reason='' WHERE id=?",
-                (plan["id"],),
+            future = self.future_event_date_error(approved_date, "approved_date")
+            if future:
+                errors.append(future)
+            decided = self._checklist_decided_after_error(
+                conn, plan, approved_date, "approved_date"
             )
+            if decided:
+                errors.append(decided)
+            if plan["completed_date"] and approved_date > plan["completed_date"]:
+                errors.append(
+                    f"approved_date {approved_date} is after the "
+                    f"completed_date {plan['completed_date']}; a plan "
+                    "is not approved after the lift it approved."
+                )
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (plan["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, approved_date, "lift approval")
+            if problem:
+                errors.append(problem)
+        if errors:
+            return self._lift_refusal(plan, errors)
+        note = (
+            f"approved_date {plan['approved_date']} -> {approved_date} "
+            f"on {f.get('event_date', '').strip()} by "
+            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
+        )
+        if plan["correction_note"]:
+            note = plan["correction_note"] + "; " + note
+        conn.execute(
+            "UPDATE lift_plans SET approved_date=?, correction_note=? WHERE id=?",
+            (approved_date, note, plan["id"]),
+        )
         return self.redirect(f"/lifts/{plan['id']}")
 
-    def lifts_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
+    def _lift_correct_threshold(
+        self, conn: Connection, plan: Row, f: Fields, status: str
     ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(
-            [
-                "plan_id",
-                "site",
-                "crane",
-                "load_description",
-                "load_weight",
-                "weight_unit",
-                "weight_source",
-                "radius",
-                "radius_unit",
-                "chart_capacity",
-                "percent_of_chart",
-                "critical_threshold_percent",
-                "critical",
-                "operator",
-                "planned_date",
-                "status",
-                "approved_by",
-                "completed_date",
-            ]
-        )
-        for plan in self._lift_rows(conn):
-            writer.writerow(
+        # A mistyped threshold hides or invents the critical
+        # flag, so it is corrected on its own under the same
+        # guards as recording it; the approval was given under
+        # the wrong flag and resets, as at load correction.
+        if status not in ("planned", "approved"):
+            return self._lift_refusal(
+                plan,
                 [
-                    csv_cell(plan["plan_id"]),
-                    csv_cell(plan["site_name"]),
-                    csv_cell(plan["crane"]),
-                    csv_cell(plan["load_description"]),
-                    csv_cell(plan["load_weight"]),
-                    csv_cell(plan["weight_unit"]),
-                    csv_cell(plan["weight_source"]),
-                    csv_cell(plan["radius"]),
-                    csv_cell(plan["radius_unit"]),
-                    csv_cell(plan["chart_capacity"]),
-                    f"{lift_percent(plan):.2f}",
-                    csv_cell(plan["critical_threshold_percent"]),
-                    "yes" if lift_critical(plan) else "no",
-                    csv_cell(plan["operator"]),
-                    csv_cell(plan["planned_date"]),
-                    lift_status(plan),
-                    csv_cell(plan["approved_by"]),
-                    csv_cell(plan["completed_date"]),
-                ]
+                    (
+                        f"Plan {plan['plan_id']} is {status}; its critical "
+                        "threshold is no longer corrected."
+                    )
+                ],
             )
-        return self.download("lifts.csv", out.getvalue())
+        errors = self._lift_event_errors(f, "event_date")
+        threshold, threshold_errs = threshold_errors(
+            f.get("critical_threshold_percent", "").strip()
+        )
+        errors.extend(threshold_errs)
+        if (
+            not errors
+            and threshold is not None
+            and threshold == Decimal(plan["critical_threshold_percent"])
+        ):
+            errors.append(
+                f"critical_threshold_percent {threshold} is unchanged; "
+                "nothing changed and the approval stands."
+            )
+        if not errors and threshold is not None:
+            identical = identical_lift_error(
+                conn,
+                lift_candidate(plan),
+                lift_numbers(plan, critical_threshold_percent=threshold),
+                int(plan["id"]),
+            )
+            if identical:
+                errors.append(identical)
+        if errors or threshold is None:
+            return self._lift_refusal(plan, errors)
+        note = (
+            f"critical_threshold_percent "
+            f"{plan['critical_threshold_percent']} -> {threshold} "
+            f"on {f.get('event_date', '').strip()} by "
+            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
+        )
+        if plan["correction_note"]:
+            note = plan["correction_note"] + "; " + note
+        conn.execute(
+            "UPDATE lift_plans SET critical_threshold_percent=?, "
+            "approved_by='', approved_date='', correction_note=? "
+            "WHERE id=?",
+            (str(threshold), note, plan["id"]),
+        )
+        return self.redirect(f"/lifts/{plan['id']}")
+
+    def _lift_correct_radius(
+        self, conn: Connection, plan: Row, f: Fields, status: str
+    ) -> Response:
+        # A mistyped radius leaves the approved plan standing at
+        # a radius the chart capacity was not read at, so it is
+        # corrected on its own under the same positive-number
+        # door as recording; the approval was given at the typed
+        # radius and resets, as at load correction.
+        if status not in ("planned", "approved"):
+            return self._lift_refusal(
+                plan,
+                [
+                    (
+                        f"Plan {plan['plan_id']} is {status}; its radius "
+                        "is no longer corrected."
+                    )
+                ],
+            )
+        errors = self._lift_event_errors(f, "event_date")
+        radius, err = parse_positive("radius", f.get("radius", "").strip())
+        if err:
+            errors.append(err)
+        unit = f.get("radius_unit", "").strip()
+        if not unit:
+            errors.append(
+                "radius_unit is empty; enter it — it is never filled in for you."
+            )
+        if (
+            not errors
+            and radius is not None
+            and radius == Decimal(plan["radius"])
+            and unit == plan["radius_unit"]
+        ):
+            errors.append(
+                f"radius {radius} {unit} is unchanged; nothing "
+                "changed and the approval stands."
+            )
+        if not errors and radius is not None:
+            identical = identical_lift_error(
+                conn,
+                lift_candidate(plan, radius_unit=unit),
+                lift_numbers(plan, radius=radius),
+                int(plan["id"]),
+            )
+            if identical:
+                errors.append(identical)
+        if errors or radius is None:
+            return self._lift_refusal(plan, errors)
+        note = (
+            f"radius {plan['radius']} {plan['radius_unit']} -> "
+            f"{radius} {unit} "
+            f"on {f.get('event_date', '').strip()} by "
+            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
+        )
+        if plan["correction_note"]:
+            note = plan["correction_note"] + "; " + note
+        conn.execute(
+            "UPDATE lift_plans SET radius=?, radius_unit=?, "
+            "approved_by='', approved_date='', correction_note=? "
+            "WHERE id=?",
+            (str(radius), unit, note, plan["id"]),
+        )
+        return self.redirect(f"/lifts/{plan['id']}")
+
+    def _lift_correct_crane(
+        self, conn: Connection, plan: Row, f: Fields, status: str
+    ) -> Response:
+        # A mistyped crane name leaves the approved plan standing
+        # for a crane that is not the one coming, and the chart
+        # capacity was read from that crane's chart, so it is
+        # corrected on its own; the approval resets, as at radius
+        # correction.
+        if status not in ("planned", "approved"):
+            return self._lift_refusal(
+                plan,
+                [
+                    (
+                        f"Plan {plan['plan_id']} is {status}; its crane "
+                        "is no longer corrected."
+                    )
+                ],
+            )
+        errors = self._lift_event_errors(f, "event_date")
+        crane = f.get("crane", "").strip()
+        if not crane:
+            errors.append("crane is empty; enter it — it is never filled in for you.")
+        elif crane == plan["crane"]:
+            errors.append(
+                f"crane {crane} is unchanged; nothing changed and the approval stands."
+            )
+        if not errors:
+            identical = identical_lift_error(
+                conn,
+                lift_candidate(plan, crane=crane),
+                lift_numbers(plan),
+                int(plan["id"]),
+            )
+            if identical:
+                errors.append(identical)
+        if errors:
+            return self._lift_refusal(plan, errors)
+        note = (
+            f"crane {plan['crane']} -> {crane} "
+            f"on {f.get('event_date', '').strip()} by "
+            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
+        )
+        if plan["correction_note"]:
+            note = plan["correction_note"] + "; " + note
+        conn.execute(
+            "UPDATE lift_plans SET crane=?, "
+            "approved_by='', approved_date='', correction_note=? "
+            "WHERE id=?",
+            (crane, note, plan["id"]),
+        )
+        return self.redirect(f"/lifts/{plan['id']}")
+
+    def _lift_correct_name(
+        self,
+        conn: Connection,
+        plan: Row,
+        f: Fields,
+        status: str,
+        field: str,
+        reset_approval: bool = False,
+    ) -> Response:
+        # A misspelled name is corrected on its own: the load,
+        # capacity and approval were for the figures, and a name
+        # spelling does not change them. The weight unit is the
+        # exception: it is what the figures mean, so its
+        # approval resets.
+        if status == "withdrawn":
+            return self._lift_refusal(
+                plan,
+                [f"Plan {plan['plan_id']} is withdrawn; restore it first."],
+            )
+        errors = self._lift_event_errors(f, "event_date")
+        name = f.get(field, "").strip()
+        if not name:
+            errors.append(
+                f"{field} is empty; enter it — it is never filled in for you."
+            )
+        elif name == plan[field]:
+            errors.append(f"{field} {name} is unchanged; nothing changed.")
+        if not errors and field in ("operator", "weight_unit"):
+            identical = identical_lift_error(
+                conn,
+                lift_candidate(plan, **{field: name}),
+                lift_numbers(plan),
+                int(plan["id"]),
+            )
+            if identical:
+                errors.append(identical)
+        if errors:
+            return self._lift_refusal(plan, errors)
+        note = (
+            f"{field} {plan[field]} -> {name} "
+            f"on {f.get('event_date', '').strip()} by "
+            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
+        )
+        if plan["correction_note"]:
+            note = plan["correction_note"] + "; " + note
+        reset = ", approved_by='', approved_date=''" if reset_approval else ""
+        conn.execute(
+            f"UPDATE lift_plans SET {field}=?{reset}, correction_note=? WHERE id=?",
+            (name, note, plan["id"]),
+        )
+        return self.redirect(f"/lifts/{plan['id']}")

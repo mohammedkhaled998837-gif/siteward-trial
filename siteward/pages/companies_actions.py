@@ -1,6 +1,5 @@
 """companies action pages."""
 
-import unicodedata
 from collections.abc import Callable
 from datetime import date
 from typing import TYPE_CHECKING, cast
@@ -8,140 +7,17 @@ from typing import TYPE_CHECKING, cast
 from .. import store
 from ..importing import canonical_id as _canonical_id
 from ..importing import identity_key as _identity_key
-from .common import Connection, Fields, Files, PageMixin, Response, esc, field_changes
+from .common import Connection, Fields, Files, Response, esc, field_changes
+from .companies_actions_checks import CompaniesActionsChecksMixin
 
 canonical_id = cast(Callable[[str | None], str], _canonical_id)
 identity_key = cast(Callable[[str | None], str], _identity_key)
 
 
-class CompaniesActionsMixin(PageMixin):
+class CompaniesActionsMixin(CompaniesActionsChecksMixin):
     if TYPE_CHECKING:
 
         def _companies_body(self, conn: Connection, q: Fields) -> str: ...
-
-    @staticmethod
-    def _reason_control_error(label: str, raw: str) -> str | None:
-        # Read as typed: strip would hide a trailing VT/FF/NEL.
-        # A control character is not text; stored whole it would
-        # freeze into the ended reason and audit history. Tab is
-        # ordinary whitespace and a reason may span lines.
-        control = next(
-            (
-                ch
-                for ch in raw
-                if ch not in "\t\r\n" and unicodedata.category(ch) == "Cc"
-            ),
-            None,
-        )
-        if control is None:
-            return None
-        return (
-            f"{label} contains the control character "
-            f"U+{ord(control):04X}, which is not text. "
-            "Nothing was saved."
-        )
-
-    def _company_errors(
-        self, conn: Connection, f: Fields, exclude_id: object = None
-    ) -> tuple[list[str], str, str]:
-        errors: list[str] = []
-        # Stored spelling is canonical (NFC, zero-width removed); a
-        # case/zero-width/NFD variant is the same company, never a
-        # second one.
-        name = canonical_id(f.get("name", "")).strip()
-        kind = f.get("kind", "").strip()
-        if not name:
-            errors.append("Company name is required.")
-        for label, value, raw, limit in (
-            ("Company name", name, f.get("name", ""), 300),
-            (
-                "Contact",
-                f.get("contact", "").strip(),
-                f.get("contact", ""),
-                300,
-            ),
-            (
-                "Scope of work",
-                f.get("scope", "").strip(),
-                f.get("scope", ""),
-                1000,
-            ),
-        ):
-            if len(value) > limit:
-                errors.append(
-                    f"{label} is too long: {len(value)} characters, "
-                    f"the limit is {limit}. Shorten it; nothing "
-                    "was saved."
-                )
-            # A control character (NUL, BEL, ESC, DEL, ...) is not
-            # text: canonicalisation removes invisible format
-            # characters and collapses whitespace, but a control
-            # character would be stored whole in the company name
-            # printed on every by-company figure, and would split
-            # this company from the same one typed cleanly. Read as
-            # typed: strip would hide a trailing VT/FF/NEL and
-            # silently record the clean spelling instead of naming
-            # the character. Tab is ordinary whitespace; scope of
-            # work may span lines.
-            allowed = "\t\r\n" if label == "Scope of work" else "\t"
-            control = next(
-                (
-                    ch
-                    for ch in raw
-                    if ch not in allowed and unicodedata.category(ch) == "Cc"
-                ),
-                None,
-            )
-            if control is not None:
-                errors.append(
-                    f"{label} contains the control character "
-                    f"U+{ord(control):04X}, which is not text. "
-                    "Nothing was saved."
-                )
-        # Kind is a closed choice read as typed: strip would hide a
-        # whitespace control character (VT/FF/NEL) around own or
-        # subcontractor and record a kind never typed cleanly, and
-        # an unknown typed value must be named so the manager sees
-        # where the fault is. Tab stays whitespace padding.
-        raw_kind = f.get("kind", "")
-        kind_control = next(
-            (ch for ch in raw_kind if ch != "\t" and unicodedata.category(ch) == "Cc"),
-            None,
-        )
-        if kind_control is not None:
-            errors.append(
-                "Company kind contains the control character "
-                f"U+{ord(kind_control):04X}, which is not text. "
-                "Nothing was saved."
-            )
-        elif not kind:
-            errors.append(
-                "Company kind is required: choose own or "
-                "subcontractor — it is never guessed."
-            )
-        elif kind not in ("own", "subcontractor"):
-            errors.append(
-                f"Company kind '{kind}' is not one of own, "
-                "subcontractor. Nothing was saved."
-            )
-        if name:
-            key = identity_key(name)
-            clash = next(
-                (
-                    c
-                    for c in conn.execute("SELECT id, name FROM companies")
-                    if identity_key(c["name"].strip()) == key
-                    and str(c["id"]) != str(exclude_id)
-                ),
-                None,
-            )
-            if clash:
-                errors.append(
-                    f"A company named '{clash['name']}' already exists; "
-                    "correct that record instead of creating a second "
-                    "one. Nothing was saved."
-                )
-        return errors, name, kind
 
     def company_correct(
         self,
@@ -216,6 +92,7 @@ class CompaniesActionsMixin(PageMixin):
                 "edited",
                 f"company {old['name'] if old else '(no company assigned)'}"
                 f" -> {company['name']}",
+                on=self.today_fn(),
             )
         elif verb == "edit":
             errors, name, kind = self._company_errors(conn, f, exclude_id=company_id)
@@ -244,6 +121,19 @@ class CompaniesActionsMixin(PageMixin):
                 "contact": f.get("contact", "").strip(),
                 "scope": f.get("scope", "").strip(),
             }
+            if all(new_values[field] == (company[field] or "") for field in new_values):
+                return self.html(
+                    "Companies",
+                    self.errors_block(
+                        [
+                            (
+                                f"'{company['name']}' already stands with "
+                                "these values; nothing was changed."
+                            )
+                        ]
+                    )
+                    + self._companies_body(conn, q),
+                )
             conn.execute(
                 "UPDATE companies SET name=?, kind=?, contact=?, scope=? WHERE id=?",
                 (*new_values.values(), company_id),
@@ -253,12 +143,30 @@ class CompaniesActionsMixin(PageMixin):
                     "UPDATE permits SET company_id=? WHERE company_id=?",
                     (name, company["name"]),
                 )
+                # Orientation sessions name the company as text too;
+                # they follow the rename (identity variants
+                # included) instead of naming a company that no
+                # longer exists, which would chase a pending
+                # acknowledgement under the old name and read as
+                # a second subcontractor on the board and CSV.
+                for session in conn.execute(
+                    "SELECT id, company_name FROM sub_orientation_sessions"
+                ).fetchall():
+                    if identity_key(session["company_name"]) == identity_key(
+                        company["name"]
+                    ):
+                        conn.execute(
+                            "UPDATE sub_orientation_sessions "
+                            "SET company_name=? WHERE id=?",
+                            (name, session["id"]),
+                        )
             store.audit(
                 conn,
                 "company",
                 company_id,
                 "edited",
                 "; ".join(field_changes(company, new_values)) or "no field changed",
+                on=self.today_fn(),
             )
         elif verb == "end":
             errors = []
@@ -301,12 +209,17 @@ class CompaniesActionsMixin(PageMixin):
                         (company_id, ended),
                     ),
                     (
+                        # The period end binds, not the start:
+                        # ending inside a standing period leaves
+                        # hours dated after the engagement ended,
+                        # the straddle the hours import refuses
+                        # whole. Ending on the period end stands.
                         "hours entr(ies)",
                         (
                             "SELECT COUNT(*), MAX(h.period_end) "
                             "FROM hours_entries h JOIN workers w "
                             "ON w.employee_id=h.employee_id "
-                            "WHERE w.company_id=? AND h.period_start>?"
+                            "WHERE w.company_id=? AND h.period_end>?"
                         ),
                         (company_id, ended),
                     ),
@@ -322,6 +235,68 @@ class CompaniesActionsMixin(PageMixin):
                         (company_id, ended),
                     ),
                     (
+                        # A standing PPE issue dated after the end
+                        # would stand on a company no longer engaged
+                        # on its issue date, the record every PPE
+                        # door refuses; a withdrawn issue does not
+                        # block, restoring it is refused instead.
+                        "PPE issue(s)",
+                        (
+                            "SELECT COUNT(*), MAX(p.issued_date) "
+                            "FROM ppe_issues p JOIN workers w "
+                            "ON w.employee_id=p.employee_id "
+                            "WHERE w.company_id=? "
+                            "AND p.issued_date>? AND p.withdrawn=0"
+                        ),
+                        (company_id, ended),
+                    ),
+                    (
+                        # Custody and lone work dated after the
+                        # end are refused at their own doors; ending
+                        # before them would reach the same state
+                        # backwards. A withdrawn lone shift does not
+                        # block, as with a withdrawn PPE issue.
+                        "equipment assignment(s)",
+                        (
+                            "SELECT COUNT(*), MAX(a.assigned_date) "
+                            "FROM equipment_assignments a JOIN workers w "
+                            "ON w.employee_id=a.employee_id "
+                            "WHERE w.company_id=? "
+                            "AND a.assigned_date>?"
+                        ),
+                        (company_id, ended),
+                    ),
+                    (
+                        "lone shift(s)",
+                        (
+                            "SELECT COUNT(*), MAX(l.work_date) "
+                            "FROM lone_worker_shifts l JOIN workers w "
+                            "ON w.id=l.worker_id "
+                            "WHERE w.company_id=? "
+                            "AND l.work_date>? AND l.withdrawn=0"
+                        ),
+                        (company_id, ended),
+                    ),
+                    (
+                        # The toolbox expected roster excludes a
+                        # worker whose company ended before the
+                        # talk, so a standing attendance row dated
+                        # after the end could never have been
+                        # recorded; ending before it would strand
+                        # it. A withdrawn talk does not block.
+                        "toolbox attendance record(s)",
+                        (
+                            "SELECT COUNT(*), MAX(t.talk_date) "
+                            "FROM toolbox_attendance a "
+                            "JOIN toolbox_talks t ON t.id=a.talk_id "
+                            "JOIN workers w "
+                            "ON w.employee_id=a.employee_id "
+                            "WHERE w.company_id=? "
+                            "AND t.talk_date>? AND t.withdrawn=0"
+                        ),
+                        (company_id, ended),
+                    ),
+                    (
                         "injury case(s)",
                         (
                             "SELECT COUNT(*), MAX(i.incident_date) "
@@ -333,11 +308,18 @@ class CompaniesActionsMixin(PageMixin):
                         (company_id, ended),
                     ),
                     (
+                        # A cancelled permit authorizes nothing and
+                        # is never reopened, so it does not block
+                        # the end, matching site closure; a standing
+                        # or closed permit starting after the end
+                        # still does.
                         "permit(s)",
                         (
                             "SELECT COUNT(*), MAX(substr(starts_at,1,10)) "
                             "FROM permits WHERE company_id=? "
-                            "AND substr(starts_at,1,10)>?"
+                            "AND substr(starts_at,1,10)>? "
+                            "AND state NOT IN "
+                            "('cancelled', 'cancelled_retained')"
                         ),
                         (company["name"], ended),
                     ),
@@ -345,6 +327,90 @@ class CompaniesActionsMixin(PageMixin):
                     count, latest = conn.execute(query, args).fetchone()
                     if count:
                         later.append(f"{count} {label} (latest {latest})")
+                # An orientation session names its subcontractor in
+                # text, matched by identity like the permit rows
+                # above; a standing session dated after the end
+                # could never have been recorded, so ending before
+                # it would strand it. A withdrawn session does not
+                # block, restoring it is refused instead.
+                sessions = [
+                    str(row["session_date"])
+                    for row in conn.execute(
+                        "SELECT company_name, session_date FROM "
+                        "sub_orientation_sessions WHERE withdrawn=0 "
+                        "AND session_date>?",
+                        (ended,),
+                    )
+                    if identity_key(str(row["company_name"]))
+                    == identity_key(str(company["name"]))
+                ]
+                if sessions:
+                    later.append(
+                        f"{len(sessions)} orientation session(s) "
+                        f"(latest {max(sessions)})"
+                    )
+                # A standing acknowledgement is given by that
+                # crew too: recording one dated after the end is
+                # refused, so ending before it would strand it
+                # even when the session itself predates the end.
+                # A withdrawn attendee or session does not block,
+                # restoring either is refused instead.
+                acks = [
+                    str(row["ack_date"])
+                    for row in conn.execute(
+                        "SELECT s.company_name, a.ack_date "
+                        "FROM sub_orientation_attendees a "
+                        "JOIN sub_orientation_sessions s "
+                        "ON s.id=a.session_id "
+                        "WHERE s.withdrawn=0 AND a.withdrawn=0 "
+                        "AND a.ack_date>?",
+                        (ended,),
+                    )
+                    if identity_key(str(row["company_name"]))
+                    == identity_key(str(company["name"]))
+                ]
+                if acks:
+                    later.append(
+                        f"{len(acks)} orientation acknowledgement(s) "
+                        f"(latest {max(acks)})"
+                    )
+                # A permit issued under another company naming
+                # this company's worker is refused at issue when
+                # it starts after the engagement ended, so ending
+                # before it would strand it the same way. Permits
+                # of this company itself are counted above, and a
+                # cancelled permit naming its worker blocks
+                # nothing, as above.
+                worker_keys = {
+                    identity_key(str(row[0]))
+                    for row in conn.execute(
+                        "SELECT employee_id FROM workers WHERE company_id=?",
+                        (company_id,),
+                    )
+                }
+                naming = [
+                    str(row["starts_at"])[:10]
+                    for row in conn.execute(
+                        "SELECT company_id, starts_at, workers FROM permits "
+                        "WHERE substr(starts_at,1,10)>? "
+                        "AND state NOT IN "
+                        "('cancelled', 'cancelled_retained')",
+                        (ended,),
+                    )
+                    if identity_key(str(row["company_id"]))
+                    != identity_key(str(company["name"]))
+                    and worker_keys
+                    & {
+                        identity_key(entry)
+                        for entry in str(row["workers"] or "").split(";")
+                        if entry.strip()
+                    }
+                ]
+                if naming:
+                    later.append(
+                        f"{len(naming)} permit(s) naming its worker(s) "
+                        f"(latest {max(naming)})"
+                    )
                 if later:
                     errors.append(
                         f"'{company['name']}' cannot end {ended}: "
@@ -381,6 +447,7 @@ class CompaniesActionsMixin(PageMixin):
                 company_id,
                 "engagement ended",
                 f"{company['name']} ended {f['ended_date']}: {f['reason'].strip()}",
+                on=self.today_fn(),
             )
         else:  # reopen
             errors = []
@@ -413,6 +480,7 @@ class CompaniesActionsMixin(PageMixin):
                 f"{f['reason'].strip()} (was ended "
                 f"{company['ended_date']}: "
                 f"{company['ended_reason']})",
+                on=self.today_fn(),
             )
             conn.execute(
                 "UPDATE companies SET ended_date='', ended_reason='' WHERE id=?",

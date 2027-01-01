@@ -31,12 +31,15 @@ still pending, expired or in date.
   inductions split pending acknowledgement, expired, expires
   today, and in date, the in-date share (undefined for an
   inductor with no live induction by then), visitors, sites
-  and hosts touched, the latest live induction, and the
+  and hosts touched (one inductor, visitor or host counted
+  once however the name is spelled), the latest live induction, and the
   oldest pending one; withdrawn records and records after
   the entered date are counted apart, and the board CSV
   (`/inductor-board.csv?asof=YYYY-MM-DD`) writes one row per
   inductor with the date in every row and formula-leading
-  cells escaped.
+  cells escaped. An inductor typed with different case or
+  spacing is the same inductor, counted once under the first
+  spelling recorded.
   The **Organisation board**
   (`/organisation-board?asof=YYYY-MM-DD`) reads the same
   records per organisation as recorded at the date you
@@ -50,4 +53,7 @@ still pending, expired or in date.
   organisation quota or share target is assumed, and the
   board CSV (`/organisation-board.csv?asof=YYYY-MM-DD`)
   writes one row per organisation with the date in every
-  row and formula-leading cells escaped.
+  row and formula-leading cells escaped. An organisation
+  typed with different case or spacing is the same
+  organisation, counted once under the first spelling
+  recorded.

@@ -300,9 +300,9 @@ _YEAR_PARAMS = AddressParams(
 
 
 _HOURS_PARAMS = AddressParams(
-    (),
+    ("month", "page"),
     "parameter '{shown}' is not read by this page; "
-    "it reads no parameter. No hours rows are shown.",
+    "it reads month and page. No hours rows are shown.",
     _PARAM_CONTROL,
     title="Hours",
     heading="<h1>Hours entries</h1>",

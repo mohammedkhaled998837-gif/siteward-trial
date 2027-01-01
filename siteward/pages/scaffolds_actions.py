@@ -5,51 +5,19 @@ inherits this."""
 
 import csv
 import io
-from datetime import date, timedelta
+from datetime import date
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row
+from ..importing_common import identity_key
+from .common import Connection, Fields, Files, Response, Row
 from .drills_actions import csv_cell
+from .scaffolds_correct import ScaffoldsCorrectMixin
+from .scaffolds_helpers import next_due as next_due
+from .scaffolds_helpers import scaffold_future_error as scaffold_future_error
+from .scaffolds_helpers import scaffold_status as scaffold_status
+from .scaffolds_inspection import ScaffoldsInspectionMixin
 
 
-def next_due(scaffold: Row, latest: Row | None) -> str:
-    start = date.fromisoformat(
-        latest["inspected_date"] if latest else scaffold["erected_date"]
-    )
-    try:
-        return (
-            start + timedelta(days=int(scaffold["inspection_interval_days"]))
-        ).isoformat()
-    except OverflowError:
-        return "after 9999-12-31"
-
-
-def scaffold_future_error(field: str, value: str, today: str) -> str | None:
-    """Erecting and inspecting already happened; tomorrow is a typo."""
-    if value > today:
-        return (
-            f"{field} {value} is after today {today}; it records "
-            "something that already happened, so it cannot be dated "
-            "tomorrow."
-        )
-    return None
-
-
-def scaffold_status(scaffold: Row, latest: Row | None, today: str) -> str:
-    if scaffold["withdrawn"]:
-        return "withdrawn"
-    if latest is not None and latest["result"] == "fail":
-        return "do not use"
-    due = next_due(scaffold, latest)
-    if due < today:
-        return "overdue"
-    if due == today:
-        return "due today"
-    if latest is None:
-        return "never inspected"
-    return "in service"
-
-
-class ScaffoldsActionsMixin(PageMixin):
+class ScaffoldsActionsMixin(ScaffoldsInspectionMixin, ScaffoldsCorrectMixin):
     # ScaffoldsMixin provides these; declared for the checker.
     def _scaffold_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
@@ -63,6 +31,91 @@ class ScaffoldsActionsMixin(PageMixin):
 
     def _scaffold_refusal(self, scaffold: Row, errors: list[str]) -> Response:
         raise NotImplementedError
+
+    def _scaffold_duplicate_error(
+        self,
+        conn: Connection,
+        *,
+        site_id: int,
+        location: str,
+        description: str,
+        erected_date: str,
+        competent_person: str,
+        interval_days: int,
+        notes: str,
+        exclude_id: int | None = None,
+    ) -> str | None:
+        # The identical live scaffold under a new tag is the same
+        # scaffold entered twice: it would double the live and
+        # never-inspected counts. A withdrawn scaffold does not
+        # block re-recording it.
+        for other in conn.execute(
+            "SELECT * FROM scaffolds WHERE site_id=? "
+            "AND erected_date=? AND withdrawn=0 ORDER BY id",
+            (site_id, erected_date),
+        ):
+            if exclude_id is not None and int(other["id"]) == exclude_id:
+                continue
+            if int(other["inspection_interval_days"]) != interval_days:
+                continue
+            if all(
+                identity_key(str(other[k] or "")) == identity_key(value)
+                for k, value in (
+                    ("location", location),
+                    ("description", description),
+                    ("competent_person", competent_person),
+                    ("notes", notes),
+                )
+            ):
+                return (
+                    f"This scaffold is already recorded as "
+                    f"{other['tag_id']} at {other['location']} "
+                    f"erected {other['erected_date']} by "
+                    f"{other['competent_person']}; the same live "
+                    "scaffold is never recorded twice. "
+                    "Nothing was saved."
+                )
+        return None
+
+    def _scaffold_row_duplicate_error(
+        self,
+        conn: Connection,
+        scaffold: Row,
+        *,
+        location: str | None = None,
+        description: str | None = None,
+        competent_person: str | None = None,
+        interval_days: int | None = None,
+        erected_date: str | None = None,
+        site_id: int | None = None,
+    ) -> str | None:
+        return self._scaffold_duplicate_error(
+            conn,
+            site_id=site_id if site_id is not None else int(scaffold["site_id"]),
+            location=location if location is not None else str(scaffold["location"]),
+            description=(
+                description
+                if description is not None
+                else str(scaffold["description"] or "")
+            ),
+            erected_date=(
+                erected_date
+                if erected_date is not None
+                else str(scaffold["erected_date"])
+            ),
+            competent_person=(
+                competent_person
+                if competent_person is not None
+                else str(scaffold["competent_person"])
+            ),
+            interval_days=(
+                interval_days
+                if interval_days is not None
+                else int(scaffold["inspection_interval_days"])
+            ),
+            notes=str(scaffold["notes"] or ""),
+            exclude_id=int(scaffold["id"]),
+        )
 
     def _scaffold_action(self, conn: Connection, scaffold: Row, f: Fields) -> Response:
         form = f.get("form", "")
@@ -82,163 +135,23 @@ class ScaffoldsActionsMixin(PageMixin):
             return self._scaffold_inspect(conn, scaffold, f)
         if form in ("withdraw_inspection", "restore_inspection"):
             return self._scaffold_inspection_withdraw(conn, scaffold, f, form)
+        if form == "correct_inspection":
+            return self._scaffold_inspection_correct(conn, scaffold, f)
         if form == "correct":
             return self._scaffold_correct(conn, scaffold, f)
+        if form == "correct_tag":
+            return self._scaffold_correct_tag(conn, scaffold, f)
+        if form == "correct_competent":
+            return self._scaffold_correct_competent(conn, scaffold, f)
+        if form == "correct_location":
+            return self._scaffold_correct_location(conn, scaffold, f)
+        if form == "correct_description":
+            return self._scaffold_correct_description(conn, scaffold, f)
+        if form == "correct_erected":
+            return self._scaffold_correct_erected(conn, scaffold, f)
+        if form == "correct_site":
+            return self._scaffold_correct_site(conn, scaffold, f)
         return self._scaffold_refusal(scaffold, [f"Unknown form '{form}'."])
-
-    def _scaffold_inspect(self, conn: Connection, scaffold: Row, f: Fields) -> Response:
-        values = {
-            k: f.get(k, "").strip()
-            for k in ("inspected_date", "competent_person", "result", "findings")
-        }
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k in ("inspected_date", "competent_person")
-            if not values[k]
-        ]
-        if values["result"] not in ("pass", "fail"):
-            errors.append(
-                f"result '{values['result']}' is not pass or fail; "
-                "choose the result the competent person recorded — "
-                "none is preselected."
-            )
-        if values["result"] == "fail" and not values["findings"]:
-            errors.append(
-                "findings is empty; a failed inspection names what "
-                "failed, so the scaffold stays do-not-use for a "
-                "stated reason."
-            )
-        if values["inspected_date"] and not self.valid_date(values["inspected_date"]):
-            errors.append(
-                f"inspected_date '{values['inspected_date']}' is not "
-                "a valid YYYY-MM-DD date."
-            )
-        elif values["inspected_date"] and (
-            values["inspected_date"] < scaffold["erected_date"]
-        ):
-            errors.append(
-                f"inspected_date {values['inspected_date']} is before "
-                f"the erected date {scaffold['erected_date']}."
-            )
-        elif values["inspected_date"]:
-            future = scaffold_future_error(
-                "inspected_date",
-                values["inspected_date"],
-                self.today_fn().isoformat(),
-            )
-            if future:
-                errors.append(future)
-        if values["inspected_date"] and values["competent_person"]:
-            duplicate = conn.execute(
-                "SELECT id FROM scaffold_inspections WHERE scaffold_pk=? "
-                "AND inspected_date=? AND lower(competent_person)=lower(?) "
-                "AND withdrawn=0",
-                (
-                    scaffold["id"],
-                    values["inspected_date"],
-                    values["competent_person"],
-                ),
-            ).fetchone()
-            if duplicate is not None:
-                errors.append(
-                    f"An inspection of {scaffold['tag_id']} on "
-                    f"{values['inspected_date']} by "
-                    f"{values['competent_person']} is already "
-                    "recorded; the same inspection is not recorded "
-                    "twice."
-                )
-        if errors:
-            return self._scaffold_refusal(scaffold, errors)
-        conn.execute(
-            "INSERT INTO scaffold_inspections(scaffold_pk, "
-            "inspected_date, competent_person, result, findings) "
-            "VALUES(?,?,?,?,?)",
-            (
-                scaffold["id"],
-                values["inspected_date"],
-                values["competent_person"],
-                values["result"],
-                values["findings"],
-            ),
-        )
-        return self.redirect(f"/scaffolds/{scaffold['id']}")
-
-    def _scaffold_inspection_withdraw(
-        self, conn: Connection, scaffold: Row, f: Fields, form: str
-    ) -> Response:
-        raw_id = f.get("inspection_id", "").strip()
-        reason, actor, event_date, errors = self._withdraw_fields(f)
-        inspection = None
-        if not raw_id.isascii() or not raw_id.isdigit() or len(raw_id) > 18:
-            errors.append(f"inspection_id '{raw_id}' is not a recorded inspection.")
-        else:
-            inspection = conn.execute(
-                "SELECT * FROM scaffold_inspections WHERE id=? AND scaffold_pk=?",
-                (int(raw_id), scaffold["id"]),
-            ).fetchone()
-            if inspection is None:
-                errors.append(
-                    f"inspection_id '{raw_id}' is not a recorded "
-                    f"inspection of {scaffold['tag_id']}."
-                )
-        if inspection is not None:
-            if form == "withdraw_inspection" and inspection["withdrawn"]:
-                errors.append("That inspection is already withdrawn.")
-            if form == "restore_inspection" and not inspection["withdrawn"]:
-                errors.append("That inspection is not withdrawn; nothing to restore.")
-            if form == "restore_inspection" and inspection["withdrawn"]:
-                duplicate = conn.execute(
-                    "SELECT id FROM scaffold_inspections WHERE scaffold_pk=? "
-                    "AND inspected_date=? AND lower(competent_person)=lower(?) "
-                    "AND withdrawn=0 AND id<>?",
-                    (
-                        scaffold["id"],
-                        inspection["inspected_date"],
-                        inspection["competent_person"],
-                        inspection["id"],
-                    ),
-                ).fetchone()
-                if duplicate is not None:
-                    errors.append(
-                        "A standing inspection by the same competent "
-                        "person on the same date was recorded while "
-                        "this one was withdrawn; restoring would "
-                        "count the inspection twice."
-                    )
-        if errors or inspection is None:
-            return self._scaffold_refusal(scaffold, errors)
-        if form == "withdraw_inspection":
-            conn.execute(
-                "UPDATE scaffold_inspections SET withdrawn=1, "
-                "withdraw_reason=? WHERE id=?",
-                (f"{reason} (by {actor} on {event_date})", inspection["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE scaffold_inspections SET withdrawn=0, "
-                "withdraw_reason='' WHERE id=?",
-                (inspection["id"],),
-            )
-        return self.redirect(f"/scaffolds/{scaffold['id']}")
-
-    def _scaffold_correct(self, conn: Connection, scaffold: Row, f: Fields) -> Response:
-        value = f.get("inspection_interval_days", "").strip()
-        reason, actor, event_date, errors = self._withdraw_fields(
-            f, self._scaffold_interval_errors(value, scaffold["erected_date"])
-        )
-        if errors:
-            return self._scaffold_refusal(scaffold, errors)
-        note = (
-            f"inspection_interval_days "
-            f"{scaffold['inspection_interval_days']} -> {int(value.lstrip('0'))} "
-            f"on {event_date} by {actor}: {reason}"
-        )
-        conn.execute(
-            "UPDATE scaffolds SET inspection_interval_days=?, "
-            "correction_note=? WHERE id=?",
-            (int(value.lstrip("0")), note, scaffold["id"]),
-        )
-        return self.redirect(f"/scaffolds/{scaffold['id']}")
 
     def _scaffold_withdraw(
         self, conn: Connection, scaffold: Row, f: Fields, form: str
@@ -251,17 +164,66 @@ class ScaffoldsActionsMixin(PageMixin):
                 f"Scaffold {scaffold['tag_id']} is not withdrawn; "
                 "there is nothing to restore."
             )
+        if form == "restore" and scaffold["withdrawn"] and not errors:
+            duplicate = self._scaffold_row_duplicate_error(conn, scaffold)
+            if duplicate:
+                errors.append(duplicate)
+            # Restoring brings the scaffold back live at its
+            # site, so the same site-life rule as recording it
+            # applies: one erected after the site closed
+            # (withdrawn before closure, so closure was not
+            # blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (scaffold["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, str(scaffold["erected_date"]), "scaffold"
+            )
+            if problem:
+                errors.append(problem)
+            # Restoring the scaffold also revives its standing
+            # inspections, so each binds to the site's life
+            # like recording or restoring that inspection: one
+            # dated after the site closed (scaffold withdrawn
+            # before closure, so closure was not blocked)
+            # stays out with the scaffold.
+            for inspection in conn.execute(
+                "SELECT inspected_date FROM scaffold_inspections "
+                "WHERE scaffold_pk=? AND withdrawn=0 "
+                "ORDER BY inspected_date",
+                (scaffold["id"],),
+            ):
+                problem = self.lifecycle_error(
+                    site,
+                    str(inspection["inspected_date"]),
+                    "scaffold inspection",
+                )
+                if problem:
+                    errors.append(problem)
+                    break
         if errors:
             return self._scaffold_refusal(scaffold, errors)
+        # The event stays in the correction history: restoring
+        # clears the standing withdraw reason, never the record
+        # of why and by whom it was withdrawn and restored.
+        verb = "Withdrawn" if form == "withdraw" else "Restored"
+        entry = f"{verb} on {event_date} by {actor}: {reason}"
+        note = (
+            f"{scaffold['correction_note']}; {entry}"
+            if scaffold["correction_note"]
+            else entry
+        )
         if form == "withdraw":
             conn.execute(
-                "UPDATE scaffolds SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} (by {actor} on {event_date})", scaffold["id"]),
+                "UPDATE scaffolds SET withdrawn=1, withdraw_reason=?, "
+                "correction_note=? WHERE id=?",
+                (f"{reason} (by {actor} on {event_date})", note, scaffold["id"]),
             )
         else:
             conn.execute(
-                "UPDATE scaffolds SET withdrawn=0, withdraw_reason='' WHERE id=?",
-                (scaffold["id"],),
+                "UPDATE scaffolds SET withdrawn=0, withdraw_reason='', "
+                "correction_note=? WHERE id=?",
+                (note, scaffold["id"]),
             )
         return self.redirect(f"/scaffolds/{scaffold['id']}")
 
@@ -287,6 +249,7 @@ class ScaffoldsActionsMixin(PageMixin):
                 "status",
                 "overdue_days",
                 "notes",
+                "correction_note",
             ]
         )
         for r in self._scaffold_rows(conn):
@@ -315,6 +278,7 @@ class ScaffoldsActionsMixin(PageMixin):
                         status,
                         overdue_days,
                         r["notes"],
+                        r["correction_note"],
                     )
                 ]
             )

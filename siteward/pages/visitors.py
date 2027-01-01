@@ -11,16 +11,29 @@ recorded, the host is named, and the expected departure is
 entered for each visit — no visit length is assumed and
 nothing is preselected.  Who is overdue on site is computed
 at an as-of moment the manager enters, never from a hidden
-clock.  The same person already on site at the same site, or
-the same entry ID twice, is refused by name so nobody is
-counted twice in an evacuation headcount.
+clock.  The same person already on site at any site at an
+overlapping time, or the same entry ID twice, is refused by
+name so nobody is counted twice in an evacuation headcount.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
+from .. import importing
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    recorded_site,
+)
 from .visitors_actions import _FMT, VisitorsActionsMixin, _moment, _status
+
+identity_key = cast(Callable[[object], str], importing.identity_key)
 
 _KINDS = ("visitor", "contractor")
 
@@ -202,18 +215,42 @@ class VisitorsMixin(VisitorsActionsMixin):
         )
         return self.html("Visitors & contractors", body)
 
-    def _already_on_site(
-        self, conn: Connection, site_id: str, person: str, exclude_pk: object = 0
+    def _overlapping_visit(
+        self,
+        conn: Connection,
+        person: str,
+        start_text: str,
+        end_text: str,
+        exclude_pk: object = 0,
     ) -> Row | None:
-        return cast(
-            Row | None,
-            conn.execute(
-                "SELECT * FROM visitor_entries WHERE site_id=? "
-                "AND lower(person_name)=lower(?) AND withdrawn=0 "
-                "AND departed_at='' AND id<>?",
-                (site_id, person, exclude_pk),
-            ).fetchone(),
-        )
+        # A live visit is the interval [entry_at, departed_at),
+        # open-ended while not signed out. The same person cannot
+        # be on site at two sites at once, so an overlapping visit
+        # at any site blocks; touching endpoints (sign out 10:00,
+        # sign in elsewhere 10:00) stand. Compare by identity, not
+        # lower() alone, so a respelled name (case, extra spaces)
+        # is the same person.
+        start = _moment(start_text)
+        if start is None:
+            return None
+        end = _moment(end_text) if end_text else None
+        for r in conn.execute(
+            "SELECT v.*, s.name AS site_name FROM visitor_entries v "
+            "JOIN sites s ON s.id=v.site_id "
+            "WHERE v.withdrawn=0 AND v.id<>? ORDER BY v.entry_at, v.id",
+            (exclude_pk,),
+        ):
+            if identity_key(r["person_name"]) != identity_key(person):
+                continue
+            other_start = _moment(r["entry_at"])
+            if other_start is None:
+                continue
+            other_end = _moment(r["departed_at"]) if r["departed_at"] else None
+            if (end is None or other_start < end) and (
+                other_end is None or start < other_end
+            ):
+                return cast(Row, r)
+        return None
 
     def _visitor_create(self, conn: Connection, f: Fields) -> Response:
         keys = (
@@ -278,6 +315,10 @@ class VisitorsMixin(VisitorsActionsMixin):
                 f"expected_departure '{values['expected_departure']}' "
                 "is not a valid YYYY-MM-DD HH:MM moment."
             )
+        if entered is not None:
+            future = self.future_event_date_error(values["entry_at"][:10], "entry_at")
+            if future:
+                errors.append(future)
         if entered is not None and expected is not None and expected <= entered:
             errors.append(
                 f"expected_departure {values['expected_departure']} is "
@@ -295,27 +336,64 @@ class VisitorsMixin(VisitorsActionsMixin):
             )
             if problem:
                 errors.append(problem)
-        if values["entry_id"]:
-            existing = conn.execute(
-                "SELECT entry_id FROM visitor_entries WHERE lower(entry_id)=lower(?)",
-                (values["entry_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Entry ID '{existing['entry_id']}' is already "
-                    "recorded; the same entry is not recorded twice."
-                )
-        if site is not None and values["person_name"]:
-            present = self._already_on_site(
-                conn, values["site_id"], values["person_name"]
+        duplicate = duplicate_id_error(
+            conn, "visitor_entries", "entry_id", values["entry_id"], "Entry ID", "entry"
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if values["person_name"] and entered is not None:
+            present = self._overlapping_visit(
+                conn, values["person_name"], values["entry_at"], ""
             )
             if present is not None:
                 errors.append(
                     f"{present['person_name']} is already on site at "
-                    f"{site['name']} under entry {present['entry_id']} "
-                    f"since {present['entry_at']}; sign that entry "
-                    "out first — one person is not counted twice."
+                    f"{present['site_name']} under entry "
+                    f"{present['entry_id']} since {present['entry_at']}"
+                    + (
+                        f" until {present['departed_at']}"
+                        if present["departed_at"]
+                        else " and has not signed out"
+                    )
+                    + "; one person is not on site at two sites at "
+                    "once and is not counted twice. Nothing was saved."
                 )
+        if site is not None and entered is not None and expected is not None:
+            # The identical live visit resubmitted under a new
+            # badge is the same visit entered twice, even after
+            # sign-out: it would double the departed count. A
+            # withdrawn entry does not block re-recording.
+            text_fields = (
+                "person_name",
+                "kind",
+                "company",
+                "host",
+                "purpose",
+                "induction_by",
+                "notes",
+            )
+            for other in conn.execute(
+                "SELECT * FROM visitor_entries WHERE site_id=? "
+                "AND entry_at=? AND expected_departure=? "
+                "AND withdrawn=0 ORDER BY id",
+                (site["id"], values["entry_at"], values["expected_departure"]),
+            ):
+                if str(other["entry_id"]).lower() == values["entry_id"].lower():
+                    continue
+                if all(
+                    identity_key(str(other[k] or "")) == identity_key(values[k])
+                    for k in text_fields
+                ):
+                    errors.append(
+                        f"This visit is already recorded as "
+                        f"{other['entry_id']} with the same site, "
+                        f"person, kind, company, host, purpose, "
+                        f"entry and expected-departure times, "
+                        f"induction confirmer and notes; the same "
+                        f"visit is never recorded twice. "
+                        f"Nothing was saved."
+                    )
+                    break
         if errors or site is None:
             return self.html(
                 "Visitors & contractors",

@@ -22,8 +22,8 @@ class OwnerGhostSite459Tests(unittest.TestCase):
         for site, named in (
             ("999459", "does not exist"),
             ("0", "does not exist"),
-            ("garbage459", "is not a site"),
-            ("-1", "is not a site"),
+            ("garbage459", "does not exist"),
+            ("-1", "does not exist"),
         ):
             status, _h, body = self.c.request(
                 "GET", f"/reports/owner?month=2027-04&site={site}"
@@ -37,7 +37,7 @@ class OwnerGhostSite459Tests(unittest.TestCase):
     def test_draft_csv_ghost_and_garbage_site_refused_named(self):
         for site, named in (
             ("999459", "does not exist"),
-            ("garbage459", "is not a site"),
+            ("garbage459", "does not exist"),
         ):
             status, _h, body = self.c.request(
                 "GET", f"/reports/owner.csv?month=2027-04&site={site}"
@@ -49,7 +49,7 @@ class OwnerGhostSite459Tests(unittest.TestCase):
     def test_issue_ghost_site_refused_nothing_frozen(self):
         for site, named in (
             ("999459", "does not exist"),
-            ("garbage459", "is not a site"),
+            ("garbage459", "does not exist"),
         ):
             status, _h, body = self.issue(site=site, issuer="GhostIssuer459")
             self.assertFalse(status.startswith("303"), (site, status))

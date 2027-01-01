@@ -24,14 +24,32 @@ before entering the site is recorded.
   (undefined when there are no live records, never zero), and
   names an acknowledged induction past its entered validity as
   expired with the days. Valid through is the induction date
-  plus the entered validity. The same induction ID twice, the
-  same visitor with a live record at the same site again, an
+  plus the entered validity. The same induction ID twice
+  (however the ID is respelled; the refusal names the
+  recorded spelling), the
+  same visitor with a live record at the same site again
+  (however the name is respelled; a withdrawn record does not
+  block re-recording), an
   escort or acknowledgement left unchosen, an acknowledged
   record without date or method, a not-acknowledged record
-  carrying either, and an acknowledgement dated before the
-  induction are refused by name. Correcting a record (including
-  a late acknowledgement), and withdrawing or restoring it,
-  needs a reason from the screen, old -> new kept on the record.
+  carrying either, an acknowledgement dated before the
+  induction, and an induction or its acknowledgement dated
+  before its site opened or after it closed (at recording,
+  correction or restore) are refused by name. Correcting a record (including
+  a late acknowledgement, or the site when the induction was
+  recorded against the wrong one), and withdrawing or restoring it,
+  needs a reason from the screen, old -> new kept on the record;
+  a correction carrying only the recorded values is refused by
+  name and writes no history.
+  A live induction still awaiting acknowledgement past its
+  induction date stays named on Today with the site, date and
+  days pending until the acknowledgement is recorded. An
+  acknowledged induction expiring today, or past its entered
+  validity, stays named on Today with its valid-through date
+  and the days expired until a fresh induction or a correction
+  stands, the same valid-through the register reads.
   Records export as CSV (`/visitor-inductions.csv`), one row per
-  record carrying site, escort, acknowledgement, valid through
-  and status.
+  record carrying site, escort, acknowledgement, valid through,
+  status and a `correction_note` column naming every correction
+  old -> new with its reason, so corrected values do not read
+  as first recorded.

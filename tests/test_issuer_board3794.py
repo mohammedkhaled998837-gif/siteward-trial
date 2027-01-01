@@ -11,7 +11,7 @@ now recorded, no withdrawal date stored):
 - Handover to Omar3794 effective 2027-04-11; 2027-04-12 he
   re-issues monthly Jan as v2 with a reason (id 5, supersedes
   id 1). Feb (id 2) withdrawn.
-- Handover to Sara3794 effective 2027-04-19; 2027-04-20 she
+- Handover to Sara3794 effective 2027-04-19; 2027-05-01 she
   issues monthly Apr v1 (id 6).
 Read as of 2027-04-15: issuers 3, issued 5, standing 3 (Mar,
 Q1, Jan v2), superseded 1, withdrawn 1, standing share
@@ -90,7 +90,7 @@ class IssuerBoard3794Tests(unittest.TestCase):
         )
         self.post_ok("/reports/issued/2/withdraw", {"reason": "Wrong3794"})
         self.handover("Sara3794", "2027-04-19")
-        self.today = date(2027, 4, 20)
+        self.today = date(2027, 5, 1)
         self.post_ok(
             "/reports/issue",
             {"start": "2027-04-01", "end": "2027-04-30", "reason": ""},

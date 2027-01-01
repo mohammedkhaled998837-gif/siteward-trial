@@ -30,6 +30,7 @@ from decimal import Decimal
 from typing import cast
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -81,7 +82,7 @@ class MeasurerBoardMixin(PageMixin):
         ).fetchall()
         for row in rows:
             name = str(row["measured_by"])
-            person = measurers.setdefault(name, _Measurer(name))
+            person = measurers.setdefault(identity_key(name), _Measurer(name))
             if as_of is not None and row["measured_at"] > as_of:
                 after += 1
                 continue

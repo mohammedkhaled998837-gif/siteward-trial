@@ -33,6 +33,7 @@ from datetime import datetime
 from typing import cast
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -77,7 +78,7 @@ class DeciderBoardMixin(BoardCommonMixin):
             if stopped is None:
                 continue
             name = str(row["decided_by"])
-            decider = deciders.setdefault(name, _Decider(name))
+            decider = deciders.setdefault(identity_key(name), _Decider(name))
             if asof is not None and stopped > asof:
                 decider.after += 1
                 continue

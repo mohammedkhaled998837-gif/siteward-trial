@@ -14,6 +14,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import TypeVar, cast
 
+from ..importing_common import identity_key
 from .boards_common import share
 from .common import Connection, Fields, PageMixin, Response, Row, esc
 
@@ -175,8 +176,11 @@ def collect_reading_groups(
             "JOIN confined_entries e ON e.id=r.entry_pk ORDER BY r.id"
         )
     )
+    # One tester or substance respelled with different case or
+    # spacing is the same row, never two splitting its readings;
+    # the first recorded spelling stays the row name.
     for row in rows:
-        groups.setdefault(str(row[field]), make(str(row[field])))
+        groups.setdefault(identity_key(str(row[field])), make(str(row[field])))
     withdrawn = 0
     after = 0
     counted = 0
@@ -188,8 +192,8 @@ def collect_reading_groups(
             withdrawn += 1
             continue
         counted += 1
-        groups[str(row[field])].record(cast(Row, row), latest_text)
-    ordered = [groups[name] for name in sorted(groups)]
+        groups[identity_key(str(row[field]))].record(cast(Row, row), latest_text)
+    ordered = [groups[name] for name in sorted(groups, key=lambda k: groups[k].name)]
     return ordered, counted, withdrawn, after
 
 
@@ -245,10 +249,14 @@ def collect_observation_groups(
     withdrawn = 0
     after = 0
     for row in conn.execute("SELECT * FROM observations ORDER BY observed_date, id"):
-        key = str(row[field] or "")
+        # One observer respelled with different case or spacing is
+        # the same row; the first recorded spelling stays its name.
+        # A blank observer keys empty and never merges into a person.
+        raw = str(row[field] or "")
+        key = identity_key(raw)
         entry = groups.get(key)
         if entry is None:
-            entry = make(key)
+            entry = make(raw)
             groups[key] = entry
         if int(row["withdrawn"]):
             withdrawn += 1

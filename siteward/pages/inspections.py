@@ -5,6 +5,7 @@ from datetime import date
 from urllib.parse import quote
 
 from .. import store
+from ..importing_common import identity_key
 from .action_form_common import control_char, fetch_site, too_long
 from .common import (
     Connection,
@@ -124,6 +125,40 @@ class InspectionsMixin(PageMixin):
                         "Settings, so this round cannot already be "
                         "done. Plan it instead, or correct the date."
                     )
+            if (
+                site is not None
+                and self.valid_date(f.get("inspection_date", ""))
+                and f.get("inspector", "").strip()
+                and f.get("status") in ("planned", "done")
+            ):
+                # The identical live round resubmitted is the same
+                # round entered twice: it would double the live
+                # round count. A withdrawn round does not block
+                # re-recording.
+                for other in conn.execute(
+                    "SELECT * FROM inspections WHERE site_id=? "
+                    "AND inspection_date=? AND status=? "
+                    "AND withdrawn=0 ORDER BY id",
+                    (site["id"], f["inspection_date"], f["status"]),
+                ):
+                    if (
+                        identity_key(str(other["inspector"]))
+                        == identity_key(f.get("inspector", ""))
+                        and identity_key(str(other["area"] or ""))
+                        == identity_key(f.get("area", ""))
+                        and identity_key(str(other["notes"] or ""))
+                        == identity_key(f.get("notes", ""))
+                    ):
+                        errors.append(
+                            f"This round is already recorded as "
+                            f"inspection #{other['id']} on "
+                            f"{other['inspection_date']} by "
+                            f"{other['inspector']} with the same site, "
+                            f"date, inspector, area, status and notes; "
+                            f"the same round is never recorded twice. "
+                            f"Nothing was saved."
+                        )
+                        break
             if errors:
                 error = self.errors_block(errors)
             else:
@@ -270,7 +305,9 @@ class InspectionsMixin(PageMixin):
                 "UPDATE observations SET status='closed', closure_note=? WHERE id=?",
                 (note, observation_id),
             )
-            store.audit(conn, "observation", observation_id, "closed", note)
+            store.audit(
+                conn, "observation", observation_id, "closed", note, on=self.today_fn()
+            )
         target = (
             f"/inspections/{obs['inspection_id']}"
             if obs["inspection_id"]

@@ -138,6 +138,7 @@ class HazardReportTests(unittest.TestCase):
                 "location": "Bay 4",
                 "description": "Guard rail missing at Bay 4",
                 "immediate_action": "Barrier placed",
+                "reason": "location and reporter corrected",
             },
         )
         self.assertTrue(status.startswith("303"), (status, body[-400:]))

@@ -195,6 +195,7 @@ class ScaffoldTagsMixin(PageMixin):
                 "last_inspection_date",
                 "last_result",
                 "next_inspection_due",
+                "correction_note",
             ]
         )
         for r in self._scaffold_rows(conn):
@@ -214,6 +215,7 @@ class ScaffoldTagsMixin(PageMixin):
                         latest["inspected_date"] if latest else "",
                         latest["result"] if latest else "",
                         next_due(r, latest),
+                        r["correction_note"],
                     )
                 ]
             )

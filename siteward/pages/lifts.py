@@ -28,11 +28,13 @@ from .common import Connection, Fields, Files, Response, Row, duplicate_id_error
 from .lifts_actions import (
     LiftsActionsMixin,
     chart_error,
+    identical_lift_error,
     lift_critical,
     lift_percent,
     lift_ratio,
     lift_status,
     parse_positive,
+    threshold_errors,
     threshold_text,
 )
 
@@ -177,21 +179,13 @@ class LiftsMixin(LiftsActionsMixin):
         capacity, err = parse_positive("chart_capacity", values["chart_capacity"])
         if err:
             errors.append(err)
-        _radius, err = parse_positive("radius", values["radius"])
+        radius, err = parse_positive("radius", values["radius"])
         if err:
             errors.append(err)
-        threshold, err = parse_positive(
-            "critical_threshold_percent", values["critical_threshold_percent"]
+        threshold, threshold_errs = threshold_errors(
+            values["critical_threshold_percent"]
         )
-        if err:
-            errors.append(err)
-        elif threshold is not None and threshold > 100:
-            errors.append(
-                "critical_threshold_percent "
-                f"'{values['critical_threshold_percent']}' is above 100; "
-                "enter the percent of chart at which your site "
-                "treats a lift as critical."
-            )
+        errors.extend(threshold_errs)
         if load is not None and capacity is not None:
             over = chart_error(load, capacity, values["weight_unit"] or "units")
             if over:
@@ -209,11 +203,38 @@ class LiftsMixin(LiftsActionsMixin):
                 ).fetchone()
             if site is None:
                 errors.append(f"site_id '{values['site_id']}' is not a recorded site.")
+            elif self.valid_date(values["planned_date"]):
+                problem = self.lifecycle_error(
+                    site, values["planned_date"], "lift plan"
+                )
+                if problem:
+                    errors.append(problem)
         duplicate = duplicate_id_error(
             conn, "lift_plans", "plan_id", values["plan_id"], "Plan ID", "plan"
         )
         if duplicate:
             errors.append(duplicate)
+        if (
+            site is not None
+            and load is not None
+            and capacity is not None
+            and radius is not None
+            and threshold is not None
+        ):
+            identical = identical_lift_error(
+                conn,
+                values,
+                {
+                    "load_weight": load,
+                    "radius": radius,
+                    "chart_capacity": capacity,
+                    "critical_threshold_percent": threshold,
+                },
+                None,
+                values["plan_id"],
+            )
+            if identical:
+                errors.append(identical)
         if errors:
             return self.html(
                 "Crane lift plans",
@@ -309,18 +330,106 @@ class LiftsMixin(LiftsActionsMixin):
         if status in ("planned", "approved"):
             body += (
                 "<form method='post' class='card'>"
-                "<h2>Correct load / chart capacity</h2>"
+                "<h2>Correct load / chart capacity / planned date</h2>"
                 "<input type='hidden' name='form' value='correct'>"
                 "<label>Load weight</label>"
                 f"<input name='load_weight' value='{esc(plan['load_weight'])}'>"
                 "<label>Chart capacity at this radius</label>"
                 f"<input name='chart_capacity' "
                 f"value='{esc(plan['chart_capacity'])}'>"
+                "<label>Planned date (YYYY-MM-DD)</label>"
+                f"<input name='planned_date' value='{esc(plan['planned_date'])}'>"
                 "<label>Reason</label><input name='reason'>"
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Correct</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct critical-lift threshold percent</h2>"
+                "<input type='hidden' name='form' value='correct_threshold'>"
+                "<label>Critical-lift threshold percent — you enter it</label>"
+                "<input name='critical_threshold_percent' "
+                f"value='{esc(plan['critical_threshold_percent'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct threshold</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct radius</h2>"
+                "<input type='hidden' name='form' value='correct_radius'>"
+                "<label>Radius</label>"
+                f"<input name='radius' value='{esc(plan['radius'])}'>"
+                "<label>Radius unit</label>"
+                f"<input name='radius_unit' value='{esc(plan['radius_unit'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct radius</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct crane</h2>"
+                "<input type='hidden' name='form' value='correct_crane'>"
+                "<label>Crane</label>"
+                f"<input name='crane' value='{esc(plan['crane'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label>"
+                "<input name='event_date'>"
+                "<button>Correct crane</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct weight unit</h2>"
+                "<input type='hidden' name='form' "
+                "value='correct_weight_unit'>"
+                "<label>Weight unit</label>"
+                f"<input name='weight_unit' value='{esc(plan['weight_unit'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct weight unit</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct weight source</h2>"
+                "<input type='hidden' name='form' "
+                "value='correct_weight_source'>"
+                "<label>Weight source (maker, calculation, weighing)</label>"
+                f"<input name='weight_source' value='{esc(plan['weight_source'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct weight source</button></form>"
                 + withdraw_restore_form("withdraw", "Withdraw plan")
+            )
+        if status in ("planned", "approved", "completed"):
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct operator name</h2>"
+                "<input type='hidden' name='form' value='correct_operator'>"
+                "<label>Operator</label>"
+                f"<input name='operator' value='{esc(plan['operator'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct operator</button></form>"
+            )
+        if status in ("approved", "completed") and plan["approved_by"]:
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct lift director name</h2>"
+                "<input type='hidden' name='form' "
+                "value='correct_approved_by'>"
+                "<label>Lift director</label>"
+                f"<input name='approved_by' value='{esc(plan['approved_by'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct lift director</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct approval date</h2>"
+                "<input type='hidden' name='form' "
+                "value='correct_approved_date'>"
+                "<label>Approved date (YYYY-MM-DD)</label>"
+                f"<input name='approved_date' value='{esc(plan['approved_date'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct approval date</button></form>"
             )
         if status == "approved":
             body += (

@@ -28,6 +28,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -74,7 +75,10 @@ class LadderBoardMixin(BoardCommonMixin):
     ) -> tuple[list[_Site], int]:
         sites: dict[str, _Site] = {}
         for row in conn.execute("SELECT name FROM sites ORDER BY name, id"):
-            sites[str(row["name"])] = _Site(str(row["name"]))
+            # One site respelled with different case or spacing is
+            # the same row, never two splitting its ladders; the
+            # first recorded spelling stays the row name.
+            sites.setdefault(identity_key(str(row["name"])), _Site(str(row["name"])))
         after = 0
         items = conn.execute(
             "SELECT * FROM equipment_items ORDER BY item_id"
@@ -83,7 +87,7 @@ class LadderBoardMixin(BoardCommonMixin):
             if str(item["kind"]).strip().lower() != "ladder":
                 continue
             name = str(item["site"]).strip()
-            site = sites.setdefault(name, _Site(name))
+            site = sites.setdefault(identity_key(name), _Site(name))
             if item["retired_reason"]:
                 site.retired += 1
                 continue

@@ -22,6 +22,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -58,10 +59,10 @@ class AttendeeBoardMixin(BoardCommonMixin):
             "ORDER BY m.meeting_date, a.id"
         ):
             name = str(row["name"])
-            entry = people.get(name)
+            entry = people.get(identity_key(name))
             if entry is None:
                 entry = _Attendee(name)
-                people[name] = entry
+                people[identity_key(name)] = entry
             if int(row["withdrawn"]):
                 withdrawn += 1
                 continue

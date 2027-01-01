@@ -25,9 +25,9 @@ dates, agents and limits shown are the ones entered.
 
 import csv
 import io
-from collections import Counter
 from datetime import date
 
+from ..importing_common import identity_key
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -127,10 +127,17 @@ class ExposureBoardMixin(PageMixin):
                 )
                 continue
             highest = max(site.samples, key=_percent)
-            agents = Counter(str(s["agent"]) for s in site.samples)
+            # One agent respelled with different case or spacing is
+            # the same agent, never two lines splitting its count;
+            # the first recorded spelling stays the displayed name.
+            agents: dict[str, tuple[str, int]] = {}
+            for sample in site.samples:
+                key = identity_key(str(sample["agent"]))
+                name, count = agents.get(key, (str(sample["agent"]), 0))
+                agents[key] = (name, count + 1)
             agent_text = "".join(
                 f"<li>{esc(agent)}: {count}</li>"
-                for agent, count in sorted(agents.items())
+                for agent, count in sorted(agents.values())
             )
             body += (
                 f"<h2>{esc(site.name)}</h2>"

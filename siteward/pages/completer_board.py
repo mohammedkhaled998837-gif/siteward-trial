@@ -24,6 +24,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -65,10 +66,10 @@ class CompleterBoardMixin(BoardCommonMixin):
             "ORDER BY o.completed_date, o.id"
         ):
             name = str(row["completed_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Completer(name)
-                people[name] = person
+                people[identity_key(name)] = person
             done = str(row["completed_date"])[:10]
             if asof is not None and done > asof.isoformat():
                 person.after += 1
@@ -81,8 +82,8 @@ class CompleterBoardMixin(BoardCommonMixin):
                 person.late_days += (
                     date.fromisoformat(done) - date.fromisoformat(due)
                 ).days
-            person.sites.add(str(row["site_name"]))
-            person.areas.add(str(row["area"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.areas.add(identity_key(str(row["area"])))
             person.latest_title = str(row["title"])
             person.latest_date = done
             person.latest_due = due

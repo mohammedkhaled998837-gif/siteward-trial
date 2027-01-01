@@ -11,9 +11,9 @@ assumed), as of 2027-02-10:
   prepared 2027-02-01, due 2027-02-10 (due today), 1 step,
   site B; JHA-M3 reviewed, prepared 2027-01-15, due
   2027-03-01, 3 steps, site A; JHA-M4 withdrawn; JHA-M5
-  prepared 2027-03-01, after the date, apart. Live 3, draft 1,
+  prepared 2027-03-01, after the date, apart. Live 2 (draft not counted), draft 1,
   reviewed 1, signed 1, overdue 1, due today 1, signed share
-  1/3 = 33.33%, sites 2, steps 6, oldest overdue JHA-M1 due
+  1/2 = 50.00%, sites 2, steps 6, oldest overdue JHA-M1 due
   2027-01-20, latest live JHA-M2 prepared 9 days before.
 - Omar3880: JHA-O1 signed, prepared 2027-01-20, due
   2027-06-01, 1 step, site A. Live 1, signed share 100.00%,
@@ -21,12 +21,12 @@ assumed), as of 2027-02-10:
 - Sara3880: JHA-S1 withdrawn only. Live 0, share undefined.
 - Lina3880: JHA-L1 prepared 2027-03-05, after, apart. Live 0,
   share undefined.
-Totals: preparers 4, live 4, draft 1, reviewed 1, signed 2,
-overdue 1, due today 1, signed share 2/4 = 50.00%, steps 7,
+Totals: preparers 4, live 3, draft 1, reviewed 1, signed 2,
+overdue 1, due today 1, signed share 2/3 = 66.67%, steps 7,
 withdrawn 2, prepared after as-of 2. CSV header + 4 rows, asof
 in every row, formula preparer escaped. Withdrawing JHA-M1 on
-the JHA screen moves the board: live 3, overdue 0, signed
-share 1/3 = 33.33%, Mona signed share 0/2 = 0.00%. Without
+the JHA screen moves the board: live 2, overdue 0, signed
+share 1/2 = 50.00%, Mona signed share 0/1 = 0.00%. Without
 as-of the share is undefined and the CSV is refused by name; a
 bad date is named with no counts.
 """
@@ -95,18 +95,18 @@ class PreparerBoard3880Tests(unittest.TestCase):
         body = self.board()
         for text in (
             "preparers: 4",
-            "live: 4",
+            "live: 3",
             "draft: 1",
             "reviewed: 1",
             "signed: 2",
             "overdue review: 1",
             "due today: 1",
-            "signed share: 50.00%",
+            "signed share: 66.67%",
             "steps: 7",
             "withdrawn: 2",
             "prepared after as-of: 2",
             "=Mona3880 &lt;x&gt;",
-            "33.33%",
+            "50.00%",
             "JHA-M1",
             "2027-01-20",
             "overdue 21 days",
@@ -130,7 +130,7 @@ class PreparerBoard3880Tests(unittest.TestCase):
         self.assertTrue(all(r[0] == ASOF for r in rows[1:]))
         self.assertIn("'=Mona3880 <x>", body)
         mona = next(r for r in rows[1:] if "Mona3880" in r[1])
-        self.assertEqual(mona[2:10], ["3", "1", "1", "1", "1", "1", "33.33%", "2"])
+        self.assertEqual(mona[2:10], ["2", "1", "1", "1", "1", "1", "50.00%", "2"])
         self.assertEqual(mona[10], "6")
         conn = sqlite3.connect(self.db)
         pk = conn.execute(
@@ -149,9 +149,9 @@ class PreparerBoard3880Tests(unittest.TestCase):
         self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
         body = self.board()
         for text in (
-            "live: 3",
+            "live: 2",
             "overdue review: 0",
-            "signed share: 33.33%",
+            "signed share: 50.00%",
             "0.00%",
         ):
             self.assertIn(text, body)

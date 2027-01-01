@@ -23,6 +23,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -67,7 +68,12 @@ class CommitteeDecisionsBoardMixin(BoardCommonMixin):
             if row["withdrawn"]:
                 withdrawn += 1
                 continue
-            owner = owners.setdefault(str(row["owner"]), _Owner(str(row["owner"])))
+            # One owner however the name is respelled: key by
+            # identity, display as first recorded, so her owed
+            # decisions are never split across two rows.
+            owner = owners.setdefault(
+                identity_key(str(row["owner"])), _Owner(str(row["owner"]))
+            )
             owner.decisions += 1
             if row["action_id"] is None:
                 owner.never += 1

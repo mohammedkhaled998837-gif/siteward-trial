@@ -30,6 +30,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -70,10 +71,15 @@ class PriorityBoardMixin(BoardCommonMixin):
         )
         for row in rows:
             wording = str(row["priority"] or "")
-            entry = entries.get(wording)
+            # One wording respelled with different case or spacing
+            # is the same priority row; the first recorded spelling
+            # stays its name. A blank wording keys empty and never
+            # merges into a recorded one.
+            key = identity_key(wording)
+            entry = entries.get(key)
             if entry is None:
                 entry = _Priority(wording)
-                entries[wording] = entry
+                entries[key] = entry
             if int(row["walk_withdrawn"]):
                 continue
             if asof is not None and str(row["walk_date"]) > asof.isoformat():

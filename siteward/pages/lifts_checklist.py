@@ -15,13 +15,12 @@ the gate is checked again at completion, so an item added
 after approval still blocks the final step.
 """
 
-import csv
-import io
 from decimal import Decimal, localcontext
 from typing import cast
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
-from .drills_actions import csv_cell
+from ..importing_common import identity_key
+from .common import Connection, Fields, Response, Row, esc
+from .lifts_checklist_actions import LiftChecklistActionsMixin
 
 
 def checklist_pending(conn: Connection, plan_pk: int) -> int:
@@ -45,13 +44,30 @@ def pending_gate_error(pending: int) -> str:
     )
 
 
-class LiftChecklistMixin(PageMixin):
+class LiftChecklistMixin(LiftChecklistActionsMixin):
     # LiftsMixin / LiftsActionsMixin provide these.
     def _lift_refusal(self, plan: Row, errors: list[str]) -> Response:
         raise NotImplementedError
 
     def _lift_event_errors(self, f: Fields, date_field: str) -> list[str]:
         raise NotImplementedError
+
+    def _checklist_decision_life_error(
+        self, conn: Connection, plan: Row, day: str
+    ) -> str:
+        """Site-life refusal for a checklist decision date.
+
+        Deciding an item (done or not applicable) is a happened
+        moment at the plan's site, so the same rule as planning
+        the lift applies: a decision dated before the site opened
+        or after it closed is refused naming the site and date.
+        """
+        if not day:
+            return ""
+        site = conn.execute(
+            "SELECT * FROM sites WHERE id=?", (plan["site_id"],)
+        ).fetchone()
+        return self.lifecycle_error(site, day, "lift checklist check")
 
     def _checklist_items(self, conn: Connection, plan_pk: int) -> list[Row]:
         return cast(
@@ -232,6 +248,34 @@ class LiftChecklistMixin(PageMixin):
             ).fetchone(),
         )
 
+    def _live_checklist_clash(
+        self,
+        conn: Connection,
+        plan: Row,
+        item_id: str,
+        label: str,
+        exclude_pk: object = None,
+    ) -> list[str]:
+        """A live item with the same ID or the same check wording,
+        compared by identity so respelling (case, extra spaces)
+        is still the same item; withdrawn items never block."""
+        errors = []
+        for other in self._checklist_items(conn, int(plan["id"])):
+            if other["withdrawn"] or other["id"] == exclude_pk:
+                continue
+            if item_id and identity_key(str(other["item_id"])) == identity_key(item_id):
+                errors.append(
+                    f"Item ID '{other['item_id']}' is already recorded "
+                    "on this plan; the same item is not recorded twice."
+                )
+            elif label and identity_key(str(other["label"])) == identity_key(label):
+                errors.append(
+                    f"Item {other['item_id']} already stands on this "
+                    "plan with this check; the same check is not "
+                    "recorded twice — nothing was stored."
+                )
+        return errors
+
     def _checklist_add(self, conn: Connection, plan: Row, f: Fields) -> Response:
         item_id = f.get("item_id", "").strip()
         label = f.get("label", "").strip()
@@ -242,17 +286,7 @@ class LiftChecklistMixin(PageMixin):
             errors.append(
                 "label is empty; write the check — it is never filled in for you."
             )
-        if item_id:
-            existing = conn.execute(
-                "SELECT item_id FROM lift_checklist_items WHERE plan_pk=? "
-                "AND withdrawn=0 AND lower(item_id)=lower(?)",
-                (plan["id"], item_id),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Item ID '{existing['item_id']}' is already recorded "
-                    "on this plan; the same item is not recorded twice."
-                )
+        errors += self._live_checklist_clash(conn, plan, item_id, label)
         if errors:
             return self._lift_refusal(plan, errors)
         conn.execute(
@@ -260,196 +294,3 @@ class LiftChecklistMixin(PageMixin):
             (plan["id"], item_id, label),
         )
         return self.redirect(f"/lifts/{plan['id']}")
-
-    def _checklist_check(
-        self, conn: Connection, plan: Row, item: Row, f: Fields
-    ) -> Response:
-        if item["status"] != "pending":
-            return self._lift_refusal(
-                plan,
-                [
-                    (
-                        f"Item {item['item_id']} is already "
-                        f"{str(item['status']).replace('_', ' ')}; reopen it first."
-                    )
-                ],
-            )
-        checked_by = f.get("checked_by", "").strip()
-        checked_date = f.get("checked_date", "").strip()
-        errors = []
-        if not checked_by:
-            errors.append("checked_by is empty; name who did the check.")
-        if not checked_date:
-            errors.append("checked_date is empty; enter it.")
-        elif not self.valid_date(checked_date):
-            errors.append(
-                f"checked_date '{checked_date}' is not a valid YYYY-MM-DD date."
-            )
-        if errors:
-            return self._lift_refusal(plan, errors)
-        conn.execute(
-            "UPDATE lift_checklist_items SET status='done', checked_by=?, "
-            "checked_date=?, na_reason='' WHERE id=?",
-            (checked_by, checked_date, item["id"]),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def _checklist_na(
-        self, conn: Connection, plan: Row, item: Row, f: Fields
-    ) -> Response:
-        if item["status"] != "pending":
-            return self._lift_refusal(
-                plan,
-                [
-                    (
-                        f"Item {item['item_id']} is already "
-                        f"{str(item['status']).replace('_', ' ')}; reopen it first."
-                    )
-                ],
-            )
-        errors = self._lift_event_errors(f, "event_date")
-        if errors:
-            return self._lift_refusal(plan, errors)
-        conn.execute(
-            "UPDATE lift_checklist_items SET status='not_applicable', "
-            "checked_by=?, checked_date=?, na_reason=? WHERE id=?",
-            (
-                f.get("actor", "").strip(),
-                f.get("event_date", "").strip(),
-                f.get("reason", "").strip(),
-                item["id"],
-            ),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def _checklist_reopen(
-        self, conn: Connection, plan: Row, item: Row, f: Fields
-    ) -> Response:
-        if item["status"] == "pending":
-            return self._lift_refusal(
-                plan, [f"Item {item['item_id']} is already pending."]
-            )
-        errors = self._lift_event_errors(f, "event_date")
-        if errors:
-            return self._lift_refusal(plan, errors)
-        note = (
-            f"reopened from {item['status']} on "
-            f"{f.get('event_date', '').strip()} by "
-            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
-        )
-        if item["correction_note"]:
-            note = item["correction_note"] + "; " + note
-        conn.execute(
-            "UPDATE lift_checklist_items SET status='pending', checked_by='', "
-            "checked_date='', na_reason='', correction_note=? WHERE id=?",
-            (note, item["id"]),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def _checklist_correct(
-        self, conn: Connection, plan: Row, item: Row, f: Fields
-    ) -> Response:
-        label = f.get("label", "").strip()
-        errors = self._lift_event_errors(f, "event_date")
-        if not label:
-            errors.append("label is empty; write the check.")
-        if errors:
-            return self._lift_refusal(plan, errors)
-        note = (
-            f"label {item['label']} -> {label} on "
-            f"{f.get('event_date', '').strip()} by "
-            f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
-        )
-        if item["correction_note"]:
-            note = item["correction_note"] + "; " + note
-        conn.execute(
-            "UPDATE lift_checklist_items SET label=?, correction_note=? WHERE id=?",
-            (label, note, item["id"]),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def _checklist_withdraw(
-        self, conn: Connection, plan: Row, item: Row, f: Fields
-    ) -> Response:
-        errors = self._lift_event_errors(f, "event_date")
-        if errors:
-            return self._lift_refusal(plan, errors)
-        conn.execute(
-            "UPDATE lift_checklist_items SET withdrawn=1, withdraw_reason=? WHERE id=?",
-            (
-                (
-                    f"{f.get('reason', '').strip()} "
-                    f"({f.get('actor', '').strip()}, "
-                    f"{f.get('event_date', '').strip()})"
-                ),
-                item["id"],
-            ),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def _checklist_restore(
-        self, conn: Connection, plan: Row, item: Row, f: Fields
-    ) -> Response:
-        if not item["withdrawn"]:
-            return self._lift_refusal(
-                plan, [f"Item {item['item_id']} is not withdrawn."]
-            )
-        errors = self._lift_event_errors(f, "event_date")
-        existing = conn.execute(
-            "SELECT item_id FROM lift_checklist_items WHERE plan_pk=? "
-            "AND withdrawn=0 AND lower(item_id)=lower(?)",
-            (plan["id"], item["item_id"]),
-        ).fetchone()
-        if existing is not None:
-            errors.append(
-                f"Item ID '{existing['item_id']}' is already recorded live "
-                "on this plan; the withdrawn item is not restored over it."
-            )
-        if errors:
-            return self._lift_refusal(plan, errors)
-        conn.execute(
-            "UPDATE lift_checklist_items SET withdrawn=0, withdraw_reason='' "
-            "WHERE id=?",
-            (item["id"],),
-        )
-        return self.redirect(f"/lifts/{plan['id']}")
-
-    def lifts_checklist_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(
-            [
-                "plan_id",
-                "site",
-                "item_id",
-                "check",
-                "status",
-                "checked_by",
-                "checked_date",
-                "not_applicable_reason",
-            ]
-        )
-        rows = conn.execute(
-            "SELECT p.plan_id, s.name AS site_name, i.* "
-            "FROM lift_checklist_items i "
-            "JOIN lift_plans p ON p.id=i.plan_pk "
-            "LEFT JOIN sites s ON s.id=p.site_id "
-            "ORDER BY p.planned_date, p.id, i.id"
-        ).fetchall()
-        for i in rows:
-            status = "withdrawn" if i["withdrawn"] else str(i["status"])
-            writer.writerow(
-                [
-                    csv_cell(i["plan_id"]),
-                    csv_cell(i["site_name"]),
-                    csv_cell(i["item_id"]),
-                    csv_cell(i["label"]),
-                    status,
-                    csv_cell(i["checked_by"]),
-                    csv_cell(i["checked_date"]),
-                    csv_cell(i["na_reason"]),
-                ]
-            )
-        return self.download("lifts-checklist.csv", out.getvalue())

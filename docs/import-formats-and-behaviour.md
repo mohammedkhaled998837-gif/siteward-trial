@@ -62,7 +62,9 @@ Each site period is supplied in one grain only: a site total that
 overlaps per-worker rows for the same site (or per-worker rows over an
 existing site total) is refused by line, because the same hours in
 both grains would count twice. Switching grain for a new,
-non-overlapping period imports normally. A per-worker period
+non-overlapping period imports normally. A refused hours row is
+never recorded, so its period does not block a later valid row that
+overlaps only the refused one. A per-worker period
 starting before that worker's recorded `hire_date` is refused by
 line naming the hire date — hours worked before the worker was
 hired would inflate the rate denominator. A period straddling the

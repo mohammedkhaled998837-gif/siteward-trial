@@ -4,10 +4,21 @@ from typing import TYPE_CHECKING
 
 from .. import store
 from .common import Connection, Fields, Files, Response, esc, field_changes
+from .correct_observations import (
+    CorrectObservationsMixin,
+    identical_live_observation,
+    identical_observation_error,
+)
+
+__all__ = [
+    "CorrectInspectionsMixin",
+    "identical_live_observation",
+    "identical_observation_error",
+]
 from .correct_photos import CorrectPhotosMixin
 
 
-class CorrectInspectionsMixin(CorrectPhotosMixin):
+class CorrectInspectionsMixin(CorrectObservationsMixin, CorrectPhotosMixin):
     @staticmethod
     def _first_withdraw_reason(conn: Connection, entity: str, entity_id: str) -> str:
         row = conn.execute(
@@ -26,6 +37,25 @@ class CorrectInspectionsMixin(CorrectPhotosMixin):
             f"{label} #{entity_id} is already withdrawn ({reason}); "
             "nothing was changed and the first reason stays in history."
         )
+
+    def _written_reason(self, f: Fields, verb: str) -> tuple[str, str | None]:
+        # Restore/reopen undo a recorded state, so they carry a
+        # written reason like withdraw does; guard as typed so a
+        # trailing VT/FF/NEL is not hidden by strip.
+        raw = f.get("reason", "")
+        reason = raw.strip()
+        problem = self._too_long(f"{verb} reason", reason, 10000) or (
+            self._control_char(f"{verb} reason", raw, True)
+        )
+        if problem:
+            return reason, problem
+        if not reason:
+            done = "restored" if verb == "Restore" else "reopened"
+            return reason, (
+                f"{verb} reason is required — write why this is being "
+                f"{done}. Nothing was changed."
+            )
+        return reason, None
 
     if TYPE_CHECKING:
 
@@ -158,6 +188,18 @@ class CorrectInspectionsMixin(CorrectPhotosMixin):
                 "status": f["status"],
                 "notes": f.get("notes", "").strip(),
             }
+            changes = field_changes(insp, new_values)
+            if not changes:
+                # Resubmitting the edit form with the recorded
+                # values is not an edit: refuse it by name
+                # instead of writing a false "edited" audit line.
+                return self._refusal(
+                    "Inspection",
+                    (
+                        f"Inspection #{inspection_id} already stands "
+                        "with these values; nothing was changed."
+                    ),
+                )
             conn.execute(
                 "UPDATE inspections SET site_id=?, inspection_date=?, "
                 "inspector=?, area=?, status=?, notes=? WHERE id=?",
@@ -182,7 +224,8 @@ class CorrectInspectionsMixin(CorrectPhotosMixin):
                 "inspection",
                 inspection_id,
                 "edited",
-                "; ".join(field_changes(insp, new_values)) or "no field changed",
+                "; ".join(changes),
+                on=self.today_fn(),
             )
         elif verb == "withdraw":
             reason = f.get("reason", "").strip()
@@ -214,7 +257,14 @@ class CorrectInspectionsMixin(CorrectPhotosMixin):
                     "Inspection",
                     self._already_withdrawn(conn, inspection_id, "Inspection"),
                 )
-            store.audit(conn, "inspection", inspection_id, "withdrawn", reason)
+            store.audit(
+                conn,
+                "inspection",
+                inspection_id,
+                "withdrawn",
+                reason,
+                on=self.today_fn(),
+            )
         else:
             if not insp["withdrawn"]:
                 return self._refusal(
@@ -225,6 +275,22 @@ class CorrectInspectionsMixin(CorrectPhotosMixin):
                         "Nothing was changed."
                     ),
                 )
+            reason, problem = self._written_reason(f, "Restore")
+            if problem:
+                return self._refusal("Inspection", problem)
+            # Restoring brings the round back live at its site,
+            # so the same site-life rule as recording it applies
+            # to its date: a round dated after the site closed
+            # (withdrawn before closure, so closure was not
+            # blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (insp["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, str(insp["inspection_date"]), "inspection"
+            )
+            if problem:
+                return self._refusal("Inspection", problem)
             cur = conn.execute(
                 "UPDATE inspections SET withdrawn=0 WHERE id=? AND withdrawn=1",
                 (inspection_id,),
@@ -238,201 +304,14 @@ class CorrectInspectionsMixin(CorrectPhotosMixin):
                         "Nothing was changed."
                     ),
                 )
-            store.audit(conn, "inspection", inspection_id, "restored")
-        return self.redirect(f"/inspections/{inspection_id}")
-
-    def observation_correct(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        observation_id: str,
-        verb: str,
-    ) -> Response:
-        obs = conn.execute(
-            "SELECT * FROM observations WHERE id=?", (observation_id,)
-        ).fetchone()
-        if obs is None:
-            return self.html(
-                "Not found",
-                f"<h1>Observation #{esc(observation_id)} not found</h1>"
-                "<p>Nothing changed.</p>",
-                "404 Not Found",
-            )
-        if method != "POST":
-            return self.redirect("/inspections")
-        if verb == "withdraw" and obs["withdrawn"]:
-            return self._refusal(
-                "Observation",
-                self._already_withdrawn(conn, observation_id, "Observation"),
-            )
-        if obs["inspection_id"]:
-            insp = conn.execute(
-                "SELECT * FROM inspections WHERE id=?", (obs["inspection_id"],)
-            ).fetchone()
-            if insp is not None and self.round_read_only(insp):
-                return self.round_refusal(insp)
-        if verb == "edit":
-            errors: list[str] = []
-            if not f.get("description", "").strip():
-                errors.append("Observation description is required.")
-            for label, value, limit, long_text in (
-                (
-                    "Observation description",
-                    f.get("description", ""),
-                    10000,
-                    True,
-                ),
-                ("Observer", f.get("observer", ""), 300, False),
-                ("Where", f.get("location", ""), 300, False),
-                ("Severity", f.get("severity", ""), 300, False),
-            ):
-                # Cap on the stripped value as before; the guard
-                # reads the value as typed, because strip removes
-                # VT/FF/NEL and would silently trim them away.
-                problem = self._too_long(label, value.strip(), limit)
-                if problem:
-                    errors.append(problem)
-                problem = self._control_char(label, value, long_text)
-                if problem:
-                    errors.append(problem)
-            if not f.get("observed_date"):
-                errors.append(
-                    "Observation date is required — a cleared date is "
-                    "not filled back in. Nothing changed."
-                )
-            elif not self.valid_date(f["observed_date"]):
-                errors.append(
-                    f"observed_date '{f['observed_date']}' is not a "
-                    "valid date. Nothing was saved."
-                )
-            else:
-                # Same chosen horizon as recording the finding.
-                problem = self._too_far_future(
-                    "observed_date",
-                    f["observed_date"],
-                    store.future_horizon_days(conn),
-                    "this cannot already have been observed",
-                )
-                if problem:
-                    errors.append(problem)
-            if errors:
-                return self.html("Observation", self.errors_block(errors))
-            if obs["inspection_id"]:
-                conn.execute(
-                    "UPDATE inspections SET rework_started=1 WHERE id=? "
-                    "AND review_status='returned'",
-                    (obs["inspection_id"],),
-                )
-            new_values: dict[str, str | int] = {
-                "description": f["description"].strip(),
-                "location": f.get("location", "").strip(),
-                "severity": f.get("severity", "").strip(),
-                "observer": f.get("observer", "").strip(),
-                "observed_date": f["observed_date"],
-            }
-            conn.execute(
-                "UPDATE observations SET description=?, location=?, "
-                "severity=?, observer=?, observed_date=? WHERE id=?",
-                (*new_values.values(), observation_id),
-            )
             store.audit(
                 conn,
-                "observation",
-                observation_id,
-                "edited",
-                "; ".join(field_changes(obs, new_values)) or "no field changed",
+                "inspection",
+                inspection_id,
+                "restored",
+                "withdraw was: "
+                f"{self._first_withdraw_reason(conn, 'inspection', inspection_id)}"
+                f" — {reason}",
+                on=self.today_fn(),
             )
-        elif verb == "withdraw":
-            reason = f.get("reason", "").strip()
-            # Guard as typed: strip would hide a trailing VT/FF/NEL.
-            problem = self._too_long("Withdraw reason", reason, 10000) or (
-                self._control_char("Withdraw reason", f.get("reason", ""), True)
-            )
-            if problem:
-                return self.html("Observation", self.errors_block([problem]))
-            if obs["withdrawn"]:
-                return self._refusal(
-                    "Observation",
-                    self._already_withdrawn(conn, observation_id, "Observation"),
-                )
-            if not reason:
-                return self._refusal(
-                    "Observation",
-                    (
-                        "Withdraw reason is required — write why this "
-                        "observation is being withdrawn. "
-                        "Nothing was changed."
-                    ),
-                )
-            cur = conn.execute(
-                "UPDATE observations SET withdrawn=1 WHERE id=? AND withdrawn=0",
-                (observation_id,),
-            )
-            if cur.rowcount != 1:
-                return self._refusal(
-                    "Observation",
-                    self._already_withdrawn(conn, observation_id, "Observation"),
-                )
-            if obs["inspection_id"]:
-                conn.execute(
-                    "UPDATE inspections SET rework_started=1 WHERE id=? "
-                    "AND review_status='returned'",
-                    (obs["inspection_id"],),
-                )
-            store.audit(conn, "observation", observation_id, "withdrawn", reason)
-        elif verb in ("restore", "reopen"):
-            if verb == "restore" and not obs["withdrawn"]:
-                return self._refusal(
-                    "Observation",
-                    (
-                        f"Observation #{observation_id} is not withdrawn, "
-                        "so there is nothing to restore. "
-                        "Nothing was changed."
-                    ),
-                )
-            if verb == "reopen" and obs["status"] != "closed":
-                return self._refusal(
-                    "Observation",
-                    (
-                        f"Observation #{observation_id} is not closed "
-                        f"(status: {obs['status']}), so there is nothing "
-                        "to reopen. Nothing was changed."
-                    ),
-                )
-            if verb == "restore":
-                cur = conn.execute(
-                    "UPDATE observations SET withdrawn=0 WHERE id=? AND withdrawn=1",
-                    (observation_id,),
-                )
-                event = "restored"
-            else:
-                cur = conn.execute(
-                    "UPDATE observations SET status='open', closure_note='' "
-                    "WHERE id=? AND status='closed'",
-                    (observation_id,),
-                )
-                event = "reopened"
-            if cur.rowcount != 1:
-                return self._refusal(
-                    "Observation",
-                    (
-                        f"Observation #{observation_id} changed state "
-                        "before this was recorded; nothing was changed."
-                    ),
-                )
-            if obs["inspection_id"]:
-                conn.execute(
-                    "UPDATE inspections SET rework_started=1 WHERE id=? "
-                    "AND review_status='returned'",
-                    (obs["inspection_id"],),
-                )
-            store.audit(conn, "observation", observation_id, event)
-        target = (
-            f"/inspections/{obs['inspection_id']}"
-            if obs["inspection_id"]
-            else "/inspections"
-        )
-        return self.redirect(target)
+        return self.redirect(f"/inspections/{inspection_id}")

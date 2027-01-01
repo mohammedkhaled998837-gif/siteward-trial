@@ -15,15 +15,47 @@ be done after an incident, item by item.
   federal follow-up deadline, so the due dates are yours. An item
   is done only with a done date, who did it and an evidence note
   saying what proves it; an open item carrying done fields is
-  refused. Overdue open items are named against today with the
-  days past due, due-today items are named, and the list counts
+  refused, and a due date before the incident itself is refused
+  by name at entry and at correction — there was nothing to
+  follow up yet. Editing the incident to a later date that would
+  leave a live item due or done before it is likewise refused,
+  naming each item; correct the item or the incident date. The
+  same edit is refused naming a corrective action linked to the
+  incident that is due, or was closed, before the new incident
+  date -- an action cannot be due or close before the incident
+  it answers; due or closed on the incident day itself stands. A
+  withdrawn item due or done before a since-corrected incident
+  date is likewise not restored, the refusal naming the item
+  and both dates, until the incident date is corrected back. A done date is work that happened at the incident's site: recording, completing or restoring an item done before that site opened or after it closed is refused naming the site and that date, and closing a site before a standing done date is refused naming it; the due date is planned and binds nothing. Overdue open items are named against today with the
+  days past due, due-today items are named, an overdue or
+  due-today open item also stays named on the Today page with
+  its owner until it is completed with evidence, and the
+  list counts
   live/open/done/overdue with a done percent (undefined when
   there are no live items). The same follow-up ID twice or the
-  same live item twice on one incident is refused by name, and a
+  same live item twice on one incident is refused by name — a
+  case or spacing variant of the item text is the same item —
+  and a
   privacy case is never named. Complete, reopen, correct and
-  withdraw/restore all work from the screen with a reason, and
-  items export as CSV (`/incident-followups.csv`) with state and
-  evidence per row. Beside the counts the screen shows the
+  withdraw/restore all work from the screen with a reason; a
+  withdrawn item is neither corrected nor reopened until it is
+  restored, the refusal naming the withdrawal reason; reopening
+  a done item dated after its site closed is likewise refused
+  naming the site and the closure date, so no item stands open
+  at a closed site, while reopening on the closure day itself
+  stands; and an
+  item is not restored while its incident stays withdrawn —
+  restore the incident first, the item stays withdrawn, and no
+  new item is added to a withdrawn incident, the refusal
+  naming the case; a
+  misspelled doer name on a done item is corrected from the item
+  screen the same way, with the completion, done date and
+  evidence standing and the old name kept named; a correction
+  sent with every recorded value unchanged is refused by name
+  and writes no history, and
+  items export as CSV (`/incident-followups.csv`) with state,
+  evidence and the correction history (`correction_note`, every
+  correction old -> new with its reason) per row. Beside the counts the screen shows the
   median completion (`median_completion_days`, last CSV column
   on every row): the middle number of days from the incident
   date to the done date of the live done items, or the mean of
@@ -53,3 +85,10 @@ be done after an incident, item by item.
   apart, a privacy case is never named, no doer quota or
   on-time target is assumed, and the board exports as CSV
   (`/followup-doer-board.csv`) with the as-of date in every row.
+  A doer, site or owner recorded again with different spacing or
+  case is the same one and counts once, under the first spelling
+  recorded.
+
+A case with a live follow-up cannot be withdrawn: withdraw the
+item on its own screen first, so the case and its follow-up stay
+linked; the refusal names the case and the item.

@@ -111,13 +111,16 @@ class InspectionStateGuardTests(unittest.TestCase):
         self.assertEqual(self.audit("inspection", 1), [("withdrawn", "wrong site2084")])
 
         # Restore works once; the second restore is refused.
-        self.c.post("/inspections/1/restore")
+        self.c.post("/inspections/1/restore", {"reason": "round confirmed2084"})
         self.assertEqual(self.sql("SELECT withdrawn FROM inspections"), [(0,)])
         _s, _h, body = self.c.post("/inspections/1/restore")
         self.assertIn("not withdrawn", body.lower())
         self.assertEqual(
             self.audit("inspection", 1),
-            [("withdrawn", "wrong site2084"), ("restored", "")],
+            [
+                ("withdrawn", "wrong site2084"),
+                ("restored", "withdraw was: wrong site2084 — round confirmed2084"),
+            ],
         )
 
     def test_observation_withdraw_restore_reopen_guards(self):
@@ -142,14 +145,14 @@ class InspectionStateGuardTests(unittest.TestCase):
         self.assertEqual(self.audit("observation", 1), [("withdrawn", "duplicate2084")])
 
         # Restore once; second restore refused.
-        self.c.post("/observations/1/restore")
+        self.c.post("/observations/1/restore", {"reason": "sheet confirmed2084"})
         self.assertEqual(self.sql("SELECT withdrawn FROM observations"), [(0,)])
         _s, _h, body = self.c.post("/observations/1/restore")
         self.assertIn("not withdrawn", body.lower())
 
         # Close then reopen still works exactly once.
         self.c.post("/observations/1/close", {"closure_note": "fixed2084"})
-        self.c.post("/observations/1/reopen")
+        self.c.post("/observations/1/reopen", {"reason": "guard removed2084"})
         self.assertEqual(
             self.sql("SELECT status, closure_note FROM observations"),
             [("open", "")],
@@ -160,9 +163,9 @@ class InspectionStateGuardTests(unittest.TestCase):
             self.audit("observation", 1),
             [
                 ("withdrawn", "duplicate2084"),
-                ("restored", ""),
+                ("restored", "withdraw was: duplicate2084 — sheet confirmed2084"),
                 ("closed", "fixed2084"),
-                ("reopened", ""),
+                ("reopened", "closure was: fixed2084 — guard removed2084"),
             ],
         )
 

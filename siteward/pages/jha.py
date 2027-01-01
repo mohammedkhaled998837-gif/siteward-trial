@@ -15,6 +15,7 @@ the review-due date; nothing is preselected.
 
 from typing import cast
 
+from ..importing_common import identity_key
 from .app_helpers import withdraw_restore_form
 from .common import (
     Connection,
@@ -160,6 +161,35 @@ class JhaMixin(JhaActionsMixin):
         )
         if duplicate:
             errors.append(duplicate)
+        if site is not None and self.valid_date(values["prepared_date"]):
+            # The identical live analysis resubmitted under a new
+            # id is the same analysis entered twice: it would
+            # double the live count. A withdrawn analysis does
+            # not block re-recording.
+            for other in conn.execute(
+                "SELECT * FROM job_hazard_analyses WHERE site_id=? "
+                "AND prepared_date=? AND status != 'withdrawn' "
+                "ORDER BY id",
+                (site["id"], values["prepared_date"]),
+            ):
+                if str(other["jha_id"]).lower() == values["jha_id"].lower():
+                    continue
+                if (
+                    identity_key(str(other["task"])) == identity_key(values["task"])
+                    and identity_key(str(other["location"] or ""))
+                    == identity_key(values["location"])
+                    and identity_key(str(other["prepared_by"]))
+                    == identity_key(values["prepared_by"])
+                    and str(other["review_due_date"]) == values["review_due_date"]
+                ):
+                    errors.append(
+                        f"This analysis is already recorded as "
+                        f"{other['jha_id']} with the same site, task, "
+                        f"location, preparer, prepared date and "
+                        f"review due date; the same analysis is "
+                        f"never recorded twice. Nothing was saved."
+                    )
+                    break
         if errors:
             return self.html(
                 "Job hazard analyses",
@@ -313,7 +343,66 @@ class JhaMixin(JhaActionsMixin):
                 "<input name='review_due_date'>"
                 "<button>Start revision</button></form>"
             )
+        if j["reviewer"] and j["status"] != "withdrawn":
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct reviewer name</h2>"
+                "<p>A spelling correction only: status, revision, "
+                "review date and sign-off stay as recorded, and the "
+                "old name stays in the history below.</p>"
+                "<input type='hidden' name='form' value='correct_reviewer'>"
+                f"<label>Reviewer</label><input name='reviewer' "
+                f"value='{esc(j['reviewer'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label>"
+                "<input name='event_date'>"
+                "<button>Correct reviewer name</button></form>"
+            )
         if j["status"] != "withdrawn":
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct location</h2>"
+                "<p>A spelling correction only: status, revision, "
+                "task, review and sign-off stay as recorded, and the "
+                "old location stays in the history below.</p>"
+                "<input type='hidden' name='form' value='correct_location'>"
+                f"<label>Location</label><input name='location' "
+                f"value='{esc(j['location'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label>"
+                "<input name='event_date'>"
+                "<button>Correct location</button></form>"
+            )
+        if j["status"] != "withdrawn":
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct preparer name</h2>"
+                "<p>A spelling correction only: status, revision, "
+                "review, sign-off and review-due date stand, and the "
+                "old name stays named in the history.</p>"
+                "<input type='hidden' name='form' "
+                "value='correct_prepared_by'>"
+                "<label>Prepared by</label>"
+                f"<input name='prepared_by' value=\"{esc(j['prepared_by'])}\">"
+                "<label>Reason</label><input name='reason'>"
+                "<button>Correct name</button></form>"
+            )
+            if j["signer"]:
+                body += (
+                    "<form method='post' class='card'>"
+                    "<h2>Correct signer name</h2>"
+                    "<p>A spelling correction only: status, revision, "
+                    "review, sign-off and review-due date stand, and the "
+                    "old name stays named in the history.</p>"
+                    "<input type='hidden' name='form' "
+                    "value='correct_signer'>"
+                    "<label>Signer</label>"
+                    f"<input name='signer' value=\"{esc(j['signer'])}\">"
+                    "<label>Reason</label><input name='reason'>"
+                    "<button>Correct name</button></form>"
+                )
             body += withdraw_restore_form("withdraw", "Withdraw")
         else:
             body += withdraw_restore_form("restore", "Restore")

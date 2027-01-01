@@ -28,6 +28,7 @@ from collections import Counter
 from datetime import date
 from typing import cast
 
+from ..importing_common import identity_key
 from .boards_common import (
     SITE_BOARD_CSV_HEAD,
     BoardCommonMixin,
@@ -55,6 +56,7 @@ class _Site(BoardSite):
         self.incomplete = 0
         self.never = 0
         self.overdue_people: Counter[str] = Counter()
+        self.overdue_names: dict[str, str] = {}
 
 
 class FirstAidBoardMixin(BoardCommonMixin):
@@ -90,7 +92,11 @@ class FirstAidBoardMixin(BoardCommonMixin):
                 site.incomplete += 1
             state, _oldest = classify_board_due(site, due, asof)
             if state == "overdue":
-                site.overdue_people[str(row["responsible"])] += 1
+                responsible = str(row["responsible"])
+                display = site.overdue_names.setdefault(
+                    identity_key(responsible), responsible
+                )
+                site.overdue_people[display] += 1
         ordered = sorted(sites.values(), key=lambda s: s.name)
         return ordered, after
 

@@ -16,7 +16,16 @@ named overdue with the days.
 
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    recorded_site,
+)
 from .safety_walk_actions import (
     FINDING_KEYS,
     SafetyWalkActionsMixin,
@@ -151,16 +160,29 @@ class SafetyWalkMixin(SafetyWalkActionsMixin):
             problem = self.lifecycle_error(site, values["walk_date"], "safety walk")
             if problem:
                 errors.append(problem)
-        if values["walk_id"]:
-            existing = conn.execute(
-                "SELECT walk_id FROM safety_walks WHERE lower(walk_id)=lower(?)",
-                (values["walk_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Walk ID '{existing['walk_id']}' is already "
-                    "recorded; the same walk is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn, "safety_walks", "walk_id", values["walk_id"], "Walk ID", "walk"
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if (
+            site is not None
+            and values["walk_date"]
+            and self.valid_date(values["walk_date"])
+            and values["walked_by"]
+            and values["area"]
+        ):
+            clash = self._identical_live_walk(
+                conn,
+                site["id"],
+                values["walk_date"],
+                values["walked_by"],
+                values["area"],
+                values["notes"],
+                exclude_walk_id=values["walk_id"],
+            )
+            if clash is not None:
+                errors.append(self._identical_walk_error(clash))
         if errors or site is None:
             return self.html(
                 "Management safety walks",
@@ -344,6 +366,11 @@ class SafetyWalkMixin(SafetyWalkActionsMixin):
             f"<label>{labels[k]}</label><input name='{k}' value='{esc(x[k])}'>"
             for k in FINDING_KEYS
         )
+        if x["closed_date"]:
+            fields += (
+                "<label>Closed by</label>"
+                f"<input name='closed_by' value='{esc(x['closed_by'])}'>"
+            )
         return (
             f"<form method='post' action='{action}' class='card'>"
             "<h2>Correct finding</h2>"
@@ -370,18 +397,11 @@ class SafetyWalkMixin(SafetyWalkActionsMixin):
                 "finding_id is empty; enter it — it is never filled in for you."
             )
         errors += self._finding_errors(conn, walk, values, 0)
-        if finding_id:
-            existing = conn.execute(
-                "SELECT finding_id FROM safety_findings "
-                "WHERE lower(finding_id)=lower(?)",
-                (finding_id,),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Finding ID '{existing['finding_id']}' is "
-                    "already recorded; the same finding is not "
-                    "recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn, "safety_findings", "finding_id", finding_id, "Finding ID", "finding"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if errors:
             return self._walk_refusal(walk, errors)
         conn.execute(

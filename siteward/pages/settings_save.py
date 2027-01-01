@@ -277,5 +277,7 @@ class SettingsSaveMixin(PageMixin):
                 (manager, since, tenure_rows[0]["id"]),
             )
         if changes:
-            store.audit(conn, "settings", "", "edited", "; ".join(changes))
+            store.audit(
+                conn, "settings", "", "edited", "; ".join(changes), on=self.today_fn()
+            )
         return self.redirect("/settings?saved=1")

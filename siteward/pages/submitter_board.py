@@ -26,6 +26,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -66,10 +67,10 @@ class SubmitterBoardMixin(BoardCommonMixin):
             "ORDER BY i.submitted_date, i.id"
         ):
             name = str(row["submitted_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Submitter(name)
-                people[name] = person
+                people[identity_key(name)] = person
             submitted = str(row["submitted_date"])[:10]
             if asof is not None and submitted > asof.isoformat():
                 person.after += 1
@@ -88,8 +89,8 @@ class SubmitterBoardMixin(BoardCommonMixin):
                 if not person.oldest_awaiting_date:
                     person.oldest_awaiting_area = str(row["area"])
                     person.oldest_awaiting_date = submitted
-            person.sites.add(str(row["site_name"]))
-            person.areas.add(str(row["area"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.areas.add(identity_key(str(row["area"])))
             person.latest_area = str(row["area"])
             person.latest_site = str(row["site_name"])
             person.latest_date = submitted

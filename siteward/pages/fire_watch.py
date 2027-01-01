@@ -197,6 +197,15 @@ class FireWatchMixin(FireWatchActionsMixin, FireWatchChecksMixin):
                     "not a hot-work permit; a fire watch log belongs "
                     "to hot work (1926.352)."
                 )
+            elif permit["state"] == "draft":
+                # The lifecycle is draft -> issued: a draft was
+                # never issued, so it authorized no hot work for
+                # a watch to follow.
+                errors.append(
+                    f"Permit {permit_id} is draft; it was never "
+                    "issued, so no fire watch is logged against it. "
+                    "Issue the permit first."
+                )
             else:
                 standing = conn.execute(
                     "SELECT id FROM fire_watches WHERE permit_pk=? AND withdrawn=0",
@@ -218,7 +227,26 @@ class FireWatchMixin(FireWatchActionsMixin, FireWatchChecksMixin):
             errors.append(
                 f"work_ended_at '{ended_text}' is not a valid YYYY-MM-DD HH:MM moment."
             )
+        else:
+            future = self.future_event_date_error(ended_text[:10], "work_ended_at")
+            if future:
+                errors.append(future)
+            if permit is not None and permit["type"] == "hot_work":
+                life = self._fw_site_life_error(conn, permit["site"], ended_text)
+                if life:
+                    errors.append(life)
+                before = self._fw_before_permit_error(
+                    conn, permit["id"], permit_id, ended_text
+                )
+                if before:
+                    errors.append(before)
         minutes = self._fw_minutes(f.get("watch_minutes", "").strip(), errors)
+        if permit is not None and permit["type"] == "hot_work":
+            two_sites = self._fw_two_sites_error(
+                conn, watcher, str(permit["site"]), ended_text, minutes
+            )
+            if two_sites:
+                errors.append(two_sites)
         if errors:
             return self.html(
                 "Fire watch",

@@ -30,6 +30,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 from .drills_actions import csv_cell
 from .equipment import equipment_state
@@ -63,17 +64,19 @@ class EquipmentKindBoardMixin(PageMixin):
             "SELECT * FROM equipment_items ORDER BY kind, item_id, id"
         ).fetchall()
         for row in rows:
-            kind = kinds.setdefault(str(row["kind"]), _Kind(str(row["kind"])))
+            kind = kinds.setdefault(
+                identity_key(str(row["kind"])), _Kind(str(row["kind"]))
+            )
             if row["retired_reason"]:
                 kind.retired += 1
                 continue
             kind.live += 1
-            kind.sites.add(str(row["site"]))
+            kind.sites.add(identity_key(str(row["site"])))
             if asof is None:
                 continue
             item_inspections = inspections.get(int(row["id"]), [])
             for inspection in item_inspections:
-                kind.inspectors.add(str(inspection["inspector"]))
+                kind.inspectors.add(identity_key(str(inspection["inspector"])))
             latest = item_inspections[-1] if item_inspections else None
             if latest is not None and str(latest["inspection_date"]) >= (
                 kind.latest_date

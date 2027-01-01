@@ -28,6 +28,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -72,10 +73,10 @@ class CounterBoardMixin(BoardCommonMixin):
             "ORDER BY d.drill_date, d.id, m.id"
         ):
             name = str(row["counted_by"])
-            counter = counters.get(name)
+            counter = counters.get(identity_key(name))
             if counter is None:
                 counter = _Counter(name)
-                counters[name] = counter
+                counters[identity_key(name)] = counter
             if asof is not None and str(row["drill_date"]) > asof.isoformat():
                 counter.after += 1
                 continue
@@ -91,8 +92,8 @@ class CounterBoardMixin(BoardCommonMixin):
             else:
                 counter.missing_names.append(str(row["person_name"]))
             counter.drills.add(int(row["drill_id"]))
-            counter.sites.add(str(row["site_name"]))
-            counter.points.add(str(row["muster_point"]))
+            counter.sites.add(identity_key(str(row["site_name"])))
+            counter.points.add(identity_key(str(row["muster_point"])))
             counter.latest_drill_id = str(row["drill_code"])
             counter.latest_drill_date = str(row["drill_date"])
         return list(counters.values())

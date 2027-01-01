@@ -47,6 +47,59 @@ class InspectionReviewMixin(InspectionReviewActionsMixin):
         if insp is None or method != "POST":
             return self.redirect("/inspections")
         today = self.today_fn().isoformat()
+        if verb == "correct-submitter":
+            submitted_by = f.get("submitted_by", "").strip()
+            reason = f.get("reason", "").strip()
+            errors = []
+            if not insp["submitted_by"]:
+                errors.append(
+                    "This round has not been submitted, so it has no "
+                    "submitter name to correct yet. Nothing was saved."
+                )
+            if not submitted_by:
+                errors.append("Submitted by (a named person) is required.")
+            elif submitted_by == insp["submitted_by"]:
+                errors.append(
+                    f"{submitted_by} is already the recorded submitter; "
+                    "nothing was saved."
+                )
+            if not reason:
+                errors.append("Reason for the correction is required.")
+            for label, value, raw, limit in (
+                ("Submitted by", submitted_by, f.get("submitted_by", ""), 300),
+                ("Reason for the correction", reason, f.get("reason", ""), 10000),
+            ):
+                problem = self._too_long(label, value, limit)
+                if problem:
+                    errors.append(problem)
+                problem = self._control_char(label, raw, limit > 300)
+                if problem:
+                    errors.append(problem)
+            if errors:
+                return self._inspection_errors(errors)
+            cur = conn.execute(
+                "UPDATE inspections SET submitted_by=? WHERE id=? AND submitted_by=?",
+                (submitted_by, inspection_id, insp["submitted_by"]),
+            )
+            if cur.rowcount != 1:
+                return self._inspection_errors(
+                    [
+                        (
+                            "This round changed under another submission; "
+                            "the recorded submitter was not overwritten."
+                        )
+                    ]
+                )
+            store.audit(
+                conn,
+                "inspection",
+                inspection_id,
+                "submitter corrected",
+                f"version {insp['version']} submitter "
+                f"{insp['submitted_by']} -> {submitted_by}: {reason}",
+                on=self.today_fn(),
+            )
+            return self.redirect(f"/inspections/{inspection_id}")
         if verb == "submit":
             submitted_by = f.get("submitted_by", "").strip()
             errors = []
@@ -83,6 +136,7 @@ class InspectionReviewMixin(InspectionReviewActionsMixin):
                 inspection_id,
                 "submitted",
                 f"version {insp['version']} submitted by {submitted_by}",
+                on=self.today_fn(),
             )
             return self.redirect(f"/inspections/{inspection_id}")
         if verb == "return":
@@ -120,6 +174,7 @@ class InspectionReviewMixin(InspectionReviewActionsMixin):
                 inspection_id,
                 "returned",
                 f"version {insp['version']} returned by {returned_by}: {reason}",
+                on=self.today_fn(),
             )
             return self.redirect(f"/inspections/{inspection_id}")
         if verb == "recall-return":
@@ -167,6 +222,7 @@ class InspectionReviewMixin(InspectionReviewActionsMixin):
                 inspection_id,
                 "return recalled",
                 f.get("reason", "").strip(),
+                on=self.today_fn(),
             )
             return self.redirect(f"/inspections/{inspection_id}")
         if verb == "resubmit":
@@ -292,6 +348,7 @@ class InspectionReviewMixin(InspectionReviewActionsMixin):
                 f"after return: {insp['return_reason']}. Version "
                 f"{insp['version']} is preserved beside it; actions "
                 "spawned from it were not duplicated.",
+                on=self.today_fn(),
             )
             return self.redirect(f"/inspections/{v2_id}")
         if verb == "withdraw-rework":
@@ -341,6 +398,7 @@ class InspectionReviewMixin(InspectionReviewActionsMixin):
                 inspection_id,
                 "rework withdrawn",
                 f"version {insp['version']} withdrawn: {reason}",
+                on=self.today_fn(),
             )
             target = previous["id"] if previous else inspection_id
             return self.redirect(f"/inspections/{target}")

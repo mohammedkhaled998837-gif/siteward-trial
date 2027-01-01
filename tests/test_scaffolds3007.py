@@ -229,8 +229,11 @@ class Scaffolds3007Tests(unittest.TestCase):
             ({"result": "maybe"}, "result"),
             ({"result": "fail", "findings": ""}, "findings"),
             ({"inspected_date": "2027-01-03"}, "before"),
-            # Duplicate: same scaffold, date, competent person.
-            ({}, "already recorded"),
+            # Duplicate: exact resubmit of the recorded inspection
+            # (same scaffold, date, competent person, result and
+            # findings). Different findings the same day would be a
+            # reinspection after a fix, not a duplicate.
+            ({"findings": "Complete, ties in place"}, "already recorded"),
         ):
             body = self.post_ok(
                 f"/scaffolds/{self.pk('SC-1')}",
@@ -262,7 +265,7 @@ class Scaffolds3007Tests(unittest.TestCase):
         # detail, and CSV name that instead of failing. An interval
         # written with thousands of leading zeros is still 7 days.
         self.add()
-        self.post_ok(
+        status, _h, body = self.c.post(
             f"/scaffolds/{self.pk('SC-1')}",
             {
                 "form": "inspect",
@@ -272,8 +275,10 @@ class Scaffolds3007Tests(unittest.TestCase):
                 "findings": "Far future",
             },
         )
+        self.assertTrue(status.startswith("200"), status)
+        self.assertIn("inspected_date 9999-12-31 is after today", body)
         for path in ("/scaffolds", f"/scaffolds/{self.pk('SC-1')}", "/scaffolds.csv"):
-            self.assertIn("after 9999-12-31", self.get_ok(path), path)
+            self.get_ok(path)
         self.add(tag_id="SC-2", inspection_interval_days="0" * 5000 + "7")
         self.assertEqual(
             self.sql(

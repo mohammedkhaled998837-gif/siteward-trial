@@ -24,6 +24,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -65,10 +66,10 @@ class KitCheckerBoardMixin(BoardCommonMixin):
             "ORDER BY c.checked_date, c.id"
         ):
             name = str(row["checked_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Checker(name)
-                people[name] = person
+                people[identity_key(name)] = person
             checked = str(row["checked_date"])[:10]
             if asof is not None and checked > asof.isoformat():
                 person.after += 1
@@ -82,8 +83,8 @@ class KitCheckerBoardMixin(BoardCommonMixin):
             person.live += 1
             if str(row["result"]) == "complete":
                 person.complete += 1
-            person.kits.add(str(row["kit_code"]))
-            person.sites.add(str(row["site_name"]))
+            person.kits.add(identity_key(str(row["kit_code"])))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.latest_kit = str(row["kit_code"])
             person.latest_result = str(row["result"])
             person.latest_date = checked

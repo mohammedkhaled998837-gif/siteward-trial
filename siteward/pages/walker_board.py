@@ -27,6 +27,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -77,10 +78,10 @@ class WalkerBoardMixin(BoardCommonMixin):
             "ORDER BY w.walk_date, w.id"
         ):
             name = str(row["walked_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Walker(name)
-                people[name] = person
+                people[identity_key(name)] = person
             walked = str(row["walk_date"])[:10]
             if asof is not None and walked > asof.isoformat():
                 person.after += 1
@@ -89,8 +90,8 @@ class WalkerBoardMixin(BoardCommonMixin):
                 person.withdrawn += 1
                 continue
             person.live_walks += 1
-            person.sites.add(str(row["site_name"]))
-            person.areas.add(str(row["area"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.areas.add(identity_key(str(row["area"])))
             person.latest_walk = str(row["walk_id"])
             person.latest_area = str(row["area"])
             person.latest_date = walked

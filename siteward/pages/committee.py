@@ -13,7 +13,13 @@ both ways, so the decision and the work are each counted once.
 
 from datetime import date, timedelta
 
-from .committee_common import _csv_cell, _empty_field_errors, _next_due
+from .committee_common import (
+    _csv_cell,
+    _empty_field_errors,
+    _identical_live_meeting,
+    _identical_meeting_error,
+    _next_due,
+)
 from .committee_csv import CommitteeCsvMixin
 from .committee_detail import CommitteeDetailMixin
 from .common import (
@@ -22,6 +28,7 @@ from .common import (
     Files,
     Response,
     Row,
+    duplicate_id_error,
     esc,
     interval_days_value,
     recorded_site,
@@ -164,17 +171,37 @@ class CommitteeMixin(CommitteeDetailMixin, CommitteeCsvMixin):
             problem = self.lifecycle_error(site, values["meeting_date"], "meeting")
             if problem:
                 errors.append(problem)
-        if values["meeting_id"]:
-            existing = conn.execute(
-                "SELECT meeting_id FROM committee_meetings "
-                "WHERE lower(meeting_id)=lower(?)",
-                (values["meeting_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Meeting ID '{existing['meeting_id']}' is already "
-                    "recorded; the same meeting is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn,
+            "committee_meetings",
+            "meeting_id",
+            values["meeting_id"],
+            "Meeting ID",
+            "meeting",
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if (
+            site is not None
+            and self.valid_date(values["meeting_date"])
+            and cadence.isdecimal()
+            and interval_days_value(cadence) >= 1
+        ):
+            # The identical live meeting resubmitted under a new
+            # id is the same meeting entered twice: it would
+            # double the live-meeting count. A withdrawn meeting
+            # does not block re-recording.
+            other = _identical_live_meeting(
+                conn,
+                site["id"],
+                values["meeting_date"],
+                values["chair"],
+                interval_days_value(cadence),
+                values["notes"],
+                exclude_meeting_id=values["meeting_id"],
+            )
+            if other is not None:
+                errors.append(_identical_meeting_error(other))
         if errors or site is None:
             return self.html(
                 "Safety committee meetings",

@@ -259,6 +259,15 @@ class FirstAidMixin(FirstAidActionsMixin):
             site_error = site_id_error(conn, values["site_id"])
             if site_error:
                 errors.append(site_error)
+            elif values["site_id"].isdigit() and self.valid_date(values["placed_date"]):
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (int(values["site_id"]),)
+                ).fetchone()
+                problem = self.lifecycle_error(
+                    site, values["placed_date"], "first-aid kit"
+                )
+                if problem:
+                    errors.append(problem)
         duplicate = duplicate_id_error(
             conn, "first_aid_kits", "kit_id", values["kit_id"], "Kit ID", "kit"
         )
@@ -355,9 +364,20 @@ class FirstAidMixin(FirstAidActionsMixin):
                     if check["withdraw_reason"]
                     else ""
                 )
+                + (
+                    f" ({esc(check['correction_note'])})"
+                    if check["correction_note"]
+                    else ""
+                )
                 + "</li>"
             )
         body += "</ul>"
+        site_options = "".join(
+            f"<option value='{s['id']}'"
+            + (" selected" if int(s["id"]) == int(kit["site_id"]) else "")
+            + f">{esc(s['name'])}</option>"
+            for s in conn.execute("SELECT id, name FROM sites ORDER BY name, id")
+        )
         if not kit["withdrawn"]:
             body += (
                 "<form method='post' class='card'><h2>Record check</h2>"
@@ -377,10 +397,19 @@ class FirstAidMixin(FirstAidActionsMixin):
                 "<form method='post' class='card'>"
                 "<h2>Correct kit</h2>"
                 "<input type='hidden' name='form' value='correct'>"
+                "<label>Kit ID</label>"
+                f"<input name='kit_id' value='{esc(kit['kit_id'])}'>"
+                "<label>Site</label><select name='site_id'>"
+                + site_options
+                + "</select>"
                 "<label>Location</label>"
                 f"<input name='location' value='{esc(kit['location'])}'>"
                 "<label>Contents</label>"
                 f"<input name='contents' value='{esc(kit['contents'])}'>"
+                "<label>Responsible person</label>"
+                f"<input name='responsible' value='{esc(kit['responsible'])}'>"
+                "<label>Placed date (YYYY-MM-DD)</label>"
+                f"<input name='placed_date' value='{esc(kit['placed_date'])}'>"
                 "<label>Check interval in days</label>"
                 "<input name='check_interval_days' "
                 f"value='{kit['check_interval_days']}'>"
@@ -407,6 +436,29 @@ class FirstAidMixin(FirstAidActionsMixin):
                 "<label>Date (YYYY-MM-DD)</label>"
                 "<input name='event_date'>"
                 f"<button>{label} check</button></form>"
+                "<form method='post' class='card'>"
+                f"<h2>Correct check {esc(check['checked_date'])}</h2>"
+                "<input type='hidden' name='form' value='correct_check'>"
+                f"<input type='hidden' name='check_id' "
+                f"value='{check['id']}'>"
+                "<label>Checked date (YYYY-MM-DD)</label>"
+                f"<input name='checked_date' "
+                f"value='{esc(check['checked_date'])}'>"
+                "<label>Checked by</label>"
+                f"<input name='checked_by' "
+                f"value='{esc(check['checked_by'])}'>"
+                "<label>Result</label><select name='result'>"
+                "<option value='complete'"
+                + (" selected" if check["result"] == "complete" else "")
+                + ">complete</option>"
+                "<option value='missing'"
+                + (" selected" if check["result"] == "missing" else "")
+                + ">missing items</option></select>"
+                "<label>Missing items (name them)</label>"
+                f"<input name='missing_items' "
+                f"value='{esc(check['missing_items'] or '')}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<button>Correct check</button></form>"
             )
         return self.html(f"{kit['kit_id']} — first-aid kit", body)
 

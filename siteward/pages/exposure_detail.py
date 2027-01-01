@@ -8,8 +8,11 @@ sample with a reason — each step kept in the sample history.
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
+from .. import store
+from ..importing_common import identity_key
 from .app_helpers import withdraw_restore_form
-from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .common import Connection, Fields, Files, Response, Row, esc
+from .exposure_detail_actions import ExposureDetailActionsMixin
 from .exposure_io import _percent, _status
 
 
@@ -23,14 +26,15 @@ def _number(text: str) -> Decimal | None:
     return value
 
 
-class ExposureDetailMixin(PageMixin):
+class ExposureDetailMixin(ExposureDetailActionsMixin):
     # -- detail + actions -------------------------------------------------
     def _row(self, conn: Connection, pk: str) -> Row | None:
         return cast(
             Row | None,
             conn.execute(
                 "SELECT e.*, s.name AS site_name, a.title AS action_title, "
-                "a.status AS action_status FROM exposure_samples e "
+                "a.status AS action_status, a.due_date AS action_due_date "
+                "FROM exposure_samples e "
                 "JOIN sites s ON s.id=e.site_id "
                 "LEFT JOIN actions a ON a.id=e.action_id WHERE e.id=?",
                 (pk,),
@@ -91,12 +95,22 @@ class ExposureDetailMixin(PageMixin):
                 "<label>Action title</label><input name='title'>"
                 "<label>Owner</label><input name='owner'>"
                 "<label>Due date (YYYY-MM-DD)</label><input name='due_date'>"
+                "<label><input type='checkbox' "
+                "name='confirm_duplicate_action' value='1'> "
+                "Separate work from an identical open action</label>"
+                "<input name='duplicate_action_reason' "
+                "placeholder='Why it is separate work'>"
                 "<button>Convert to action</button></form>"
             )
         if not row["withdrawn"]:
             body += (
-                "<form method='post' class='card'><h2>Correct values</h2>"
+                "<form method='post' class='card'>"
+                "<h2>Correct sampler/values</h2>"
                 "<input type='hidden' name='form' value='correct'>"
+                "<label>Sampled date (YYYY-MM-DD)</label>"
+                f"<input name='sampled_date' value='{esc(row['sampled_date'])}'>"
+                "<label>Sampled by</label>"
+                f"<input name='sampled_by' value='{esc(row['sampled_by'])}'>"
                 "<label>Measured value</label>"
                 f"<input name='measured_value' value='{esc(row['measured_value'])}'>"
                 "<label>Limit value</label>"
@@ -182,6 +196,57 @@ class ExposureDetailMixin(PageMixin):
         ]
         if due and not self.valid_date(due):
             errors.append(f"due_date '{due}' is not a valid YYYY-MM-DD date.")
+        elif due and due < str(row["sampled_date"]):
+            errors.append(
+                f"due_date {due} is before sample {row['sample_id']} "
+                f"was sampled on {row['sampled_date']}; an action for "
+                "an exceedance cannot be due before the sample that "
+                "found it, so nothing was converted."
+            )
+        if self.valid_date(due):
+            # Same site-life rule as creating the action by hand
+            # or converting a hazard report: an action due after
+            # the site closed would stand open at a closed site,
+            # never faced at closure. Due on the closure day
+            # itself stands.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (row["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, due, "corrective action")
+            if problem:
+                errors.append(problem)
+        duplicate_action = None
+        if title and owner and self.valid_date(due):
+            # Converting into an identical open action (same title,
+            # site, owner and due date) would count the same work
+            # twice, exactly as creating it by hand would; the same
+            # separate-work tick and reason are required here.
+            duplicate_action = self.find_duplicate_action(
+                conn, title, owner, row["site_id"], due
+            )
+            if duplicate_action is not None:
+                confirm = f.get("confirm_duplicate_action", "")
+                if confirm not in ("", "1"):
+                    errors.append(
+                        "The separate-work confirmation box was sent as "
+                        f"'{confirm}'; only a ticked box confirms the "
+                        "action is genuinely separate work. Nothing was "
+                        "saved."
+                    )
+                elif confirm != "1":
+                    errors.append(
+                        "An identical open action already exists "
+                        f"(action #{duplicate_action['id']}: same "
+                        "title, site, owner and due date). Nothing "
+                        "was saved. If this is genuinely separate "
+                        "work, tick the confirmation and write why."
+                    )
+                elif not f.get("duplicate_action_reason", "").strip():
+                    errors.append(
+                        "A reason is required to convert an exceedance "
+                        "into a second identical action: write why it "
+                        "is separate work."
+                    )
         if errors:
             return self._exposure_refusal(row, errors)
         cur = conn.execute(
@@ -218,6 +283,17 @@ class ExposureDetailMixin(PageMixin):
                 f"Converted from exposure sample {row['sample_id']}.",
             ),
         )
+        if duplicate_action is not None:
+            store.audit(
+                conn,
+                "action",
+                cur.lastrowid,
+                "separate action confirmed",
+                f"Identical to open action "
+                f"#{duplicate_action['id']}; converted as "
+                "separate because: " + f["duplicate_action_reason"].strip(),
+                on=self.today_fn(),
+            )
         self._history(
             conn,
             row,
@@ -242,60 +318,46 @@ class ExposureDetailMixin(PageMixin):
         ]
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid date.")
-            future = self.future_event_date_error(event_date)
-            if future:
-                errors.append(future)
+        future = self.future_event_date_error(event_date)
+        if future:
+            errors.append(future)
         return reason, actor, event_date, errors
 
-    def _exposure_correct(self, conn: Connection, row: Row, f: Fields) -> Response:
-        measured = f.get("measured_value", "").strip()
-        limit = f.get("limit_value", "").strip()
-        reason, actor, event_date, errors = self._event_fields(f)
-        for key, value in (
-            ("measured_value", measured),
-            ("limit_value", limit),
+    def _identical_standing_sample(
+        self,
+        conn: Connection,
+        row: Row,
+        sampled_by: str,
+        measured: Decimal,
+        limit: Decimal,
+        sampled_date: str | None = None,
+    ) -> Row | None:
+        """Another standing sample identical to this one as it would
+        stand with the given sampler and values, or None. The same
+        identity comparison the recording door refuses: one
+        measurement never counts twice, however it arrives."""
+        text_keys = (
+            "agent",
+            "task_area",
+            "worker_or_area",
+            "unit",
+            "limit_basis",
+            "averaging_period",
+            "notes",
+        )
+        for other in conn.execute(
+            "SELECT * FROM exposure_samples WHERE site_id=? "
+            "AND sampled_date=? AND withdrawn=0 AND id<>? ORDER BY id",
+            (row["site_id"], sampled_date or row["sampled_date"], row["id"]),
         ):
-            if not value:
-                errors.append(f"{key} is empty; enter it.")
-            elif _number(value) is None:
-                errors.append(f"{key} '{value}' is not a positive number.")
-        if errors:
-            return self._exposure_refusal(row, errors)
-        conn.execute(
-            "UPDATE exposure_samples SET measured_value=?, limit_value=? WHERE id=?",
-            (measured, limit, row["id"]),
-        )
-        self._history(
-            conn,
-            row,
-            "corrected",
-            f"Measured {row['measured_value']} -> {measured} {row['unit']}, "
-            f"limit {row['limit_value']} -> {limit} {row['unit']}: "
-            f"{reason} ({actor})",
-            event_date,
-        )
-        return self.redirect(f"/exposure/{row['id']}")
-
-    def _exposure_withdraw(
-        self, conn: Connection, row: Row, f: Fields, form: str
-    ) -> Response:
-        reason, actor, event_date, errors = self._event_fields(f)
-        if form == "withdraw" and row["withdrawn"]:
-            errors.append(f"Sample {row['sample_id']} is already withdrawn.")
-        if form == "restore" and not row["withdrawn"]:
-            errors.append(f"Sample {row['sample_id']} is not withdrawn.")
-        if errors:
-            return self._exposure_refusal(row, errors)
-        if form == "withdraw":
-            conn.execute(
-                "UPDATE exposure_samples SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} ({actor}, {event_date})", row["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE exposure_samples SET withdrawn=0, "
-                "withdraw_reason='' WHERE id=?",
-                (row["id"],),
-            )
-        self._history(conn, row, form, f"{reason} ({actor})", event_date)
-        return self.redirect(f"/exposure/{row['id']}")
+            if (
+                identity_key(str(other["sampled_by"])) == identity_key(sampled_by)
+                and all(
+                    identity_key(str(other[key])) == identity_key(str(row[key]))
+                    for key in text_keys
+                )
+                and Decimal(str(other["measured_value"])) == measured
+                and Decimal(str(other["limit_value"])) == limit
+            ):
+                return cast(Row, other)
+        return None

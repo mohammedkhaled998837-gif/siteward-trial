@@ -25,9 +25,9 @@ due date shown are the ones entered on each walk.
 
 import csv
 import io
-from collections import Counter
 from datetime import date
 
+from ..importing_common import identity_key
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -153,10 +153,17 @@ class WalkBoardMixin(PageMixin):
                 due = min(str(f["due_date"]) for f in site_overdue)
                 days = (asof - date.fromisoformat(due)).days
                 oldest = f" · oldest overdue due {due} ({days} days overdue)"
-            owners = Counter(str(f["owner"]) for f in site_overdue)
+            # One owner respelled with different case or spacing is
+            # the same owner, never two lines splitting the count;
+            # the first recorded spelling stays the displayed name.
+            owners: dict[str, tuple[str, int]] = {}
+            for finding in site_overdue:
+                key = identity_key(str(finding["owner"]))
+                name, count = owners.get(key, (str(finding["owner"]), 0))
+                owners[key] = (name, count + 1)
             owner_text = "".join(
                 f"<li>{esc(owner)}: {count} overdue</li>"
-                for owner, count in sorted(owners.items())
+                for owner, count in sorted(owners.values())
             )
             body += (
                 f"<h2>{esc(site.name)}</h2>"

@@ -60,7 +60,7 @@ class PpeBoard3449Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 20)))
         for name in ("Site A3449", "Site B3449", "Site C3449", "=D3449"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
             self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))

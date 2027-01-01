@@ -24,9 +24,11 @@ attendant may not also be an entrant.
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, Response, Row, duplicate_id_error, esc
 from .confined_actions import (
     ConfinedActionsMixin,
+    _attendant_conflicts,
     _inside_conflicts,
     _moment,
     _status,
@@ -176,6 +178,22 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
             if not (measured_d.is_finite() and limit_d.is_finite()):
                 errors.append(f"reading {number} measured/limit is not finite.")
                 continue
+            if measured_d < 0 or limit_d < 0:
+                # A concentration cannot be negative, and a
+                # negative entered limit (the stray minus in
+                # -19.5 for 19.5) makes the comparison clear
+                # anything: 5.0% oxygen is not below -19.5, so
+                # an oxygen-deficient space would read safe.
+                # Zero stands: 0 ppm, and a 0 at_most limit, are
+                # real readings.
+                errors.append(
+                    f"reading {number} ({substance} {measured} {unit}, "
+                    f"{comparison} {limit} {unit}) is negative; an "
+                    "atmospheric reading and its entered limit "
+                    "cannot be below zero — check the sign. Entry "
+                    "refused, nobody is recorded inside."
+                )
+                continue
             if _moment(tested) is None:
                 errors.append(
                     f"reading {number} tested-at '{tested}' is not a valid "
@@ -199,6 +217,70 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
             )
         return readings, errors
 
+    def _duplicate_live_entry(
+        self,
+        conn: Connection,
+        permit_pk: object,
+        values: dict[str, str],
+        entrants: list[str],
+        notes: str,
+        readings: list[tuple[str, str, str, str, str, str, str]],
+        exclude_pk: object = None,
+    ) -> str:
+        """Name a live entry identical to this one, if any.
+
+        The same entry resubmitted under a new entry ID would count
+        the entry (and its entrants) twice; a withdrawn entry does
+        not block re-recording.
+        """
+        text_fields = {
+            "space": values["space"],
+            "entrants": ";".join(entrants),
+            "attendant": values["attendant"],
+            "entry_supervisor": values["entry_supervisor"],
+            "entered_at": values["entered_at"],
+            "rescue": values["rescue"],
+            "notes": notes,
+        }
+        rows = conn.execute(
+            "SELECT * FROM confined_entries WHERE permit_pk=? AND NOT withdrawn",
+            (permit_pk,),
+        ).fetchall()
+        for other in rows:
+            if exclude_pk is not None and other["id"] == exclude_pk:
+                continue
+            if any(
+                identity_key(str(other[key])) != identity_key(value)
+                for key, value in text_fields.items()
+            ):
+                continue
+            other_readings = self._confined_readings(conn, other["id"])
+            if len(other_readings) != len(readings):
+                continue
+            same = True
+            for stored, new in zip(other_readings, readings, strict=True):
+                substance, measured, comparison, limit, unit, tester, tested = new
+                if (
+                    identity_key(str(stored["substance"])) != identity_key(substance)
+                    or Decimal(str(stored["measured_value"])) != Decimal(measured)
+                    or stored["comparison"] != comparison
+                    or Decimal(str(stored["limit_value"])) != Decimal(limit)
+                    or identity_key(str(stored["unit"])) != identity_key(unit)
+                    or identity_key(str(stored["tester"])) != identity_key(tester)
+                    or identity_key(str(stored["tested_at"])) != identity_key(tested)
+                ):
+                    same = False
+                    break
+            if same:
+                return (
+                    f"this entry is identical to live entry "
+                    f"'{other['entry_id']}' already recorded on this "
+                    "permit; the same entry is not counted twice. "
+                    "Record a different entry, or withdraw the "
+                    "recorded one first if it was entered in error."
+                )
+        return ""
+
     def _confined_create(self, conn: Connection, f: Fields) -> Response:
         keys = (
             "entry_id",
@@ -220,13 +302,13 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
         entrants = _names(values["entrants"])
         if values["entrants"] and not entrants:
             errors.append("entrants names nobody: name each entrant.")
-        lowered = [name.lower() for name in entrants]
+        lowered = [identity_key(name) for name in entrants]
         if len(set(lowered)) != len(lowered):
             errors.append(
                 "entrants lists the same person twice; each entrant is "
                 "named once so the headcount is exact."
             )
-        if values["attendant"] and values["attendant"].lower() in lowered:
+        if values["attendant"] and identity_key(values["attendant"]) in lowered:
             errors.append(
                 f"attendant '{values['attendant']}' is also listed as an "
                 "entrant; the attendant stays outside (1926.1204(f))."
@@ -237,12 +319,26 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
                 f"entered_at '{values['entered_at']}' is not a valid "
                 "YYYY-MM-DD HH:MM moment."
             )
+        if entered is not None:
+            future = self.future_event_date_error(
+                values["entered_at"][:10], "entered_at"
+            )
+            if future:
+                errors.append(future)
         permit = None
         if values["permit_id"]:
-            permit = conn.execute(
-                "SELECT * FROM permits WHERE lower(permit_id)=lower(?)",
-                (values["permit_id"],),
-            ).fetchone()
+            # The permit ID is found by identity, not lower()
+            # alone, so the standing permit typed with different
+            # case or spacing still hangs the entry off it.
+            permit = next(
+                (
+                    row
+                    for row in conn.execute("SELECT * FROM permits ORDER BY id")
+                    if identity_key(str(row["permit_id"]))
+                    == identity_key(values["permit_id"])
+                ),
+                None,
+            )
             if permit is None:
                 errors.append(
                     f"permit '{values['permit_id']}' is not recorded; issue "
@@ -253,6 +349,26 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
                 errors.append(
                     f"permit '{permit['permit_id']}' is a {permit['type']} "
                     "permit, not a confined-space permit; entry refused."
+                )
+            elif permit["state"] == "draft":
+                # The lifecycle is draft -> issued: a draft was
+                # never issued, so it authorizes nobody inside,
+                # however complete its window and controls read.
+                errors.append(
+                    f"permit '{permit['permit_id']}' is draft; it was "
+                    "never issued, so no entry is logged against it "
+                    "and nobody is recorded inside. Issue the "
+                    "permit first."
+                )
+            elif permit["state"] == "suspended":
+                # Issued, then suspended: the operations the
+                # permit covered are stopped, so it authorizes
+                # nobody inside until it stands issued again.
+                errors.append(
+                    f"permit '{permit['permit_id']}' is suspended; "
+                    "its operations are stopped, so no entry is "
+                    "logged against it and nobody is recorded "
+                    "inside."
                 )
             elif permit["state"] in (
                 "closed",
@@ -275,11 +391,20 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
         )
         if duplicate:
             errors.append(duplicate)
-        for name in _inside_conflicts(conn, entrants):
+        # The new entry is open-ended from entered_at, so it
+        # overlaps a standing entry that ends after that moment,
+        # even one already closed when this log is typed in late.
+        for name, other_id, interval in _inside_conflicts(
+            conn, entrants, start=entered
+        ):
             errors.append(
-                f"entrant '{name}' is already inside on an open entry; "
-                "the same person is not counted inside twice."
+                f"entrant '{name}' is already inside on entry "
+                f"{other_id} ({interval}); the same person is not "
+                "counted inside twice and nothing was saved."
             )
+        errors += _attendant_conflicts(
+            conn, entrants, values["attendant"], start=entered
+        )
         if permit is not None and entered is not None:
             starts = _moment(str(permit["starts_at"]).replace("T", " "))
             ends = _moment(str(permit["ends_at"]).replace("T", " "))
@@ -293,8 +418,57 @@ class ConfinedMixin(ConfinedBoardMixin, ConfinedActionsMixin):
                     f"permit window {permit['starts_at']} to "
                     f"{permit['ends_at']}; entry refused."
                 )
+            site_error = self._confined_site_error(
+                conn,
+                str(permit["site"]),
+                values["entered_at"][:10],
+                "confined entry",
+            )
+            if site_error:
+                errors.append(site_error)
         readings, reading_errors = self._parse_readings(values["readings"])
         errors.extend(reading_errors)
+        if entered is not None:
+            # The readings recorded with an entry are the permit's
+            # atmospheric test results, tested before entry: a
+            # reading tested after entered_at had not happened when
+            # the entrants went in, so it cannot clear the entry.
+            # Tested in the entry minute itself stands.
+            for substance, _m, _c, _l, _u, _tester, tested in readings:
+                tested_moment = _moment(tested)
+                if tested_moment is not None and tested_moment > entered:
+                    errors.append(
+                        f"reading ({substance}) was tested at {tested}, "
+                        f"after the entered_at {values['entered_at']}; "
+                        "the atmospheric test results on the permit are "
+                        "tested before entry, so a test recorded after "
+                        "the entrants went in does not clear this "
+                        "entry — check the tested-at or the entry "
+                        "time. Entry refused, nobody is recorded "
+                        "inside."
+                    )
+        if permit is not None:
+            # A reading is tested at the permit's site, so its
+            # tested day binds to site life like the entry day:
+            # a test from before the site opened (or after it
+            # closed) cannot clear entrants into the space.
+            for day in sorted({tested[:10] for *_rest, tested in readings}):
+                site_error = self._confined_site_error(
+                    conn, str(permit["site"]), day, "confined reading"
+                )
+                if site_error:
+                    errors.append(site_error)
+        if permit is not None and not reading_errors:
+            duplicate_entry = self._duplicate_live_entry(
+                conn,
+                permit["id"],
+                values,
+                entrants,
+                f.get("notes", "").strip(),
+                readings,
+            )
+            if duplicate_entry:
+                errors.append(duplicate_entry)
         if errors or permit is None:
             return self._confined_page(conn, errors)
         cur = conn.execute(

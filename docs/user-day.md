@@ -125,7 +125,10 @@ round or an observation needs a written reason; withdrawing it again,
 restoring one that was never withdrawn, or reopening an observation
 that is not closed is refused by name — naming the first withdraw
 reason where there is one — and changes nothing, so the correction
-history never gains a second, false entry.
+history never gains a second, false entry. Resubmitting the
+identical live round (same site, date, inspector, area, status
+and notes) is refused naming the standing round; a withdrawn
+round does not block re-recording it.
 
 ## Step 4 — An injury: the recordability decision, with why
 
@@ -233,7 +236,10 @@ engagement has already ended. They enter the topic and who
 presented it, tick who attended, and the record shows who was
 missing by name, so the manager can catch them up before they start
 the work the talk covered. The attendance sheet downloads as CSV
-for the site file. Topic and frequency are the manager's choices;
+for the site file. A late signer is added by correcting the talk
+with the reason written; the talk page and the CSV name every
+correction with its date and reason, so the changed count never
+looks like the original sheet. Topic and frequency are the manager's choices;
 the program invents neither. The instruction duty behind the
 record is 29 CFR 1926.21(b)(2) —
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.21>.
@@ -741,7 +747,8 @@ ITA — <https://www.osha.gov/injuryreporting/ita>.
     on the Import screen (README, Import).
 80. Corrections board → enter the date and read each record
     kind's corrections recorded by then, the records they
-    touch, the kind's share and the latest correction, with
+    touch (a record id typed respelled counts once), the
+    kind's share and the latest correction, with
     later and undated corrections apart → chase kinds with
     heavy correction traffic on their register screens
     (README, Corrections).
@@ -975,7 +982,10 @@ ITA — <https://www.osha.gov/injuryreporting/ita>.
     returned share, sites and areas, the latest live
     submission, and the oldest awaiting one → submit, return,
     recall a return, resubmit or withdraw rounds on the
-    inspections screens (README, Inspection plan).
+    inspections screens (README, Inspection plan). A submitter
+    name typed wrong is corrected on the round page with a
+    written reason; the review state and submitted date stand,
+    and the old spelling stays named in the corrections history.
 121. Excavation competent board → enter the date and read
     each competent person's daily excavation inspections as
     recorded: live split safe to enter and hazard found, the

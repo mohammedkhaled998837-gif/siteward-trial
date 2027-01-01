@@ -26,6 +26,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -67,7 +68,9 @@ class OwnerBoardMixin(BoardCommonMixin):
             if asof is not None and row["created_date"] > asof.isoformat():
                 after += 1
                 continue
-            owner = owners.setdefault(str(row["owner"]), _Owner(str(row["owner"])))
+            owner = owners.setdefault(
+                identity_key(str(row["owner"])), _Owner(str(row["owner"]))
+            )
             if row["status"] == "withdrawn":
                 owner.withdrawn += 1
                 continue

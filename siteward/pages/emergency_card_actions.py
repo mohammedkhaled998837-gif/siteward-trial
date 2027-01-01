@@ -3,29 +3,27 @@ and its contacts, and the CSV export.  Split from
 emergency_card.py by job; EmergencyCardMixin inherits this.
 """
 
-import csv
-import io
 from datetime import date, timedelta
 
-from .common import Connection, Fields, Files, Response, Row, interval_days_value
-from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
+from .common import Connection, Fields, Response, Row, interval_days_value
+from .emergency_contact_actions import (
+    EmergencyContactActionsMixin,
+    card_status,
+    contact_clash,
+    contact_status,
+    next_review,
+)
+
+__all__ = [
+    "EmergencyCardActionsMixin",
+    "card_status",
+    "contact_clash",
+    "contact_status",
+    "next_review",
+]
 
 
-def next_review(card: Row) -> str:
-    start = date.fromisoformat(card["verified_date"])
-    return (start + timedelta(days=int(card["review_interval_days"]))).isoformat()
-
-
-def card_status(card: Row) -> str:
-    return "withdrawn" if card["withdrawn"] else "live"
-
-
-def contact_status(contact: Row) -> str:
-    return "withdrawn" if contact["withdrawn"] else "live"
-
-
-class EmergencyCardActionsMixin(ReasonErrorsMixin):
+class EmergencyCardActionsMixin(EmergencyContactActionsMixin):
     # EmergencyCardMixin provides these; declared for the checker.
     def _card(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
@@ -102,6 +100,12 @@ class EmergencyCardActionsMixin(ReasonErrorsMixin):
             "review_interval_days",
         )
         values = {k: f.get(k, "").strip() for k in keys}
+        # Notes are optional at creation, so a submitted blank
+        # clears them with the reason; an old form without the
+        # field keeps the recorded notes.
+        values["notes"] = (
+            f.get("notes", "").strip() if "notes" in f else str(card["notes"])
+        )
         errors = self._reason_errors(f)
         errors += [
             f"{k} is empty; enter it — it is never filled in for you."
@@ -109,24 +113,58 @@ class EmergencyCardActionsMixin(ReasonErrorsMixin):
             if not values[k]
         ]
         errors += self._card_field_errors(values)
+        if self.valid_date(values["verified_date"]) and (
+            values["verified_date"] != card["verified_date"]
+        ):
+            # Same site-life rule as recording the card: a
+            # corrected verified date before the site opened (or
+            # after it closed) back-fills a period the site was
+            # not in. An edit leaving the date alone at a
+            # since-closed site still records.
+            problem = self.lifecycle_error(
+                conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (card["site_id"],)
+                ).fetchone(),
+                values["verified_date"],
+                "emergency card",
+            )
+            if problem:
+                errors.append(problem)
         if errors:
             return self._card_refusal(card, errors)
+        values["review_interval_days"] = str(
+            interval_days_value(values["review_interval_days"])
+        )
         changes = [
-            f"{k} {card[k]} -> {values[k]}" for k in keys if str(card[k]) != values[k]
+            f"{k} {card[k]} -> {values[k]}"
+            for k in (*keys, "notes")
+            if str(card[k]) != values[k]
         ]
-        note = ("; ".join(changes) if changes else "no change") + (
+        if not changes:
+            return self._card_refusal(
+                card,
+                [
+                    (
+                        f"Card {card['card_id']} already stands with "
+                        "these values; a correction that changes "
+                        "nothing is refused — nothing was saved."
+                    )
+                ],
+            )
+        note = "; ".join(changes) + (
             f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
         )
         conn.execute(
             "UPDATE emergency_cards SET assembly_point=?, "
             "reporting_means=?, verified_date=?, verified_by=?, "
-            "review_interval_days=?, correction_note=? WHERE id=?",
+            "review_interval_days=?, notes=?, correction_note=? WHERE id=?",
             (
                 values["assembly_point"],
                 values["reporting_means"],
                 values["verified_date"],
                 values["verified_by"],
                 interval_days_value(values["review_interval_days"]),
+                values["notes"],
                 self._note(card["correction_note"], note),
                 card["id"],
             ),
@@ -140,11 +178,17 @@ class EmergencyCardActionsMixin(ReasonErrorsMixin):
         if errors:
             return self._card_refusal(card, errors)
         conn.execute(
-            "UPDATE emergency_cards SET withdrawn=1, withdraw_reason=? WHERE id=?",
+            "UPDATE emergency_cards SET withdrawn=1, withdraw_reason=?, "
+            "correction_note=? WHERE id=?",
             (
                 (
                     f"{f['reason'].strip()} ({f['actor'].strip()}, "
                     f"{f['event_date'].strip()})"
+                ),
+                self._note(
+                    card["correction_note"],
+                    f"withdrawn: {f['reason'].strip()} "
+                    f"({f['actor'].strip()}, {f['event_date'].strip()})",
                 ),
                 card["id"],
             ),
@@ -167,232 +211,34 @@ class EmergencyCardActionsMixin(ReasonErrorsMixin):
                     f"{live['card_id']}; withdraw that card before "
                     "restoring this one — one live card per site."
                 )
+            # Restoring brings the card back live at its site, so
+            # the same site-life rule as recording it applies: a
+            # card verified after the site closed (withdrawn
+            # before closure, so closure was not blocked) stays
+            # withdrawn.
+            problem = self.lifecycle_error(
+                conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (card["site_id"],)
+                ).fetchone(),
+                str(card["verified_date"]),
+                "emergency card",
+            )
+            if problem:
+                errors.append(problem)
         if errors:
             return self._card_refusal(card, errors)
         conn.execute(
-            "UPDATE emergency_cards SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (card["id"],),
+            "UPDATE emergency_cards SET withdrawn=0, withdraw_reason='', "
+            "correction_note=? WHERE id=?",
+            (
+                self._note(
+                    card["correction_note"],
+                    f"restored: {f['reason'].strip()} "
+                    f"({f['actor'].strip()}, {f['event_date'].strip()})",
+                ),
+                card["id"],
+            ),
         )
         return self.redirect(f"/emergency-card/{card['id']}")
 
     # -- contact correct / withdraw / restore ---------------------------
-    def emergency_contact_action(
-        self,
-        conn: Connection,
-        method: str,
-        q: Fields,
-        f: Fields,
-        files: Files,
-        card_pk: str,
-        contact_pk: str,
-    ) -> Response:
-        card = self._card(conn, card_pk)
-        if card is None:
-            return self.html("Emergency card", "<h1>Not found</h1>", "404 Not Found")
-        contact = conn.execute(
-            "SELECT * FROM emergency_contacts WHERE id=? AND card_id=?",
-            (contact_pk, card_pk),
-        ).fetchone()
-        if contact is None:
-            return self.html("Emergency contact", "<h1>Not found</h1>", "404 Not Found")
-        if method != "POST":
-            return self.redirect(f"/emergency-card/{card['id']}")
-        form = f.get("form", "")
-        if form == "restore":
-            return self._contact_restore(conn, card, contact, f)
-        if card["withdrawn"]:
-            return self._card_refusal(
-                card,
-                [
-                    (
-                        f"Card {card['card_id']} is withdrawn "
-                        f"({card['withdraw_reason']}); restore it before "
-                        "changing its contacts."
-                    )
-                ],
-            )
-        if contact["withdrawn"]:
-            return self._card_refusal(
-                card,
-                [
-                    (
-                        f"Contact {contact['contact_id']} is withdrawn "
-                        f"({contact['withdraw_reason']}); restore it "
-                        "before correcting or withdrawing it again."
-                    )
-                ],
-            )
-        if form == "correct":
-            return self._contact_correct(conn, card, contact, f)
-        if form == "withdraw":
-            return self._contact_withdraw(conn, card, contact, f)
-        return self._card_refusal(card, [f"Unknown form '{form}'."])
-
-    def _contact_correct(
-        self, conn: Connection, card: Row, contact: Row, f: Fields
-    ) -> Response:
-        keys = ("person_name", "role", "phone", "duty_note")
-        values = {k: f.get(k, "").strip() for k in keys}
-        errors = self._reason_errors(f)
-        errors += [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k in ("person_name", "role", "phone")
-            if not values[k]
-        ]
-        if values["person_name"] and values["role"]:
-            clash = conn.execute(
-                "SELECT contact_id FROM emergency_contacts WHERE card_id=? "
-                "AND lower(person_name)=lower(?) AND lower(role)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (card["id"], values["person_name"], values["role"], contact["id"]),
-            ).fetchone()
-            if clash is not None:
-                errors.append(
-                    f"{values['person_name']} ({values['role']}) is "
-                    f"already on this card as {clash['contact_id']}; "
-                    "one person is not listed twice in the same role."
-                )
-        if errors:
-            return self._card_refusal(card, errors)
-        changes = [
-            f"{k} {contact[k]} -> {values[k]}"
-            for k in keys
-            if str(contact[k]) != values[k]
-        ]
-        note = ("; ".join(changes) if changes else "no change") + (
-            f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
-        )
-        conn.execute(
-            "UPDATE emergency_contacts SET person_name=?, role=?, "
-            "phone=?, duty_note=?, correction_note=? WHERE id=?",
-            (
-                values["person_name"],
-                values["role"],
-                values["phone"],
-                values["duty_note"],
-                self._note(contact["correction_note"], note),
-                contact["id"],
-            ),
-        )
-        return self.redirect(f"/emergency-card/{card['id']}")
-
-    def _contact_withdraw(
-        self, conn: Connection, card: Row, contact: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if errors:
-            return self._card_refusal(card, errors)
-        conn.execute(
-            "UPDATE emergency_contacts SET withdrawn=1, withdraw_reason=? WHERE id=?",
-            (
-                (
-                    f"{f['reason'].strip()} ({f['actor'].strip()}, "
-                    f"{f['event_date'].strip()})"
-                ),
-                contact["id"],
-            ),
-        )
-        return self.redirect(f"/emergency-card/{card['id']}")
-
-    def _contact_restore(
-        self, conn: Connection, card: Row, contact: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if not contact["withdrawn"]:
-            errors.append(f"Contact {contact['contact_id']} is not withdrawn.")
-        else:
-            clash = conn.execute(
-                "SELECT contact_id FROM emergency_contacts WHERE card_id=? "
-                "AND lower(person_name)=lower(?) AND lower(role)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (card["id"], contact["person_name"], contact["role"], contact["id"]),
-            ).fetchone()
-            if clash is not None:
-                errors.append(
-                    f"{contact['person_name']} ({contact['role']}) is "
-                    f"already on this card as {clash['contact_id']}; "
-                    "restoring this contact would list one person "
-                    "twice in the same role."
-                )
-        if errors:
-            return self._card_refusal(card, errors)
-        conn.execute(
-            "UPDATE emergency_contacts SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (contact["id"],),
-        )
-        return self.redirect(f"/emergency-card/{card['id']}")
-
-    # -- export -----------------------------------------------------------
-    def emergency_card_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(
-            [
-                "card_id",
-                "site",
-                "assembly_point",
-                "reporting_means",
-                "verified_date",
-                "verified_by",
-                "review_interval_days",
-                "next_review_due",
-                "card_status",
-                "contact_id",
-                "person_name",
-                "role",
-                "phone",
-                "duty_note",
-                "contact_status",
-            ]
-        )
-        for card in reversed(self._card_rows(conn)):
-            contacts = self._card_contacts(conn, card["id"])
-            if not contacts:
-                writer.writerow(
-                    [
-                        csv_cell(v)
-                        for v in (
-                            card["card_id"],
-                            card["site_name"],
-                            card["assembly_point"],
-                            card["reporting_means"],
-                            card["verified_date"],
-                            card["verified_by"],
-                            card["review_interval_days"],
-                            next_review(card),
-                            card_status(card),
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                        )
-                    ]
-                )
-            for contact in contacts:
-                writer.writerow(
-                    [
-                        csv_cell(v)
-                        for v in (
-                            card["card_id"],
-                            card["site_name"],
-                            card["assembly_point"],
-                            card["reporting_means"],
-                            card["verified_date"],
-                            card["verified_by"],
-                            card["review_interval_days"],
-                            next_review(card),
-                            card_status(card),
-                            contact["contact_id"],
-                            contact["person_name"],
-                            contact["role"],
-                            contact["phone"],
-                            contact["duty_note"],
-                            contact_status(contact),
-                        )
-                    ]
-                )
-        return self.download("emergency-card.csv", out.getvalue())

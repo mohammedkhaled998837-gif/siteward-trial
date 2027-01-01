@@ -4,6 +4,7 @@ from .. import rules, store
 from .common import Connection, Fields, Files, Response, esc
 from .reports_common import hours_total, plan_summary, recordable_cases
 from .reports_monthly_csv import ReportsMonthlyCsvMixin
+from .reports_monthly_issued import ReportsMonthlyIssuedMixin
 from .reports_monthly_rates import (
     _mean_text,
     _median_text,
@@ -18,7 +19,7 @@ __all__ = [
 ]
 
 
-class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
+class ReportsMonthlyMixin(ReportsMonthlyCsvMixin, ReportsMonthlyIssuedMixin):
     def reports(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
     ) -> Response:
@@ -54,6 +55,7 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin):
         <div class='card'><h2>{esc(site_name)} — {esc(start)} to {esc(end)}</h2>"""
         body += self._orphan_warning(self._orphan_hours(conn, start, end, site_id))
         body += self._allocation_notice(breakdown)
+        body += self._issued_difference_line(conn, start, end, site_id, cases, hours)
         plan_rows = conn.execute(
             "SELECT o.*,i.title,i.owner,i.item_type,s.name site_name "
             "FROM plan_occurrences o JOIN plan_items i ON i.id=o.item_id "

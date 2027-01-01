@@ -11,11 +11,19 @@ over that limit, and converts an exceedance into exactly one
 corrective action, linked both ways.
 """
 
+from decimal import Decimal
 from typing import cast
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, Response, Row, esc
 from .exposure_detail import ExposureDetailMixin, _number
-from .exposure_io import IMPORT_COLUMNS, ExposureIoMixin, _percent, _status
+from .exposure_io import (
+    IMPORT_COLUMNS,
+    ExposureIoMixin,
+    _correction_notes,
+    _percent,
+    _status,
+)
 
 FIELDS = [c for c in IMPORT_COLUMNS if c != "site"]
 
@@ -28,14 +36,27 @@ class ExposureMixin(ExposureIoMixin, ExposureDetailMixin):
         if with_id:
             if not values["sample_id"]:
                 errors.append("sample_id is empty; it is the sample's identity.")
-            elif conn.execute(
-                "SELECT 1 FROM exposure_samples WHERE lower(sample_id)=lower(?)",
-                (values["sample_id"],),
-            ).fetchone():
-                errors.append(
-                    f"Sample ID '{values['sample_id']}' is already recorded; "
-                    "the same sample is never recorded twice. Nothing was saved."
+            else:
+                # The same ID respelled (case, spacing) is the same
+                # sample: identity comparison, naming the standing
+                # spelling, never a second record splitting history.
+                standing = next(
+                    (
+                        str(row[0])
+                        for row in conn.execute(
+                            "SELECT sample_id FROM exposure_samples ORDER BY id"
+                        )
+                        if identity_key(str(row[0]))
+                        == identity_key(values["sample_id"])
+                    ),
+                    None,
                 )
+                if standing is not None:
+                    errors.append(
+                        f"Sample ID '{standing}' is already recorded; "
+                        "the same sample is never recorded twice. "
+                        "Nothing was saved."
+                    )
         for key in (
             "agent",
             "task_area",
@@ -92,6 +113,53 @@ class ExposureMixin(ExposureIoMixin, ExposureDetailMixin):
                     "enter the value as measured, or the limit from "
                     "the standard you cite."
                 )
+        if (
+            site is not None
+            and self.valid_date(values["sampled_date"])
+            and _number(values["measured_value"]) is not None
+            and _number(values["limit_value"]) is not None
+        ):
+            # The identical live sample resubmitted under a new id
+            # is the same measurement entered twice: it would
+            # double the live and over-limit counts. A withdrawn
+            # sample does not block re-recording.
+            text_keys = (
+                "agent",
+                "task_area",
+                "sampled_by",
+                "worker_or_area",
+                "unit",
+                "limit_basis",
+                "averaging_period",
+                "notes",
+            )
+            for other in conn.execute(
+                "SELECT * FROM exposure_samples WHERE site_id=? "
+                "AND sampled_date=? AND withdrawn=0 ORDER BY id",
+                (site["id"], values["sampled_date"]),
+            ):
+                if identity_key(str(other["sample_id"])) == identity_key(
+                    values["sample_id"]
+                ):
+                    continue
+                if (
+                    all(
+                        identity_key(str(other[key])) == identity_key(values[key])
+                        for key in text_keys
+                    )
+                    and Decimal(str(other["measured_value"]))
+                    == Decimal(values["measured_value"])
+                    and Decimal(str(other["limit_value"]))
+                    == Decimal(values["limit_value"])
+                ):
+                    errors.append(
+                        f"This sample is already recorded as "
+                        f"{other['sample_id']} with the same site, agent, "
+                        f"date, measured value and limit; the same "
+                        f"measurement is never recorded twice. "
+                        f"Nothing was saved."
+                    )
+                    break
         return errors
 
     def _insert(self, conn: Connection, values: dict[str, str]) -> int:
@@ -149,6 +217,7 @@ class ExposureMixin(ExposureIoMixin, ExposureDetailMixin):
             name: sum(1 for r in live if _status(r) == name)
             for name in ("over limit", "at limit", "under limit")
         }
+        notes_by_pk = _correction_notes(conn)
         rows_html = "".join(
             f"<tr><td><a href='/exposure/{r['id']}'>{esc(r['sample_id'])}</a></td>"
             f"<td>{esc(r['site_name'])}</td><td>{esc(r['agent'])}</td>"
@@ -156,7 +225,13 @@ class ExposureMixin(ExposureIoMixin, ExposureDetailMixin):
             f"<td>{esc(r['measured_value'])} {esc(r['unit'])} of "
             f"{esc(r['limit_value'])} {esc(r['unit'])}</td>"
             f"<td>{_percent(r)}% of limit</td>"
-            f"<td><b>{_status(r)}</b></td>"
+            f"<td><b>{_status(r)}</b>"
+            + (
+                f"<br>{esc(notes_by_pk[int(r['id'])])}"
+                if int(r["id"]) in notes_by_pk
+                else ""
+            )
+            + "</td>"
             f"<td>{esc(r['action_title'] or '')}"
             + (f" ({esc(r['action_status'])})" if r["action_id"] else "")
             + "</td></tr>"

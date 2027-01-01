@@ -11,7 +11,9 @@ from .drills_actions import csv_cell
 from .incident_followups_common import (
     completion_days,
     done_date_error,
+    due_date_error,
     incident_label,
+    live_followup_item_id,
     median_completion_days,
     median_completion_text,
 )
@@ -24,6 +26,23 @@ class IncidentFollowupsActionsMixin(PageMixin):
 
     def _due_state(self, r: Row) -> str:
         raise NotImplementedError
+
+    def _followup_done_life_error(
+        self, conn: Connection, incident_id: object, done_date: str
+    ) -> str:
+        # A done date is work that happened at the incident's
+        # site, like a safety finding's closure: recording,
+        # completing or restoring one dated after the site closed
+        # (or before it opened) is refused naming the site and
+        # that date, so no live done item stands outside site
+        # life. The due date is planned and binds nothing.
+        if not done_date:
+            return ""
+        site = conn.execute(
+            "SELECT s.* FROM sites s JOIN incidents i ON i.site_id=s.id WHERE i.id=?",
+            (incident_id,),
+        ).fetchone()
+        return self.lifecycle_error(site, done_date, "incident follow-up done")
 
     def _followup_refusal(self, r: Row, errors: list[str]) -> Response:
         return self.html(
@@ -60,20 +79,76 @@ class IncidentFollowupsActionsMixin(PageMixin):
             if form == "restore" and not r["withdrawn"]:
                 errors.append(f"Item {r['followup_id']} is not withdrawn.")
             if form == "restore" and r["withdrawn"]:
-                dup = conn.execute(
-                    "SELECT followup_id FROM incident_followups "
-                    "WHERE incident_id=? "
-                    "AND lower(item)=lower(?) AND withdrawn=0 AND id<>?",
-                    (r["incident_id"], r["item"], r["id"]),
+                incident = conn.execute(
+                    "SELECT withdrawn FROM incidents WHERE id=?",
+                    (r["incident_id"],),
                 ).fetchone()
-                if dup is not None:
+                if incident is not None and incident["withdrawn"]:
+                    errors.append(
+                        f"Item {r['followup_id']} belongs to a "
+                        "withdrawn incident; restore the incident "
+                        "before restoring this item — nothing was "
+                        "stored."
+                    )
+                dup_id = live_followup_item_id(
+                    conn, r["incident_id"], r["item"], r["id"]
+                )
+                if dup_id is not None:
                     errors.append(
                         f"Item '{r['item']}' is already live as "
-                        f"{dup['followup_id']} on this incident; restoring "
+                        f"{dup_id} on this incident; restoring "
                         "would count it twice."
                     )
+                # The incident date may have been corrected later
+                # while this item stood withdrawn (the edit door
+                # names live items only), so restoring rechecks
+                # the entry rule: due or done before the incident
+                # stays withdrawn, naming both dates.
+                if str(r["due_date"]) < str(r["incident_date"]):
+                    errors.append(
+                        f"Item {r['followup_id']} due_date "
+                        f"{r['due_date']} is before the incident "
+                        f"date {r['incident_date']}; there was "
+                        "nothing to follow up yet. Nothing was "
+                        "stored; correct the incident date first."
+                    )
+                problem = self._followup_done_life_error(
+                    conn, r["incident_id"], str(r["done_date"] or "")
+                )
+                if problem:
+                    errors.append(problem)
+                if r["done_date"] and str(r["done_date"]) < str(r["incident_date"]):
+                    errors.append(
+                        f"Item {r['followup_id']} done_date "
+                        f"{r['done_date']} is before the incident "
+                        f"date {r['incident_date']}; there was "
+                        "nothing to follow up yet. Nothing was "
+                        "stored; correct the incident date first."
+                    )
+            if form in ("correct", "reopen") and r["withdrawn"]:
+                errors.append(
+                    f"Item {r['followup_id']} is withdrawn "
+                    f"({r['withdraw_reason']}); restore it before "
+                    "correcting or reopening it — nothing was stored."
+                )
             if form == "reopen" and r["status"] != "done":
                 errors.append(f"Item {r['followup_id']} is not done; it cannot reopen.")
+            if form == "reopen" and event_date and self.valid_date(event_date):
+                # Reopening puts the item back open at the incident's
+                # site, so a reopening dated after that site closed
+                # (or before it opened) is refused naming the site
+                # and that date, as completing it then already is;
+                # reopening on the closure day itself stands.
+                site = conn.execute(
+                    "SELECT s.* FROM sites s JOIN incidents i "
+                    "ON i.site_id=s.id WHERE i.id=?",
+                    (r["incident_id"],),
+                ).fetchone()
+                life = self.lifecycle_error(
+                    site, event_date, "incident follow-up reopening"
+                )
+                if life:
+                    errors.append(life)
             if form == "correct":
                 item = f.get("item", "").strip()
                 owner = f.get("owner", "").strip()
@@ -83,19 +158,47 @@ class IncidentFollowupsActionsMixin(PageMixin):
                     for k, val in (("item", item), ("owner", owner), ("due_date", due))
                     if not val
                 ]
+                # A done item's doer name is correctable here too: a
+                # sent blank is refused by name, an old form without
+                # the field keeps the recorded name.
+                if (
+                    "done_by" in f
+                    and r["status"] == "done"
+                    and not f.get("done_by", "").strip()
+                ):
+                    errors.append(
+                        "done_by is empty; enter it — it is never filled in for you."
+                    )
                 if due and not self.valid_date(due):
                     errors.append(f"due_date '{due}' is not a valid YYYY-MM-DD date.")
+                elif due:
+                    refusal = due_date_error(due, r["incident_date"])
+                    if refusal:
+                        errors.append(refusal)
+                done_by = (
+                    f.get("done_by", "").strip()
+                    if "done_by" in f and r["status"] == "done"
+                    else r["done_by"]
+                )
+                if (
+                    item
+                    and owner
+                    and due
+                    and (item, owner, due, done_by)
+                    == (r["item"], r["owner"], r["due_date"], r["done_by"])
+                ):
+                    errors.append(
+                        f"Item {r['followup_id']} already stands with "
+                        "these values; nothing was stored."
+                    )
                 if item:
-                    dup = conn.execute(
-                        "SELECT followup_id FROM incident_followups "
-                        "WHERE incident_id=? "
-                        "AND lower(item)=lower(?) AND withdrawn=0 AND id<>?",
-                        (r["incident_id"], item, r["id"]),
-                    ).fetchone()
-                    if dup is not None:
+                    dup_id = live_followup_item_id(
+                        conn, r["incident_id"], item, r["id"]
+                    )
+                    if dup_id is not None:
                         errors.append(
                             f"Item '{item}' is already live as "
-                            f"{dup['followup_id']} on this incident."
+                            f"{dup_id} on this incident."
                         )
             if errors:
                 return self._followup_refusal(r, errors)
@@ -129,16 +232,23 @@ class IncidentFollowupsActionsMixin(PageMixin):
                 item = f.get("item", "").strip()
                 owner = f.get("owner", "").strip()
                 due = f.get("due_date", "").strip()
+                done_by = (
+                    f.get("done_by", "").strip()
+                    if "done_by" in f and r["status"] == "done"
+                    else r["done_by"]
+                )
                 conn.execute(
                     "UPDATE incident_followups SET item=?, owner=?, due_date=?, "
-                    "correction_note=? WHERE id=?",
+                    "done_by=?, correction_note=? WHERE id=?",
                     (
                         item,
                         owner,
                         due,
+                        done_by,
                         f"Corrected {event_date} by {actor}: item "
                         f"{r['item']} -> {item}, owner {r['owner']} -> {owner}, "
-                        f"due {r['due_date']} -> {due} ({reason}). "
+                        f"due {r['due_date']} -> {due}, "
+                        f"done by {r['done_by']} -> {done_by} ({reason}). "
                         + (r["correction_note"] or ""),
                         r["id"],
                     ),
@@ -177,6 +287,11 @@ class IncidentFollowupsActionsMixin(PageMixin):
                 )
                 if refusal:
                     errors.append(refusal)
+                problem = self._followup_done_life_error(
+                    conn, r["incident_id"], done_date
+                )
+                if problem:
+                    errors.append(problem)
             if r["status"] == "done":
                 errors.append(f"Item {r['followup_id']} is already done.")
             if errors:
@@ -207,6 +322,7 @@ class IncidentFollowupsActionsMixin(PageMixin):
                 "done_by",
                 "evidence_note",
                 "notes",
+                "correction_note",
                 "median_completion_days",
             ]
         )
@@ -228,6 +344,7 @@ class IncidentFollowupsActionsMixin(PageMixin):
                     csv_cell(r["done_by"]),
                     csv_cell(r["evidence_note"]),
                     csv_cell(r["notes"]),
+                    csv_cell(r["correction_note"] or ""),
                     median_text,
                 ]
             )

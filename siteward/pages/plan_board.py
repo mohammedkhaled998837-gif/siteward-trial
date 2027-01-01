@@ -21,10 +21,10 @@ the plan screens moves the board.
 
 import csv
 import io
-from collections import Counter
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -46,7 +46,7 @@ class _Site:
         self.upcoming = 0
         self.oldest_overdue = ""
         self.next_due = ""
-        self.overdue_owners: Counter[str] = Counter()
+        self.overdue_owners: dict[str, tuple[str, int]] = {}
 
     @property
     def share(self) -> str:
@@ -60,10 +60,14 @@ class PlanBoardMixin(BoardCommonMixin):
             sites[int(row["id"])] = _Site(str(row["name"]))
         rows = conn.execute(
             "SELECT o.due_date, o.status, o.completed_date, "
-            "i.site_id, i.owner FROM plan_occurrences o "
+            "i.site_id, i.owner, i.id AS item_id FROM plan_occurrences o "
             "JOIN plan_items i ON i.id = o.item_id "
             "ORDER BY o.due_date, o.id"
         ).fetchall()
+        # First recorded spelling of an owner, by plan item order.
+        owner_names: dict[str, str] = {}
+        for row in sorted(rows, key=lambda r: int(r["item_id"])):
+            owner_names.setdefault(identity_key(str(row["owner"])), str(row["owner"]))
         for row in rows:
             site = sites.get(int(row["site_id"]))
             if site is None:
@@ -98,7 +102,12 @@ class PlanBoardMixin(BoardCommonMixin):
                     site.overdue += 1
                     if not site.oldest_overdue or row["due_date"] < site.oldest_overdue:
                         site.oldest_overdue = row["due_date"]
-                    site.overdue_owners[str(row["owner"])] += 1
+                    # One owner respelled (case/spacing) is one
+                    # overdue owner; first spelling stays its name.
+                    owner = str(row["owner"])
+                    key = identity_key(owner)
+                    name, count = site.overdue_owners.get(key, (owner_names[key], 0))
+                    site.overdue_owners[key] = (name, count + 1)
                 elif row["due_date"] == asof.isoformat():
                     site.due_today += 1
         return sorted(sites.values(), key=lambda s: s.name)
@@ -196,7 +205,7 @@ class PlanBoardMixin(BoardCommonMixin):
                 state = "all recorded"
             owners = ", ".join(
                 f"{esc(name)} ({count} overdue)"
-                for name, count in sorted(site.overdue_owners.items())
+                for name, count in sorted(site.overdue_owners.values())
             )
             if asof is None:
                 counts = f"{site.counted} counted"
@@ -260,7 +269,7 @@ class PlanBoardMixin(BoardCommonMixin):
         for site in sites:
             owners = "; ".join(
                 f"{name} ({count})"
-                for name, count in sorted(site.overdue_owners.items())
+                for name, count in sorted(site.overdue_owners.values())
             )
             values: list[object] = [
                 asof.isoformat(),

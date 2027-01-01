@@ -59,7 +59,7 @@ class GfciIntervalWrittenReader1Tests(unittest.TestCase):
             {
                 "item_id": item_id,
                 "site_id": "1",
-                "location": "Gate",
+                "location": f"Gate {item_id}",
                 "description": "Cord set",
                 "protection_kind": "gfci",
                 "fixed_not_exposed": "no",
@@ -107,7 +107,7 @@ class GfciIntervalWrittenReader1Tests(unittest.TestCase):
             f"/gfci/{pk}",
             {
                 "form": "correct",
-                "location": "Gate",
+                "location": "Gate GF-PAD",
                 "description": "Cord set",
                 "test_interval_months": "0" * 5000 + "6",
                 "reason": "program change",

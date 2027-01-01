@@ -250,7 +250,20 @@ class IncidentFormMixin(PageMixin):
         if incident is None:
             return self.html("Not found", "<h1>Case not found</h1>", "404 Not Found")
         error = ""
-        if method == "POST":
+        if method == "POST" and incident["withdrawn"]:
+            # A withdrawn case is restored before it is edited, so
+            # the decision is never re-walked on a case counted
+            # nowhere; the withdrawal reason stands named.
+            error = self.errors_block(
+                [
+                    (
+                        f"Case #{incident_id} is withdrawn "
+                        f"({incident['withdraw_reason']}); restore it "
+                        "before editing. Nothing was saved."
+                    )
+                ]
+            )
+        elif method == "POST":
             saved_id, errors = self._save_incident(conn, f, int(incident_id))
             if not errors:
                 return self.redirect(f"/incidents/{saved_id}")

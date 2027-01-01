@@ -327,6 +327,7 @@ class ToolboxMixin(ToolboxDetailMixin):
             "recorded",
             f"{talk_date} {site['name']} topic {topic!r} "
             f"present {present_n} missing {missing_n}",
+            on=self.today_fn(),
         )
         return self.redirect(f"/toolbox/{talk_id}")
 

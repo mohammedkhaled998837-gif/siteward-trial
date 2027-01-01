@@ -20,16 +20,90 @@ closure, undecided cases, or a recordable case inside its
 or a severe-event reporting window (1904.39,
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.39>)
 without a named owner for that duty — open items are faced, never
-silently dropped. A privacy-concern case is "Privacy Case" in
+silently dropped. Reopening a closed observation after its site
+closed is refused naming the site and closure date, so no finding
+stands open at a closed site. Closure is also refused, naming the entry and
+the entrants, while a confined-space entry at the site shows
+people still inside with no exit recorded; record the exit on the
+confined-space entries screen first. Closure is likewise refused,
+naming the entry and the visitor, while a visitor who signed in
+on or before the closure date is still on site with no sign-out
+recorded; record the sign-out on the visitors screen first, as a
+sign-out dated after closure is refused. Closure is likewise
+refused, naming the shift and the worker, while a lone worker at
+the site has no safe return recorded; record the return on the
+lone-workers screen first, and closing before a recorded lone
+check-in or safe return is refused naming that stranded record.
+Closing before a standing
+equipment assignment or return at the site is likewise refused
+naming the latest stranded record, as assigning equipment dated
+after closure already is; closing before a standing weather
+stop's resume is refused the same way, as resuming work after
+closure already is, and closing before a standing fire watch's
+sign-off is refused naming the sign-off, as signing off after
+closure already is, and closing before a standing fire watch
+check is refused naming the stranded check, as recording a
+check dated after closure already is, and closing before a
+standing lift completion is refused naming it, as completing
+a lift dated after closure already is, and closing before a
+standing lift approval is refused naming it, as approving a
+lift dated after closure already is. Closing before a
+standing lift checklist decision (done or not applicable) is
+refused naming that check, as deciding an item dated after
+closure already is, and reopening a decided checklist item
+dated after closure is refused naming the site and closure
+date, so no item stands pending at a closed site, and closing
+before a standing safety-walk
+finding closure is refused naming it, as closing a finding
+dated after closure already is, and closing before a standing
+job hazard analysis review or sign-off is refused naming that
+moment, as reviewing or signing dated after closure already is,
+and revising a signed job hazard analysis dated after closure is
+refused naming the site and closure date, as reviewing the new
+revision dated after closure already is,
+and closing before a standing visitor induction acknowledgement
+is refused naming it, as acknowledging dated after closure
+already is, and closing before a standing orientation
+acknowledgement is refused naming it, as acknowledging dated
+after closure already is, and correcting the opening past a standing confined
+reading's tested day is refused naming that reading, as recording
+a reading tested before opening already is, and closing before a
+standing lockout transfer is refused naming that transfer, as
+transferring a lock dated after closure already is, and closing
+before a standing corrective action closure is refused naming it,
+as closing an action dated after closure already is; a withdrawn
+action due or closed after closure likewise stays withdrawn on
+restore, and reopening a closed action after its site closed is
+refused naming the site and its closure date, so no action stands
+open at a closed site on no day it could be closed again;
+reopening on the closure day itself stands, and reopening a
+closed safety-walk finding dated after its site closed is refused
+naming the site and its closure date the same way.
+A privacy-concern case is "Privacy Case" in
 the closure form and its refusal errors too, never the employee's
 name. After closure the site refuses new hours,
-inspections, and cases dated after the closure date, a worker or
+inspections (including a withdrawn inspection restored with a
+date after closure, which stays withdrawn), cases, and plan
+occurrence completions dated after
+the closure date (a completion dated before the site opened is
+refused the same way, and closing before a standing completion
+is refused naming it; an event-triggered plan occurrence due
+outside the site's life is likewise refused naming the site, as
+monthly generation never makes one there; closing before a
+standing open occurrence is due is refused naming that due date,
+and a cancelled occurrence due after closure stays cancelled on
+restore, while a cancelled one due inside the site's life still
+restores), a worker or
 corrective action moved onto it by edit, and a permit issued or
-imported starting after the closure date (one that started before
-can still be recorded); correcting a worker or action that already
+imported starting after the closure date, or a standing permit
+ending after it (one that started before and is already closed or
+cancelled can still be recorded; closing a site before a standing
+permit's end is likewise refused naming the permit end);
+correcting a worker or action that already
 sits there without moving it still works. Renaming a site carries
 the permits and shared-log references that name it as text to the
-new name. Its records
+new name, and the site page names each correction old -> new with
+its date; an issued month keeps the name it was issued under. Its records
 stay in period and year totals and its 300 Log stays printable:
 closure ends operations, not record duties, and records are retained
 5 years following the year they cover with the stored log updated
@@ -132,7 +206,17 @@ is refused by name wherever it names that company's worker — hours
 or training imported for them, an injury case, or a permit naming
 them under any company — while historical records from before the
 end still record; and a company cannot be ended before records it
-already has, which are named with their latest date. End/reopen
+already has — worker hires, hours, training, standing PPE issues,
+equipment assignments, live lone shifts, toolbox attendance,
+injury cases or permits (including a permit under another
+company naming its workers)
+dated after the end — which are named with
+their latest date (a withdrawn PPE issue, lone shift or toolbox
+talk does not block the end;
+restoring it afterwards is refused; a cancelled permit, its own
+or one naming its workers under another company, does not block
+the end either, as it authorizes nothing and is never reopened,
+while a standing or closed permit starting after the end does). End/reopen
 reasons over 10000
 characters are refused naming the actual length and the limit; a
 control character in an end or reopen reason is refused naming the

@@ -33,6 +33,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _chair_share
 from .common import Connection, Fields, Files, Response, esc
@@ -79,10 +80,7 @@ class ChairBoardMixin(BoardCommonMixin):
             "ORDER BY m.meeting_date, m.id"
         ):
             name = str(row["chair"])
-            chair = chairs.get(name)
-            if chair is None:
-                chair = _Chair(name)
-                chairs[name] = chair
+            chair = chairs.setdefault(identity_key(name), _Chair(name))
             day = str(row["meeting_date"])[:10]
             if asof is not None and day > asof.isoformat():
                 chair.after += 1
@@ -91,21 +89,21 @@ class ChairBoardMixin(BoardCommonMixin):
                 chair.withdrawn += 1
                 continue
             chair.live += 1
-            chair.sites.add(str(row["site_name"]))
+            chair.sites.add(identity_key(str(row["site_name"])))
             chair.latest_id = str(row["meeting_id"])
             chair.latest_date = day
             live_ids[int(row["id"])] = chair
         for row in conn.execute(
             "SELECT meeting_id, present FROM committee_attendees ORDER BY id"
         ):
-            chair = live_ids.get(int(row["meeting_id"]))
-            if chair is None:
+            found = live_ids.get(int(row["meeting_id"]))
+            if found is None:
                 continue
-            chair.listed += 1
+            found.listed += 1
             if row["present"]:
-                chair.present += 1
+                found.present += 1
             else:
-                chair.absent += 1
+                found.absent += 1
         for row in conn.execute(
             "SELECT d.meeting_id, d.decision, d.due_date, d.action_id, "
             "a.status AS action_status, a.closed_date "
@@ -113,27 +111,27 @@ class ChairBoardMixin(BoardCommonMixin):
             "LEFT JOIN actions a ON a.id=d.action_id "
             "ORDER BY d.due_date, d.id"
         ):
-            chair = live_ids.get(int(row["meeting_id"]))
-            if chair is None:
+            found = live_ids.get(int(row["meeting_id"]))
+            if found is None:
                 continue
-            chair.decisions += 1
+            found.decisions += 1
             if row["action_id"] is None:
-                chair.never += 1
+                found.never += 1
             else:
-                chair.converted += 1
+                found.converted += 1
             closed_date = str(row["closed_date"] or "")
             closed = row["action_status"] == "closed" and (
                 asof is None or not closed_date or closed_date <= asof.isoformat()
             )
             if closed:
-                chair.closed += 1
+                found.closed += 1
                 continue
-            chair.open += 1
+            found.open += 1
             if asof is not None and row["due_date"] < asof.isoformat():
-                chair.overdue += 1
-            if not chair.oldest_due:
-                chair.oldest_due = str(row["due_date"])
-                chair.oldest_text = str(row["decision"])
+                found.overdue += 1
+            if not found.oldest_due:
+                found.oldest_due = str(row["due_date"])
+                found.oldest_text = str(row["decision"])
         return list(chairs.values())
 
     def _chair_inputs(

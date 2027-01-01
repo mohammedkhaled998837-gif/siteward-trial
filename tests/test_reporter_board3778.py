@@ -43,7 +43,8 @@ class ReporterBoard3778Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 25)))
+        self.today = date(2027, 1, 20)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
         for name in ("Site A3778", "Site B3778"):
             self.post_ok("/sites", {"name": name, **SITE})
         self.post_ok(
@@ -55,15 +56,25 @@ class ReporterBoard3778Tests(unittest.TestCase):
                 "hours_grain": "worker",
             },
         )
+        # Conversions are recorded on their own days, before the
+        # as-of date, so they count on the board read at as-of.
         nm = self.report("NM-3778", "near_miss", 1, "2027-01-20", MONA)
+        self.today = date(2027, 1, 21)
         self.convert(nm)
+        self.today = date(2027, 1, 25)
+        anon = self.report("NM3-3778", "near_miss", 2, "2027-01-25", "")
+        self.today = date(2027, 1, 26)
+        self.convert(anon)
+        self.today = date(2027, 2, 1)
         self.report("HZ-3778", "hazard", 2, "2027-02-01", MONA)
+        self.today = date(2027, 2, 5)
         gone = self.report("HZ2-3778", "hazard", 1, "2027-02-05", MONA)
         self.post_ok(f"/hazards/{gone}/withdraw", {"reason": "duplicate3778"})
-        self.report("NM2-3778", "near_miss", 1, "2027-02-15", MONA)
+        self.today = date(2027, 2, 8)
         self.omar = self.report("HZ3-3778", "hazard", 1, "2027-02-08", "Omar3778")
-        anon = self.report("NM3-3778", "near_miss", 2, "2027-01-25", "")
-        self.convert(anon)
+        self.today = date(2027, 2, 15)
+        self.report("NM2-3778", "near_miss", 1, "2027-02-15", MONA)
+        self.today = date(2027, 2, 20)
         self.report("HZ4-3778", "hazard", 2, "2027-02-20", "Sara3778")
 
     def tearDown(self) -> None:
@@ -132,6 +143,7 @@ class ReporterBoard3778Tests(unittest.TestCase):
         self.assertEqual(len(rows), 5)
         self.assertTrue(all(r[0] == ASOF for r in rows[1:]))
         self.assertIn("'=Mona3778", text)
+        self.today = date(2027, 2, 10)
         self.convert(self.omar)
         moved = self.board()
         self.assertIn("converted: 3", moved)

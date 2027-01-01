@@ -24,6 +24,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -59,10 +60,13 @@ class ContactBoardMixin(BoardCommonMixin):
             "ORDER BY c.verified_date, ct.id"
         ):
             name = str(row["role"])
-            role = roles.get(name)
+            # One role respelled with different case or spacing is
+            # the same row; the first recorded spelling stays its name.
+            key = identity_key(name)
+            role = roles.get(key)
             if role is None:
                 role = _Role(name)
-                roles[name] = role
+                roles[key] = role
             if asof is not None and str(row["verified_date"]) > asof.isoformat():
                 role.after += 1
                 continue
@@ -73,7 +77,7 @@ class ContactBoardMixin(BoardCommonMixin):
                 role.withdrawn += 1
                 continue
             role.live += 1
-            role.sites.add(str(row["site_name"]))
+            role.sites.add(identity_key(str(row["site_name"])))
             role.latest_date = str(row["verified_date"])
             role.latest_person = str(row["person_name"])
             role.latest_site = str(row["site_name"])

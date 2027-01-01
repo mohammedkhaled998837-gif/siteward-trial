@@ -1,6 +1,5 @@
 """Printable OSHA 300 Log and 300A Summary pages."""
 
-import unicodedata
 from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import cast
@@ -9,9 +8,11 @@ from .. import forms as formlib
 from .. import rules, store
 from .common import Connection, Fields, Files, Response, Row, esc
 from .year_form300 import YearForm300Mixin
+from .year_forms_helpers import YearFormsHelpersMixin
 
 # Typed views of helpers not annotated in their own modules yet;
 # each signature is the one the helper implements.
+
 certified_snapshot = cast(
     Callable[[Mapping[str, int], str, str], str], formlib.certified_snapshot
 )
@@ -26,34 +27,7 @@ summary_field = cast(Callable[[Row | None, str], str], formlib.summary_field)
 hours_total = cast(Callable[[Connection, str, str, object], Decimal], store.hours_total)
 
 
-class YearFormsMixin(YearForm300Mixin):
-    @staticmethod
-    def _control_char_error(field: str, raw: str) -> str | None:
-        # Read as typed: strip would hide a trailing VT/FF/NEL.
-        # Tab is whitespace; every other Cc character is refused
-        # by name instead of freezing into the posted 300A face
-        # or the ITA change_reason column.
-        bad = next(
-            (ch for ch in raw if ch != "\t" and unicodedata.category(ch) == "Cc"),
-            None,
-        )
-        if bad is None:
-            return None
-        return (
-            f"{field} contains a control character "
-            f"(U+{ord(bad):04X}); remove it — nothing is saved "
-            "with it."
-        )
-
-    def _summary_row(self, conn: Connection, site_id: int, year: int) -> Row | None:
-        return cast(
-            Row | None,
-            conn.execute(
-                "SELECT * FROM annual_summaries WHERE site_id=? AND year=?",
-                (site_id, year),
-            ).fetchone(),
-        )
-
+class YearFormsMixin(YearFormsHelpersMixin, YearForm300Mixin):
     def form_300a(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
     ) -> Response:
@@ -107,6 +81,7 @@ class YearFormsMixin(YearForm300Mixin):
                     if before and before["certified_by"]
                     else "(none recorded)"
                 ),
+                on=self.today_fn(),
             )
             return self.redirect(f"/forms/300a?site={site['id']}&year={year}")
         if method == "POST":
@@ -117,6 +92,26 @@ class YearFormsMixin(YearForm300Mixin):
             # abc/-1000 under a certification. Every error is
             # named at once and nothing is saved.
             errors: list[str] = []
+            # A summary for a year the establishment did not
+            # operate (opened after that year ended, or closed
+            # before it began — the year board's own definition)
+            # is a wrong-year entry: saving or certifying it
+            # freezes average employees and hours for a ghost
+            # year while the real year's summary stays open.
+            if str(site["opened_date"]) > f"{year}-12-31":
+                errors.append(
+                    f"{site['name']} opened {site['opened_date']}, after "
+                    f"the {year} year ended; it did not operate in "
+                    f"{year}, so no {year} summary is saved or "
+                    "certified — check the year. Nothing was saved."
+                )
+            elif site["closed_date"] and str(site["closed_date"]) < f"{year}-01-01":
+                errors.append(
+                    f"{site['name']} closed {site['closed_date']}, before "
+                    f"the {year} year began; it did not operate in "
+                    f"{year}, so no {year} summary is saved or "
+                    "certified — check the year. Nothing was saved."
+                )
             # Arabic-Indic digits are stored canonically; a
             # superscript digit is refused by name, never a 500.
             avg = (
@@ -239,7 +234,9 @@ class YearFormsMixin(YearForm300Mixin):
                 self.log_cases(conn, f"{year}-01-01", f"{year}-12-31", site)
             )
             snapshot = (
-                formlib.certified_snapshot(totals_now, avg, hours)
+                formlib.certified_snapshot(
+                    totals_now, avg, hours, self._imported_hours(conn, site, year)
+                )
                 if f.get("certified_by", "").strip()
                 else ""
             )
@@ -298,19 +295,13 @@ class YearFormsMixin(YearForm300Mixin):
                 f" -> {snapshot or '(none)'}; "
                 f"change_reason {was('change_reason') or '(blank)'}"
                 f" -> {change_reason or '(blank)'}",
+                on=self.today_fn(),
             )
             return self.redirect(f"/forms/300a?site={site['id']}&year={year}")
         cases = self.log_cases(conn, f"{year}-01-01", f"{year}-12-31", site)
         totals = formlib.summary_totals(cases)
         summary = self._summary_row(conn, site["id"], year)
-        _main, shared = self.log_site_ids(conn, site)
-        imported_parts = [
-            (
-                holder["name"],
-                store.hours_total(conn, f"{year}-01-01", f"{year}-12-31", holder["id"]),
-            )
-            for holder in [site, *shared]
-        ]
+        imported_parts = self._imported_hours_parts(conn, site, year)
         imported_hours = sum((part for _name, part in imported_parts), Decimal(0))
         imported_components = " + ".join(
             f"{esc(name)}: {part}" for name, part in imported_parts
@@ -373,7 +364,9 @@ class YearFormsMixin(YearForm300Mixin):
                 formlib.summary_field(summary, "certified_snapshot")
             )
             diffs = (
-                formlib.certified_differences(frozen, totals, avg, hours)
+                formlib.certified_differences(
+                    frozen, totals, avg, hours, imported_hours
+                )
                 if frozen
                 else None
             )

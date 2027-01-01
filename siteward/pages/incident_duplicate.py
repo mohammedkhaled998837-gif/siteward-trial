@@ -69,7 +69,8 @@ class IncidentDuplicateMixin(PageMixin):
             for row in conn.execute(
                 "SELECT id, case_number, description, "
                 "worker_employee_id, employee_name FROM incidents "
-                "WHERE id<>? AND incident_date=? ORDER BY id",
+                "WHERE id<>? AND incident_date=? AND NOT withdrawn "
+                "ORDER BY id",
                 (incident_id or 0, values["incident_date"]),
             ):
                 # The same person may be recorded roster-linked on

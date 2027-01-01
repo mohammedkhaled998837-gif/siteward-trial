@@ -31,6 +31,7 @@ from collections import Counter
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -52,6 +53,7 @@ class _Site:
         self.oldest_overdue = ""
         self.next_due = ""
         self.overdue_workers: Counter[str] = Counter()
+        self.overdue_names: dict[str, str] = {}
 
     @property
     def share(self) -> str:
@@ -101,7 +103,9 @@ class PpeBoardMixin(BoardCommonMixin):
                 site.overdue += 1
                 if not site.oldest_overdue or due < site.oldest_overdue:
                     site.oldest_overdue = due
-                site.overdue_workers[str(row["worker_name"] or row["employee_id"])] += 1
+                worker = str(row["worker_name"] or row["employee_id"])
+                display = site.overdue_names.setdefault(identity_key(worker), worker)
+                site.overdue_workers[display] += 1
             elif due == asof.isoformat():
                 site.due_today += 1
             else:

@@ -274,7 +274,13 @@ class ImportsMixin(ImportsPageMixin):
         if not errors:
             message, reversal = self._do_import(conn, kind, rows)
             batch = store.record_applied_file(
-                conn, kind, filename, content_hash, len(rows), reversal
+                conn,
+                kind,
+                filename,
+                content_hash,
+                len(rows),
+                reversal,
+                on=self.today_fn(),
             )
             return self.html(
                 "Import",
@@ -424,6 +430,7 @@ class ImportsMixin(ImportsPageMixin):
             pending["content_hash"],
             len(rows),
             reversal,
+            on=self.today_fn(),
         )
         delimiter_name = "semicolon (;)" if delimiter == ";" else "comma (,)"
         body = (

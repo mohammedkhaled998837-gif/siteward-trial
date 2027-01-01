@@ -24,6 +24,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -65,10 +66,10 @@ class DepartureRecorderBoardMixin(BoardCommonMixin):
             "ORDER BY v.departed_at, v.id"
         ):
             name = str(row["departed_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Recorder(name)
-                people[name] = person
+                people[identity_key(name)] = person
             departed = str(row["departed_at"])
             if asof is not None and departed[:10] > asof.isoformat():
                 person.after += 1
@@ -79,9 +80,9 @@ class DepartureRecorderBoardMixin(BoardCommonMixin):
             person.live += 1
             if departed <= str(row["expected_departure"]):
                 person.on_time += 1
-            person.sites.add(str(row["site_name"]))
-            person.hosts.add(str(row["host"]))
-            person.people.add(str(row["person_name"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.hosts.add(identity_key(str(row["host"])))
+            person.people.add(identity_key(str(row["person_name"])))
             person.latest_id = str(row["entry_id"])
             person.latest_date = departed[:10]
             person.latest_expected = str(row["expected_departure"])

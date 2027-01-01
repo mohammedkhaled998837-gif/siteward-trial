@@ -12,6 +12,7 @@ interval, a result or any other value for the user.
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 
+from ..importing_common import identity_key
 from .boards_common import share
 from .common import Connection, Response, Row, esc, interval_days_errors
 from .person_board_common import ReasonErrorsMixin
@@ -51,9 +52,21 @@ def equipment_status(
         return "withdrawn", "withdrawn", due_text
     if latest is not None and latest["result"] == "fail":
         return "failed", "failed do-not-use", due_text
-    if latest is None:
-        return "never", "never inspected", due_text
     elapsed = (today - base).days
+    if latest is None:
+        # Never inspected is not a state that outranks the entered
+        # interval: once the interval from in-service runs out the
+        # first inspection is due/overdue like any later one, or
+        # the item stays silent on Today forever.
+        if elapsed > interval:
+            return (
+                "overdue",
+                f"never inspected, overdue {elapsed - interval} days",
+                due_text,
+            )
+        if elapsed == interval:
+            return "due_today", "never inspected, due today", due_text
+        return "never", "never inspected", due_text
     if elapsed > interval:
         return "overdue", f"overdue {elapsed - interval} days", due_text
     if elapsed == interval:
@@ -340,7 +353,46 @@ class EquipmentBoardCommonMixin(ReasonErrorsMixin):
                 f"in_service_date '{values['in_service_date']}' is "
                 "not a valid YYYY-MM-DD date."
             )
+        future = self.future_event_date_error(
+            values["in_service_date"], "in_service_date"
+        )
+        if future:
+            errors.append(future)
         return errors
+
+    def _equipment_in_service_errors(
+        self,
+        conn: Connection,
+        record: Row,
+        in_service_date: str,
+        *,
+        table: str,
+        fk: str,
+        subject: str,
+    ) -> list[str]:
+        # An inspection cannot stand before the item entered
+        # service: moving in_service_date past a recorded
+        # inspection (withdrawn ones restore) would leave it in
+        # a period the item was not in, although recording it
+        # then is refused.
+        if not self.valid_date(in_service_date):
+            return []
+        row = conn.execute(
+            f"SELECT inspection_id, inspected_date FROM {table} "
+            f"WHERE {fk}=? AND inspected_date<? "
+            "ORDER BY inspected_date, id LIMIT 1",
+            (record["id"], in_service_date),
+        ).fetchone()
+        if row is None:
+            return []
+        return [
+            (
+                f"in_service_date {in_service_date} is after inspection "
+                f"{row[0]} inspected {row[1]}; an inspection cannot "
+                f"stand before the {subject} entered service — "
+                "nothing was stored."
+            )
+        ]
 
     def _equipment_inspect_errors(
         self,
@@ -399,17 +451,21 @@ class EquipmentBoardCommonMixin(ReasonErrorsMixin):
                 "on a failed inspection instead."
             )
         if inspected and values["inspector"]:
-            row = conn.execute(
-                f"SELECT inspection_id FROM {table} "
-                f"WHERE {fk}=? AND inspected_date=? "
-                "AND lower(inspector)=lower(?) AND withdrawn=0 "
-                "AND id IS NOT ?",
-                (record["id"], inspected, values["inspector"], exclude_pk),
-            ).fetchone()
-            if row:
-                errors.append(
-                    f"{values['inspector']} already has a live "
-                    f"inspection of this {subject} on {inspected} "
-                    f"({row[0]}); correct that inspection instead."
-                )
+            # The same inspector respelled (case, whitespace runs)
+            # is the same person, never a second inspection.
+            wanted = identity_key(values["inspector"])
+            for row in conn.execute(
+                f"SELECT id, inspection_id, inspector FROM {table} "
+                f"WHERE {fk}=? AND inspected_date=? AND withdrawn=0",
+                (record["id"], inspected),
+            ):
+                if row[0] == exclude_pk:
+                    continue
+                if identity_key(row[2]) == wanted:
+                    errors.append(
+                        f"{values['inspector']} already has a live "
+                        f"inspection of this {subject} on {inspected} "
+                        f"({row[1]}); correct that inspection instead."
+                    )
+                    break
         return errors

@@ -11,82 +11,27 @@ and WBGT. The program holds no limit and no schedule; the
 manager enters the bands from their own heat plan.
 """
 
-import csv
-import io
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+from typing import cast
 
+from ..importing_common import identity_key
 from .common import (
     Connection,
     Fields,
-    Files,
-    PageMixin,
     Response,
     Row,
     duplicate_id_error,
-    esc,
     moment,
 )
-from .drills_actions import csv_cell
+from .heat_reading_actions import HeatReadingActionsMixin
+from .heat_reading_actions import heat_band_for as heat_band_for
+from .heat_reading_actions import heat_effective as heat_effective
+from .heat_reading_actions import heat_status as heat_status
+from .heat_reading_actions import parse_heat_minutes as parse_heat_minutes
+from .heat_reading_actions import parse_heat_number as parse_heat_number
 
 
-def heat_effective(reading: Row) -> Decimal:
-    """WBGT as measured plus the clothing adjustment as
-    entered; both are the manager's figures."""
-    return Decimal(reading["wbgt"]) + Decimal(reading["clothing_adjustment"])
-
-
-def heat_band_for(bands: list[Row], reading: Row) -> Row | None:
-    """Highest live entered band for the reading's site and unit at
-    or below its effective WBGT, or None below the lowest band."""
-    effective = heat_effective(reading)
-    best: Row | None = None
-    for band in bands:
-        if band["withdrawn"]:
-            continue
-        if band["site_id"] != reading["site_id"] or band["unit"] != reading["unit"]:
-            continue
-        threshold = Decimal(band["wbgt_at_least"])
-        if threshold <= effective and (
-            best is None or threshold > Decimal(best["wbgt_at_least"])
-        ):
-            best = band
-    return best
-
-
-def heat_status(reading: Row) -> str:
-    return "withdrawn" if reading["withdrawn"] else "recorded"
-
-
-def parse_heat_number(
-    field: str, value: str, *, nonnegative: bool = False
-) -> tuple[Decimal | None, str]:
-    if not value:
-        return None, f"{field} is empty; enter it — it is never filled in for you."
-    try:
-        number = Decimal(value)
-    except InvalidOperation:
-        return None, f"{field} '{value}' is not a number; enter it as measured."
-    digits = len(value.replace(".", "").replace("-", "").lstrip("0"))
-    if not number.is_finite() or digits > 18 or (nonnegative and number < 0):
-        return None, (
-            f"{field} '{value}' is not a number that can be shown; "
-            "enter it as measured."
-        )
-    return number, ""
-
-
-def parse_heat_minutes(field: str, value: str) -> tuple[int | None, str]:
-    if not value:
-        return None, f"{field} is empty; enter it — it is never filled in for you."
-    if not value.isascii() or not value.isdigit() or len(value) > 2:
-        return None, (
-            f"{field} '{value}' is not a whole number of minutes "
-            "in the hour; enter it as your schedule states."
-        )
-    return int(value), ""
-
-
-class HeatActionsMixin(PageMixin):
+class HeatActionsMixin(HeatReadingActionsMixin):
     # HeatMixin provides these; declared for the type checker.
     def _heat_readings(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
@@ -108,6 +53,47 @@ class HeatActionsMixin(PageMixin):
         return ""
 
     @staticmethod
+    def _identical_standing_heat_reading(
+        conn: Connection,
+        site_id: int,
+        measured_at: str,
+        text: dict[str, str],
+        wbgt: Decimal,
+        adjustment: Decimal,
+        exclude_id: int | None = None,
+        skip_reading_id: str = "",
+    ) -> Row | None:
+        """The standing reading this one repeats, if any.
+
+        Same site and moment, and area, unit, workload,
+        measured_by and notes by identity (respelling counts as
+        the same), with equal WBGT and clothing adjustment. A
+        withdrawn reading never blocks.
+        """
+        for other in conn.execute(
+            "SELECT * FROM heat_readings WHERE site_id=? "
+            "AND measured_at=? AND withdrawn=0 ORDER BY id",
+            (site_id, measured_at),
+        ):
+            if exclude_id is not None and int(other["id"]) == exclude_id:
+                continue
+            if (
+                skip_reading_id
+                and str(other["reading_id"]).lower() == skip_reading_id.lower()
+            ):
+                continue
+            if (
+                all(
+                    identity_key(str(other[key])) == identity_key(text[key])
+                    for key in ("area", "unit", "workload", "measured_by", "notes")
+                )
+                and Decimal(str(other["wbgt"])) == wbgt
+                and Decimal(str(other["clothing_adjustment"])) == adjustment
+            ):
+                return cast(Row, other)
+        return None
+
+    @staticmethod
     def _heat_unit_error(unit: str) -> str:
         if unit in ("C", "F"):
             return ""
@@ -115,6 +101,46 @@ class HeatActionsMixin(PageMixin):
             f"unit '{unit}' is not C or F; enter the unit the "
             "meter and the schedule use."
         )
+
+    @staticmethod
+    def _heat_band_rest_error(
+        live: list[Row], band_id: str, threshold: Decimal, rest: int, unit: str
+    ) -> str | None:
+        # Rest breaks lengthen as heat stress rises, so a live
+        # band's rest minutes must not fall as its WBGT threshold
+        # rises: a row typed from the wrong line of the site heat
+        # plan (or with work and rest swapped) would otherwise
+        # show the crew less rest at the higher temperature.
+        # Equal rest at a higher threshold stands.
+        for row in sorted(live, key=lambda r: Decimal(str(r["wbgt_at_least"]))):
+            other_threshold = Decimal(str(row["wbgt_at_least"]))
+            other_rest = int(row["rest_minutes"])
+            if (other_threshold < threshold and other_rest > rest) or (
+                other_threshold > threshold and other_rest < rest
+            ):
+                if other_threshold < threshold:
+                    low_id, low_at, low_rest = (
+                        row["band_id"],
+                        other_threshold,
+                        other_rest,
+                    )
+                    high_id, high_at, high_rest = band_id, threshold, rest
+                else:
+                    low_id, low_at, low_rest = band_id, threshold, rest
+                    high_id, high_at, high_rest = (
+                        row["band_id"],
+                        other_threshold,
+                        other_rest,
+                    )
+                return (
+                    f"Band {high_id} at WBGT {unit} {high_at} or above "
+                    f"gives {high_rest} rest minutes, less than band "
+                    f"{low_id} at WBGT {unit} {low_at} or above with "
+                    f"{low_rest} rest minutes; rest must not fall as "
+                    "WBGT rises, so check the work and rest minutes "
+                    "against the site heat plan — nothing was saved."
+                )
+        return None
 
     def _heat_create_band(self, conn: Connection, f: Fields) -> Response:
         keys = (
@@ -160,8 +186,8 @@ class HeatActionsMixin(PageMixin):
             errors.append(duplicate)
         if threshold is not None and not site_error and not unit_error:
             live = conn.execute(
-                "SELECT band_id, wbgt_at_least FROM heat_bands WHERE "
-                "site_id=? AND unit=? AND withdrawn=0",
+                "SELECT band_id, wbgt_at_least, rest_minutes FROM heat_bands "
+                "WHERE site_id=? AND unit=? AND withdrawn=0",
                 (int(values["site_id"]), values["unit"]),
             ).fetchall()
             for row in live:
@@ -173,6 +199,12 @@ class HeatActionsMixin(PageMixin):
                         "per threshold, so a reading is never counted "
                         "under two bands."
                     )
+            if rest is not None:
+                rest_error = self._heat_band_rest_error(
+                    live, values["band_id"], threshold, rest, values["unit"]
+                )
+                if rest_error:
+                    errors.append(rest_error)
         if errors or threshold is None or work is None or rest is None:
             return self._heat_refusal(errors)
         conn.execute(
@@ -229,6 +261,27 @@ class HeatActionsMixin(PageMixin):
                 f"measured_at '{values['measured_at']}' is not a valid "
                 "YYYY-MM-DD HH:MM moment."
             )
+        elif not site_error and values["measured_at"]:
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (int(values["site_id"]),)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["measured_at"][:10], "heat reading"
+            )
+            if problem:
+                errors.append(problem)
+        if self._heat_moment_ok(values["measured_at"]) and (
+            values["measured_at"][:10] > self.today_fn().isoformat()
+        ):
+            # A reading records a measurement already taken: dated
+            # after today (one day late is the usual typo) it would
+            # count in a band and set today's work/rest schedule
+            # from a measurement nobody has taken yet.
+            errors.append(
+                f"measured_at {values['measured_at']} is after today "
+                f"{self.today_fn().isoformat()}; a reading is recorded "
+                "after it is measured — nothing was saved."
+            )
         duplicate = duplicate_id_error(
             conn,
             "heat_readings",
@@ -239,6 +292,33 @@ class HeatActionsMixin(PageMixin):
         )
         if duplicate:
             errors.append(duplicate)
+        if (
+            not site_error
+            and self._heat_moment_ok(values["measured_at"])
+            and wbgt is not None
+            and adjustment is not None
+        ):
+            # The identical live reading resubmitted under a new id
+            # is the same measurement entered twice: it would
+            # double the readings and in-a-band counts. A withdrawn
+            # reading does not block re-recording.
+            other = self._identical_standing_heat_reading(
+                conn,
+                int(values["site_id"]),
+                values["measured_at"],
+                values,
+                wbgt,
+                adjustment,
+                skip_reading_id=values["reading_id"],
+            )
+            if other is not None:
+                errors.append(
+                    f"This reading is already recorded as "
+                    f"{other['reading_id']} with the same site, area, "
+                    f"moment, WBGT and clothing adjustment; the same "
+                    f"measurement is never recorded twice. "
+                    f"Nothing was saved."
+                )
         if errors or wbgt is None or adjustment is None:
             return self._heat_refusal(errors)
         cur = conn.execute(
@@ -282,17 +362,17 @@ class HeatActionsMixin(PageMixin):
         event_date = f.get("event_date", "").strip()
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
-            future = self.future_event_date_error(event_date)
-            if future:
-                errors.append(future)
+        future = self.future_event_date_error(event_date)
+        if future:
+            errors.append(future)
         if form == "band_withdraw" and band["withdrawn"]:
             errors.append(f"Band {band['band_id']} is already withdrawn.")
         if form == "band_restore" and not band["withdrawn"]:
             errors.append(f"Band {band['band_id']} is not withdrawn.")
         if form == "band_restore" and band["withdrawn"]:
             live = conn.execute(
-                "SELECT band_id, wbgt_at_least FROM heat_bands WHERE "
-                "site_id=? AND unit=? AND withdrawn=0 AND id<>?",
+                "SELECT band_id, wbgt_at_least, rest_minutes FROM heat_bands "
+                "WHERE site_id=? AND unit=? AND withdrawn=0 AND id<>?",
                 (band["site_id"], band["unit"], band["id"]),
             ).fetchall()
             for row in live:
@@ -302,136 +382,33 @@ class HeatActionsMixin(PageMixin):
                         "threshold; restoring would count a reading "
                         "under two bands."
                     )
+            rest_error = self._heat_band_rest_error(
+                live,
+                str(band["band_id"]),
+                Decimal(str(band["wbgt_at_least"])),
+                int(band["rest_minutes"]),
+                str(band["unit"]),
+            )
+            if rest_error:
+                errors.append(rest_error)
         if errors:
             return self._heat_refusal(errors)
         reason = f.get("reason", "").strip()
         actor = f.get("actor", "").strip()
-        if form == "band_withdraw":
-            conn.execute(
-                "UPDATE heat_bands SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} ({actor}, {event_date})", band["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE heat_bands SET withdrawn=0, withdraw_reason='' WHERE id=?",
-                (band["id"],),
-            )
-        return self.redirect("/heat")
-
-    def _heat_reading_action(
-        self, conn: Connection, reading: Row, f: Fields
-    ) -> Response:
-        form = f.get("form", "")
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k in ("reason", "actor", "event_date")
-            if not f.get(k, "").strip()
-        ]
-        event_date = f.get("event_date", "").strip()
-        if event_date and not self.valid_date(event_date):
-            errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
-            future = self.future_event_date_error(event_date)
-            if future:
-                errors.append(future)
-        if form == "correct":
-            if reading["withdrawn"]:
-                errors.append(
-                    f"Reading {reading['reading_id']} is withdrawn; "
-                    "restore it before correcting it."
-                )
-            wbgt, err = parse_heat_number("wbgt", f.get("wbgt", "").strip())
-            if err:
-                errors.append(err)
-            adjustment, err = parse_heat_number(
-                "clothing_adjustment",
-                f.get("clothing_adjustment", "").strip(),
-                nonnegative=True,
-            )
-            if err:
-                errors.append(err)
-            if errors or wbgt is None or adjustment is None:
-                return self._heat_refusal(errors)
-            note = (
-                f"wbgt {reading['wbgt']} -> {wbgt}, "
-                f"clothing_adjustment {reading['clothing_adjustment']} "
-                f"-> {adjustment} on {event_date} by "
-                f"{f.get('actor', '').strip()}: {f.get('reason', '').strip()}"
-            )
-            if reading["correction_note"]:
-                note = reading["correction_note"] + "; " + note
-            conn.execute(
-                "UPDATE heat_readings SET wbgt=?, clothing_adjustment=?, "
-                "correction_note=? WHERE id=?",
-                (str(wbgt), str(adjustment), note, reading["id"]),
-            )
-            return self.redirect(f"/heat/{reading['id']}")
-        if form in ("withdraw", "restore"):
-            if form == "withdraw" and reading["withdrawn"]:
-                errors.append(f"Reading {reading['reading_id']} is already withdrawn.")
-            if form == "restore" and not reading["withdrawn"]:
-                errors.append(f"Reading {reading['reading_id']} is not withdrawn.")
-            if errors:
-                return self._heat_refusal(errors)
-            reason = f.get("reason", "").strip()
-            actor = f.get("actor", "").strip()
-            if form == "withdraw":
-                conn.execute(
-                    "UPDATE heat_readings SET withdrawn=1, "
-                    "withdraw_reason=? WHERE id=?",
-                    (f"{reason} ({actor}, {event_date})", reading["id"]),
-                )
-            else:
-                conn.execute(
-                    "UPDATE heat_readings SET withdrawn=0, "
-                    "withdraw_reason='' WHERE id=?",
-                    (reading["id"],),
-                )
-            return self.redirect(f"/heat/{reading['id']}")
-        return self._heat_refusal([f"Unknown form '{esc(form)}'."])
-
-    def heat_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(
-            [
-                "reading_id",
-                "site",
-                "area",
-                "measured_at",
-                "wbgt",
-                "unit",
-                "workload",
-                "clothing_adjustment",
-                "effective_wbgt",
-                "band_id",
-                "work_minutes",
-                "rest_minutes",
-                "action",
-                "measured_by",
-                "status",
-            ]
+        # Withdraw/restore events accumulate in withdraw_reason so
+        # a restored band still names why it was withdrawn, by
+        # whom and when; the withdrawn flag alone says the state.
+        event = (
+            f"{'withdrawn' if form == 'band_withdraw' else 'restored'}: "
+            f"{reason} ({actor}, {event_date})"
         )
-        for reading in self._heat_readings(conn):
-            band = self._heat_band_for(conn, reading)
-            writer.writerow(
-                [
-                    csv_cell(reading["reading_id"]),
-                    csv_cell(reading["site_name"]),
-                    csv_cell(reading["area"]),
-                    csv_cell(reading["measured_at"]),
-                    csv_cell(reading["wbgt"]),
-                    csv_cell(reading["unit"]),
-                    csv_cell(reading["workload"]),
-                    csv_cell(reading["clothing_adjustment"]),
-                    str(heat_effective(reading)),
-                    csv_cell(band["band_id"]) if band else "below lowest band entered",
-                    str(band["work_minutes"]) if band else "",
-                    str(band["rest_minutes"]) if band else "",
-                    csv_cell(band["action"]) if band else "",
-                    csv_cell(reading["measured_by"]),
-                    heat_status(reading),
-                ]
-            )
-        return self.download("heat.csv", out.getvalue())
+        history = band["withdraw_reason"] or ""
+        if history and ": " not in history:
+            # Row withdrawn before history was kept: name it first.
+            history = f"withdrawn: {history}"
+        history = f"{history}; {event}" if history else event
+        conn.execute(
+            "UPDATE heat_bands SET withdrawn=?, withdraw_reason=? WHERE id=?",
+            (1 if form == "band_withdraw" else 0, history, band["id"]),
+        )
+        return self.redirect("/heat")

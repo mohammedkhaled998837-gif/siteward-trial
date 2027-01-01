@@ -34,6 +34,7 @@ from .common import (
     Files,
     Response,
     Row,
+    duplicate_id_error,
     esc,
     interval_days_value,
 )
@@ -155,21 +156,26 @@ class ElectricalBoardMixin(ElectricalBoardActionsMixin):
             )
         site = None
         if site_id.isdigit():
-            site = conn.execute(
-                "SELECT id, name FROM sites WHERE id=?", (site_id,)
-            ).fetchone()
+            site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         if site is None:
             errors.append("site_id is not chosen; choose the site.")
         errors += self._electrical_install_errors(values)
-        if (
-            installation_id
-            and conn.execute(
-                "SELECT 1 FROM electrical_installations "
-                "WHERE lower(installation_id)=lower(?)",
-                (installation_id,),
-            ).fetchone()
-        ):
-            errors.append(f"installation ID {installation_id} is already recorded.")
+        if site is not None and self.valid_date(values["in_service_date"]):
+            problem = self.lifecycle_error(
+                site, values["in_service_date"], "electrical installation"
+            )
+            if problem:
+                errors.append(problem)
+        duplicate = duplicate_id_error(
+            conn,
+            "electrical_installations",
+            "installation_id",
+            installation_id,
+            "Installation ID",
+            "installation",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if site is not None and values["kind"] in KINDS and values["location"]:
             errors += self._electrical_duplicate_errors(conn, site["id"], values)
         if errors:

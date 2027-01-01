@@ -28,6 +28,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _inductor_share
 from .common import Connection, Fields, Files, Response, esc
@@ -68,10 +69,10 @@ class InductorBoardMixin(BoardCommonMixin):
             "ORDER BY v.induction_date, v.id"
         ):
             name = str(row["inductor"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Inductor(name)
-                people[name] = person
+                people[identity_key(name)] = person
             day = str(row["induction_date"])[:10]
             if asof is not None and day > asof.isoformat():
                 person.after += 1
@@ -98,9 +99,9 @@ class InductorBoardMixin(BoardCommonMixin):
                 person.expires_today += 1
             else:
                 person.in_date += 1
-            person.visitors.add(str(row["visitor_name"]))
-            person.sites.add(str(row["site_name"]))
-            person.hosts.add(str(row["host_name"]))
+            person.visitors.add(identity_key(str(row["visitor_name"])))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.hosts.add(identity_key(str(row["host_name"])))
             person.latest_id = str(row["induction_id"])
             person.latest_state = state
             person.latest_date = day

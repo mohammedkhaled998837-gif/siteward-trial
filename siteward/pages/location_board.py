@@ -26,6 +26,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -64,10 +65,11 @@ class LocationBoardMixin(BoardCommonMixin):
             "SELECT * FROM observations ORDER BY observed_date, id"
         ):
             name = str(row["location"] or "")
-            entry = locations.get(name)
+            key = identity_key(name)
+            entry = locations.get(key)
             if entry is None:
                 entry = _Location(name)
-                locations[name] = entry
+                locations[key] = entry
             if int(row["withdrawn"]):
                 withdrawn += 1
                 continue
@@ -77,8 +79,8 @@ class LocationBoardMixin(BoardCommonMixin):
                 continue
             entry.live += 1
             entry.sites.add(int(row["site_id"]))
-            entry.observers.add(str(row["observer"] or ""))
-            entry.severities.add(str(row["severity"] or ""))
+            entry.observers.add(identity_key(str(row["observer"] or "")))
+            entry.severities.add(identity_key(str(row["severity"] or "")))
             if asof is not None:
                 entry.latest = str(row["description"])
                 entry.latest_on = observed

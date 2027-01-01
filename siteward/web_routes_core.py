@@ -319,7 +319,8 @@ def core_routes(
         (
             (
                 r"^/inspections/(\d+)/(submit|return|recall-return|"
-                r"resubmit|withdraw-rework|spawned-actions)$"
+                r"resubmit|withdraw-rework|spawned-actions|"
+                r"correct-submitter)$"
             ),
             app.inspection_review,
             None,

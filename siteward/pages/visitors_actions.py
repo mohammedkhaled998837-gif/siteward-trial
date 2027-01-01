@@ -3,9 +3,6 @@ withdraw/restore and CSV export.  Split from visitors.py by job;
 VisitorsMixin inherits this.
 """
 
-import csv
-import io
-
 from .common import (
     MOMENT_FMT,
     Connection,
@@ -17,30 +14,31 @@ from .common import (
     moment,
     reason_actor_form,
 )
-from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
+from .visitors_actions_correct import VisitorsActionsCorrectMixin
+from .visitors_actions_correct import _status as _status
 
 _FMT = MOMENT_FMT
 _moment = moment
 
 
-def _status(entry: Row) -> str:
-    if entry["withdrawn"]:
-        return "withdrawn"
-    return "departed" if entry["departed_at"] else "on site"
-
-
-class VisitorsActionsMixin(ReasonErrorsMixin):
-    # VisitorsMixin provides these; declared for the type checker.
+class VisitorsActionsMixin(VisitorsActionsCorrectMixin):
     def _visitor(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
 
     def _visitor_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
 
-    def _already_on_site(
-        self, conn: Connection, site_id: str, person: str, exclude_pk: object = 0
+    def _overlapping_visit(
+        self,
+        conn: Connection,
+        person: str,
+        start_text: str,
+        end_text: str,
+        exclude_pk: object = 0,
     ) -> Row | None:
+        raise NotImplementedError
+
+    def lifecycle_error(self, site: Row | None, on_date: str, what: str) -> str:
         raise NotImplementedError
 
     # -- detail + actions -----------------------------------------------
@@ -90,33 +88,59 @@ class VisitorsActionsMixin(ReasonErrorsMixin):
                 "<input name='departed_at'>"
                 "<label>Recorded by</label><input name='actor'>"
                 "<button>Sign out</button></form>"
-                "<form method='post' class='card'>"
-                "<h2>Correct host / expected departure</h2>"
-                "<input type='hidden' name='form' value='correct'>"
-                "<label>Host</label>"
-                f"<input name='host' value='{esc(entry['host'])}'>"
-                "<label>Expected departure (YYYY-MM-DD HH:MM)</label>"
-                f"<input name='expected_departure' "
-                f"value='{esc(entry['expected_departure'])}'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Correct</button></form>"
+                + self._visitor_correct_form(entry)
                 + self._visitor_form(
                     "withdraw", "Withdraw entry", ("reason", "actor", "event_date")
                 )
             )
         else:
-            body += self._visitor_form(
-                "reopen", "Reopen sign-out", ("reason", "actor", "event_date")
-            ) + self._visitor_form(
-                "withdraw", "Withdraw entry", ("reason", "actor", "event_date")
+            body += (
+                self._visitor_correct_form(entry)
+                + self._visitor_form(
+                    "reopen", "Reopen sign-out", ("reason", "actor", "event_date")
+                )
+                + self._visitor_form(
+                    "withdraw", "Withdraw entry", ("reason", "actor", "event_date")
+                )
             )
         return self.html(f"{entry['entry_id']} — visitor entry", body)
 
     @staticmethod
     def _visitor_form(form: str, title: str, fields: tuple[str, ...]) -> str:
         return reason_actor_form(form, title, fields)
+
+    @staticmethod
+    def _visitor_correct_form(entry: Row) -> str:
+        return (
+            "<form method='post' class='card'>"
+            "<h2>Correct name / host / expected departure / entry time</h2>"
+            "<input type='hidden' name='form' value='correct'>"
+            "<label>Person name</label>"
+            f"<input name='person_name' value='{esc(entry['person_name'])}'>"
+            "<label>Entry time (YYYY-MM-DD HH:MM)</label>"
+            f"<input name='entry_at' value='{esc(entry['entry_at'])}'>"
+            "<label>Host</label>"
+            f"<input name='host' value='{esc(entry['host'])}'>"
+            "<label>Purpose / area</label>"
+            f"<input name='purpose' value='{esc(entry['purpose'])}'>"
+            "<label>Expected departure (YYYY-MM-DD HH:MM)</label>"
+            f"<input name='expected_departure' "
+            f"value='{esc(entry['expected_departure'])}'>"
+            "<label>Induction confirmed by</label>"
+            f"<input name='induction_by' value='{esc(entry['induction_by'])}'>"
+            + (
+                "<label>Departure time (YYYY-MM-DD HH:MM)</label>"
+                f"<input name='departed_at' value='{esc(entry['departed_at'])}'>"
+                "<label>Departure recorded by</label>"
+                f"<input name='departed_by' value='{esc(entry['departed_by'])}'>"
+                if entry["departed_at"]
+                else ""
+            )
+            + "<label>Reason</label><input name='reason'>"
+            "<label>Actor</label><input name='actor'>"
+            "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+            "<button>Correct</button></form>"
+        )
 
     def _visitor_refusal(self, entry: Row, errors: list[str]) -> Response:
         return self.html(
@@ -169,6 +193,22 @@ class VisitorsActionsMixin(ReasonErrorsMixin):
             errors.append(
                 f"departed_at '{departed_text}' is not a valid YYYY-MM-DD HH:MM moment."
             )
+        if departed is not None:
+            future = self.future_event_date_error(departed_text[:10], "departed_at")
+            if future:
+                errors.append(future)
+            # The departure is an actual event at the site, so the
+            # same site-life rule as recording the entry applies:
+            # a sign-out dated after the site closed (the visitor
+            # still on site at closure) is refused by name, and
+            # the entry stays on site until the actual last day
+            # is entered.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (entry["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, departed_text[:10], "visitor sign-out")
+            if problem:
+                errors.append(problem)
         entered = _moment(entry["entry_at"])
         if departed is not None and entered is not None and departed < entered:
             errors.append(
@@ -192,14 +232,30 @@ class VisitorsActionsMixin(ReasonErrorsMixin):
                 f"{entry['person_name']} has not signed out; there is "
                 "no sign-out to reopen."
             )
-        present = self._already_on_site(
-            conn, str(entry["site_id"]), entry["person_name"], entry["id"]
+        # Reopening puts the visitor back on site on the entered
+        # day, so the same site-life rule as signing out applies:
+        # a reopening dated after the site closed is refused by
+        # name and the recorded departure stands.
+        event_date = f.get("event_date", "").strip()
+        if event_date and self.valid_date(event_date):
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (entry["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, event_date, "visitor sign-out reopening"
+            )
+            if problem:
+                errors.append(problem)
+        present = self._overlapping_visit(
+            conn, entry["person_name"], entry["entry_at"], "", entry["id"]
         )
         if present is not None:
             errors.append(
-                f"{present['person_name']} is already on site under "
-                f"entry {present['entry_id']}; reopening this "
-                "sign-out would count one person twice."
+                f"{present['person_name']} is already on site at "
+                f"{present['site_name']} under entry "
+                f"{present['entry_id']} since {present['entry_at']}; "
+                "reopening this sign-out would put one person on "
+                "site at two sites at once and count them twice."
             )
         if errors:
             return self._visitor_refusal(entry, errors)
@@ -215,137 +271,3 @@ class VisitorsActionsMixin(ReasonErrorsMixin):
             (note, note, entry["id"]),
         )
         return self.redirect(f"/visitors/{entry['id']}")
-
-    def _visitor_correct(self, conn: Connection, entry: Row, f: Fields) -> Response:
-        host = f.get("host", "").strip()
-        expected_text = f.get("expected_departure", "").strip()
-        errors = self._reason_errors(f)
-        if entry["departed_at"]:
-            errors.append(
-                f"{entry['person_name']} already signed out at "
-                f"{entry['departed_at']}; reopen the sign-out before "
-                "correcting the expected departure."
-            )
-        if not host:
-            errors.append("host is empty; enter it — it is never filled in for you.")
-        expected = _moment(expected_text) if expected_text else None
-        if not expected_text:
-            errors.append(
-                "expected_departure is empty; enter it — it is never filled in for you."
-            )
-        elif expected is None:
-            errors.append(
-                f"expected_departure '{expected_text}' is not a valid "
-                "YYYY-MM-DD HH:MM moment."
-            )
-        entered = _moment(entry["entry_at"])
-        if expected is not None and entered is not None and expected <= entered:
-            errors.append(
-                f"expected_departure {expected_text} is not after "
-                f"entry_at {entry['entry_at']}."
-            )
-        if errors:
-            return self._visitor_refusal(entry, errors)
-        changes = []
-        if host != entry["host"]:
-            changes.append(f"host {entry['host']} -> {host}")
-        if expected_text != entry["expected_departure"]:
-            changes.append(
-                f"expected_departure {entry['expected_departure']} -> {expected_text}"
-            )
-        note = ("; ".join(changes) if changes else "no change") + (
-            f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
-        )
-        conn.execute(
-            "UPDATE visitor_entries SET host=?, expected_departure=?, "
-            "correction_note=CASE WHEN correction_note='' THEN ? "
-            "ELSE correction_note || ' ' || ? END WHERE id=?",
-            (host, expected_text, note, note, entry["id"]),
-        )
-        return self.redirect(f"/visitors/{entry['id']}")
-
-    def _visitor_withdraw(self, conn: Connection, entry: Row, f: Fields) -> Response:
-        errors = self._reason_errors(f)
-        if errors:
-            return self._visitor_refusal(entry, errors)
-        conn.execute(
-            "UPDATE visitor_entries SET withdrawn=1, withdraw_reason=? WHERE id=?",
-            (
-                (
-                    f"{f['reason'].strip()} ({f['actor'].strip()}, "
-                    f"{f['event_date'].strip()})"
-                ),
-                entry["id"],
-            ),
-        )
-        return self.redirect(f"/visitors/{entry['id']}")
-
-    def _visitor_restore(self, conn: Connection, entry: Row, f: Fields) -> Response:
-        errors = self._reason_errors(f)
-        if not entry["withdrawn"]:
-            errors.append(f"Entry {entry['entry_id']} is not withdrawn.")
-        if not entry["departed_at"]:
-            present = self._already_on_site(
-                conn, str(entry["site_id"]), entry["person_name"], entry["id"]
-            )
-            if present is not None:
-                errors.append(
-                    f"{present['person_name']} is already on site "
-                    f"under entry {present['entry_id']}; restoring "
-                    "this entry would count one person twice."
-                )
-        if errors:
-            return self._visitor_refusal(entry, errors)
-        conn.execute(
-            "UPDATE visitor_entries SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (entry["id"],),
-        )
-        return self.redirect(f"/visitors/{entry['id']}")
-
-    # -- export -----------------------------------------------------------
-    def visitors_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(
-            [
-                "entry_id",
-                "site",
-                "person_name",
-                "kind",
-                "company",
-                "host",
-                "purpose",
-                "entry_at",
-                "expected_departure",
-                "departed_at",
-                "departed_by",
-                "induction_confirmed_by",
-                "status",
-                "notes",
-            ]
-        )
-        for r in reversed(self._visitor_rows(conn)):
-            writer.writerow(
-                [
-                    csv_cell(v)
-                    for v in (
-                        r["entry_id"],
-                        r["site_name"],
-                        r["person_name"],
-                        r["kind"],
-                        r["company"],
-                        r["host"],
-                        r["purpose"],
-                        r["entry_at"],
-                        r["expected_departure"],
-                        r["departed_at"],
-                        r["departed_by"],
-                        r["induction_by"],
-                        _status(r),
-                        r["notes"],
-                    )
-                ]
-            )
-        return self.download("visitors.csv", out.getvalue())

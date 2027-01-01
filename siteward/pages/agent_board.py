@@ -32,6 +32,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -72,10 +73,10 @@ class AgentBoardMixin(BoardCommonMixin):
             "ORDER BY e.sampled_date, e.id"
         ):
             name = str(row["agent"])
-            agent = agents.get(name)
+            agent = agents.get(identity_key(name))
             if agent is None:
                 agent = _Agent(name)
-                agents[name] = agent
+                agents[identity_key(name)] = agent
             if asof is not None and str(row["sampled_date"]) > asof.isoformat():
                 agent.after += 1
                 continue
@@ -92,9 +93,9 @@ class AgentBoardMixin(BoardCommonMixin):
                 agent.at += 1
             else:
                 agent.under += 1
-            agent.samplers.add(str(row["sampled_by"]))
-            agent.sites.add(str(row["site_name"]))
-            agent.task_areas.add(str(row["task_area"]))
+            agent.samplers.add(identity_key(str(row["sampled_by"])))
+            agent.sites.add(identity_key(str(row["site_name"])))
+            agent.task_areas.add(identity_key(str(row["task_area"])))
             pct = _percent(row)
             if pct > agent.highest_pct:
                 agent.highest_pct = pct

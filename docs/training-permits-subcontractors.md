@@ -55,12 +55,23 @@ variations not sourced per state.
   withdrawing a record entered in error keeps it in history with
   reason. Import follows the six-bug rules (encoding choice, duplicate
   record_id rejected, empty required cell = line error, all errors at
-  once, 0 imported said plainly, delimiter shown).
+  once, 0 imported said plainly, delimiter shown). A record identical
+  to a standing one under a new record_id is refused naming the
+  standing record, so one training is never counted twice; a withdrawn
+  record does not block recording it again. Correcting a trainer name
+  is refused the same way when it would make the record identical to
+  another standing one. A mistyped training date is correctable on the
+  same form, still not after its expiry/review or trigger date and not
+  after the worker's company ended; a record in a retraining chain is
+  withdrawn and re-recorded instead, so the chain is rebuilt.
 - Permit issue checks the named workers' relevant records and refuses
   or warns by name (expired crane certificate on a lift is a refusal,
   fixture `permits-dirty.csv` line 7; trigger-due fall protection on
   hot work at height is a named warning the issuer must acknowledge —
-  owner policy, recorded).
+  owner policy, recorded). A permit starting before a named
+  worker's hire date is refused naming the worker and hire date on
+  both the screen and the CSV import; starting on the hire date
+  itself stands.
 
 ## 2. Hazardous-work permits
 
@@ -74,7 +85,10 @@ covers cancelled permits — so a confined-space permit that ends
 normally is stored as **cancelled_retained**, never plain closed,
 and the retention/annual-review list is built from that state.
 Cancelled-before-entry confined permits are cancelled_retained too,
-with the reason distinguishing them.
+with the reason distinguishing them. A draft permit that will not
+be issued is cancelled from the permits screen with its reason
+(confined-space drafts retained the same way); a draft cannot be
+closed, because it was never issued.
 Suspension/resumption are events on the open permit. Reopening a
 closed permit is refused; a new permit references the old. Correcting
 an issued permit creates a new version beside the original with
@@ -221,7 +235,9 @@ industry and must not be cited as the construction rule.
 - Subcontractor onboarding: company record with scope, named competent
   persons, training records for its workers (§1), permits issued to
   it (§2), hours + cases monthly. Removing a company with records is
-  refused; ending its engagement is a dated state, records retained.
+  refused; ending its engagement is a dated state, records retained,
+  and the end date cannot fall inside a standing hours period of
+  its workers (the period end binds, as at hours import).
   Correcting a worker's company re-attributes future hours only;
   past hours/cases move only by audited correction naming the effect
   on already-issued reports (superseded version, never silent).

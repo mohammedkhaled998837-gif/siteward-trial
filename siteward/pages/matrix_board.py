@@ -10,8 +10,9 @@ the Training matrix screen. The board is read at a date the
 manager enters; nothing is assumed or preselected. Per live
 topic it counts every worker current, expired, or missing at
 that date — a cell takes the latest active training record
-trained on or before the date, expiry is that date plus the
-entered interval, and no such record is missing, never
+trained on or before the date, expiry is the earlier of that
+date plus the entered interval and the record's card/OSHA
+expiry date, and no such record is missing, never
 current — with the coverage share in Decimal (undefined when
 there are no cells). A worker whose recorded hire date is
 after the entered date was not employed then and enters no
@@ -24,7 +25,7 @@ a requirement on the matrix screen moves the board.
 
 import csv
 import io
-from datetime import date, timedelta
+from datetime import date
 from typing import TypedDict
 from urllib.parse import quote
 
@@ -33,6 +34,7 @@ from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
+from .training_matrix import matrix_cell_expiry
 
 identity_key = importing.identity_key
 
@@ -83,9 +85,7 @@ class MatrixBoardMixin(BoardCommonMixin):
                 if rec is None:
                     counts["missing"] += 1
                     continue
-                expiry = date.fromisoformat(rec["training_date"]) + timedelta(
-                    days=int(req["interval_days"])
-                )
+                expiry = matrix_cell_expiry(rec, int(req["interval_days"]))
                 if expiry < asof:
                     counts["expired"] += 1
                     expired_cells.append(

@@ -3,10 +3,6 @@ withdraw/restore and CSV export.  Split from visitor_induction.py
 by job; VisitorInductionMixin inherits this.
 """
 
-import csv
-import io
-from datetime import date, timedelta
-
 from .common import (
     Connection,
     Fields,
@@ -15,58 +11,42 @@ from .common import (
     Row,
     esc,
     interval_days_errors,
-    interval_days_value,
 )
-from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
-
-FIELDS = (
-    "visitor_name",
-    "organisation",
-    "host_name",
-    "inductor",
-    "induction_date",
-    "topics",
-    "escort",
-    "acknowledgement",
-    "ack_date",
-    "ack_method",
-    "validity_days",
-    "notes",
+from .visitor_induction_correct import (
+    FIELDS,
+    VisitorInductionCorrectMixin,
+    identity_key,
+    record_status,
+    valid_through,
 )
 
-
-def valid_through(record: Row) -> str:
-    start = date.fromisoformat(record["induction_date"])
-    try:
-        return (start + timedelta(days=int(record["validity_days"]))).isoformat()
-    except OverflowError:
-        # Stored before the written-validity refusal: the record
-        # must still read so it can be corrected, not crash.
-        return "after 9999-12-31"
+__all__ = [
+    "FIELDS",
+    "VisitorInductionActionsMixin",
+    "identity_key",
+    "record_status",
+    "valid_through",
+]
 
 
-def record_status(record: Row, today: date) -> str:
-    if record["withdrawn"]:
-        return "withdrawn"
-    if record["acknowledgement"] != "acknowledged":
-        return "pending acknowledgement"
-    through = valid_through(record)
-    if through.startswith("after "):
-        return "acknowledged"
-    overdue = (today - date.fromisoformat(through)).days
-    if overdue > 0:
-        return f"expired {overdue} days ago"
-    return "acknowledged"
-
-
-class VisitorInductionActionsMixin(ReasonErrorsMixin):
+class VisitorInductionActionsMixin(VisitorInductionCorrectMixin):
     # VisitorInductionMixin provides these; declared for the checker.
     def _induction(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
 
     def _induction_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
+
+    def _induction_life_error(
+        self,
+        conn: Connection,
+        site_id: int,
+        day: str,
+        what: str = "visitor induction",
+    ) -> str:
+        """Refusal when an induction moment falls outside site life."""
+        site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
+        return self.lifecycle_error(site, day, what)
 
     @staticmethod
     def _induction_values(f: Fields) -> dict[str, str]:
@@ -157,20 +137,29 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
         visitor_name: str,
         exclude_pk: object = None,
     ) -> list[str]:
-        row = conn.execute(
-            "SELECT induction_id FROM visitor_inductions "
-            "WHERE site_id=? AND lower(visitor_name)=lower(?) "
-            "AND withdrawn=0 AND id IS NOT ?",
-            (site_id, visitor_name, exclude_pk),
-        ).fetchone()
-        if row:
-            return [
-                (
-                    f"{visitor_name} already has a live visitor "
-                    f"induction at this site ({row[0]}); correct that "
-                    "record or withdraw it first — nothing was stored."
-                )
-            ]
+        # One visitor has one live induction at a site, however
+        # the name is respelled: create, correct and restore all
+        # compare by identity, and a withdrawn record does not
+        # block re-recording.
+        for row in conn.execute(
+            "SELECT id, induction_id, visitor_name "
+            "FROM visitor_inductions "
+            "WHERE site_id=? AND withdrawn=0 ORDER BY id",
+            (site_id,),
+        ):
+            if row["id"] == exclude_pk:
+                continue
+            if identity_key(str(row["visitor_name"] or "")) == identity_key(
+                visitor_name
+            ):
+                return [
+                    (
+                        f"{visitor_name} already has a live visitor "
+                        f"induction at this site ({row['induction_id']}); "
+                        "correct that record or withdraw it first — "
+                        "nothing was stored."
+                    )
+                ]
         return []
 
     @staticmethod
@@ -232,7 +221,7 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
                 + self._induction_action_form("restore", "Restore record")
             )
         else:
-            body += self._induction_correct_form(record)
+            body += self._induction_correct_form(conn, record)
             body += self._induction_action_form("withdraw", "Withdraw record")
         return self.html(f"{record['induction_id']} — visitor induction", body)
 
@@ -249,8 +238,12 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
             f"<button>{title}</button></form>"
         )
 
-    def _induction_correct_form(self, record: Row) -> str:
-        inputs = ""
+    def _induction_correct_form(self, conn: Connection, record: Row) -> str:
+        inputs = (
+            "<label>site</label><select name='site_id'>"
+            + self.site_options(conn, record["site_id"])
+            + "</select>"
+        )
         for key in FIELDS:
             inputs += (
                 f"<label>{key}</label><input name='{key}' value='{esc(record[key])}'>"
@@ -265,148 +258,3 @@ class VisitorInductionActionsMixin(ReasonErrorsMixin):
             "placeholder='YYYY-MM-DD'>"
             "<button>Correct record</button></form>"
         )
-
-    def _induction_record_action(
-        self, conn: Connection, record: Row, f: Fields
-    ) -> Response:
-        form = f.get("form", "")
-        if form == "correct":
-            return self._induction_record_correct(conn, record, f)
-        if form in ("withdraw", "restore"):
-            return self._induction_record_withdraw(conn, record, f, form)
-        return self._induction_refusal(record, [f"form '{form}' is not known."])
-
-    def _induction_record_correct(
-        self, conn: Connection, record: Row, f: Fields
-    ) -> Response:
-        if record["withdrawn"]:
-            return self._induction_refusal(
-                record,
-                ["this record is withdrawn; restore it before correcting."],
-            )
-        values = self._induction_values(f)
-        errors = self._reason_errors(f) + self._induction_value_errors(values)
-        errors += self._induction_duplicate_errors(
-            conn, record["site_id"], values["visitor_name"], record["id"]
-        )
-        if errors:
-            return self._induction_refusal(record, errors)
-        changes = "; ".join(
-            f"{k} {record[k]} -> {values[k]}"
-            for k in FIELDS
-            if str(record[k]) != values[k]
-        )
-        note = self._induction_note(
-            record["correction_note"],
-            f"Corrected {f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}"
-            + (f" ({changes})" if changes else " (no field changed)"),
-        )
-        conn.execute(
-            "UPDATE visitor_inductions SET visitor_name=?, "
-            "organisation=?, host_name=?, inductor=?, "
-            "induction_date=?, topics=?, escort=?, "
-            "acknowledgement=?, ack_date=?, ack_method=?, "
-            "validity_days=?, notes=?, correction_note=? WHERE id=?",
-            (
-                values["visitor_name"],
-                values["organisation"],
-                values["host_name"],
-                values["inductor"],
-                values["induction_date"],
-                values["topics"],
-                values["escort"],
-                values["acknowledgement"],
-                values["ack_date"],
-                values["ack_method"],
-                interval_days_value(values["validity_days"]),
-                values["notes"],
-                note,
-                record["id"],
-            ),
-        )
-        conn.commit()
-        return self.redirect(f"/visitor-inductions/{record['id']}")
-
-    def _induction_record_withdraw(
-        self, conn: Connection, record: Row, f: Fields, form: str
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if form == "withdraw" and record["withdrawn"]:
-            errors.append("this record is already withdrawn.")
-        if form == "restore" and not record["withdrawn"]:
-            errors.append("this record is not withdrawn.")
-        if form == "restore" and record["withdrawn"]:
-            errors += self._induction_duplicate_errors(
-                conn, record["site_id"], record["visitor_name"], record["id"]
-            )
-        if errors:
-            return self._induction_refusal(record, errors)
-        note = self._induction_note(
-            record["correction_note"],
-            f"{'Withdrawn' if form == 'withdraw' else 'Restored'} "
-            f"{f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}",
-        )
-        if form == "withdraw":
-            conn.execute(
-                "UPDATE visitor_inductions SET withdrawn=1, "
-                "withdraw_reason=?, correction_note=? WHERE id=?",
-                (f["reason"].strip(), note, record["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE visitor_inductions SET withdrawn=0, "
-                "withdraw_reason='', correction_note=? WHERE id=?",
-                (note, record["id"]),
-            )
-        conn.commit()
-        return self.redirect(f"/visitor-inductions/{record['id']}")
-
-    # -- export -----------------------------------------------------------
-    def visitor_inductions_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        today = self.today_fn()
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(
-            [
-                "induction_id",
-                "site",
-                "visitor_name",
-                "organisation",
-                "host_name",
-                "inductor",
-                "induction_date",
-                "topics",
-                "escort",
-                "acknowledgement",
-                "ack_date",
-                "ack_method",
-                "validity_days",
-                "valid_through",
-                "status",
-            ]
-        )
-        for r in self._induction_rows(conn):
-            writer.writerow(
-                [
-                    csv_cell(r["induction_id"]),
-                    csv_cell(r["site_name"]),
-                    csv_cell(r["visitor_name"]),
-                    csv_cell(r["organisation"]),
-                    csv_cell(r["host_name"]),
-                    csv_cell(r["inductor"]),
-                    r["induction_date"],
-                    csv_cell(r["topics"]),
-                    r["escort"],
-                    r["acknowledgement"],
-                    r["ack_date"],
-                    csv_cell(r["ack_method"]),
-                    r["validity_days"],
-                    valid_through(r),
-                    record_status(r, today),
-                ]
-            )
-        return self.download("visitor-inductions.csv", out.getvalue())

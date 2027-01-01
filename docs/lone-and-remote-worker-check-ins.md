@@ -9,6 +9,13 @@ workers and tracks their expected check-ins.
   alone or remote — worker, site, date, start and end, location,
   task, the named contact who receives check-ins, and the check-in
   interval in minutes **you enter**; nothing is preselected.
+  Scheduling a shift after the worker's company's engagement
+  ended is refused naming the worker, company and ended date; a
+  shift on the ended date itself stands. Scheduling a shift
+  dated before the worker's hire date is likewise refused naming
+  the work date and hire date; a shift on the hire date itself
+  stands, and restoring a withdrawn shift dated before a
+  corrected hire date is refused the same way.
   Expected check-ins fall due one interval after the start and
   every interval after that, up to and including the end time. A
   slot is met by a check-in recorded after the previous due time
@@ -16,15 +23,45 @@ workers and tracks their expected check-ins.
   erase that slot, it can meet the next one. Enter an as-of moment
   and the screen lists met, **missed** (worker, location, due
   time, contact) and not-yet-due check-ins; slots after a recorded
-  safe return are not expected. Record each check-in with its time,
-  method and who took it, record the safe return, and withdraw or
+  safe return are not expected. A shift that ended before today
+  with missed check-ins and no safe return stays named on Today
+  (worker, site, location, contact, missed count and last due
+  time) until a check-in after the last missed due time accounts
+  for the worker or the safe return is recorded; the missed
+  slots stay in the register history. A contact name written
+  wrong is corrected from the shift screen with a reason; the
+  old spelling and reason stay named on the shift and the
+  missed slots do not move. Record each check-in with its time,
+  method and who took it, record the safe return (a return typed
+  before the last recorded check-in is refused naming both
+  moments; a return in the last check-in minute itself stands),
+  and withdraw or
   restore a shift with a reason, all from the screen. The same
-  worker, date and start scheduled twice, and the same check-in
-  moment recorded twice, are refused by name; restoring a
-  withdrawn shift over a live one for the same worker, date and
-  start is refused the same way. Export
+  worker, date and start scheduled twice (a start written with
+  seconds, 08:00:00, is the same start as 08:00), and the same
+  check-in moment recorded twice, are refused by name; a second
+  live lone shift overlapping the first for the same worker and
+  date is refused naming the standing shift and its hours (one
+  ending 12:00 and the next starting 12:00 only touch and both
+  stand), and restoring a withdrawn shift over a live
+  overlapping one is refused the same way. Restoring a shift dated outside
+  its site's life (for example after the site closed) is refused
+  naming the site and the closure date, and the shift stays
+  withdrawn; a standing check-in or safe return dated after the
+  site closed refuses the restore the same way, naming that
+  moment, so no check-in or return revives dated outside the
+  site's life. Restoring a shift dated after its worker's company
+  engagement ended is likewise refused naming the worker, company
+  and ended date, and the shift stays withdrawn until the
+  engagement is reopened. Export
   (`/lone-workers.csv?as_of=...`) writes one row per expected slot
-  with its status as of the moment you enter. The source is
+  with its status as of the moment you enter, and its
+  `correction_note` column names every contact correction
+  old to new with its reason, so a corrected contact never
+  reads as first recorded. Withdrawing and restoring a shift
+  stay named with their reasons and dates in the same history
+  on the shift screen and in the export, so a restored shift
+  never reads as if it was never withdrawn. The source is
   guidance, labelled as such: HSE lone-working guidance says to
   monitor lone workers and keep in touch, with pre-agreed
   intervals of regular contact and a reliable system to confirm
@@ -55,4 +92,7 @@ workers and tracks their expected check-ins.
   row per receiver with the moment in every row and
   formula-leading cells escaped. Same HSE guidance source as
   above; it sets no interval, so the board assumes no
-  receiver quota or share target.
+  receiver quota or share target. A receiver typed with
+different case or spacing is the same receiver, and a check-in
+taken by the named contact typed that way counts as taken by
+the named contact; the first recorded spelling stands.

@@ -19,6 +19,7 @@ the board.
 import csv
 import io
 
+from ..importing_common import identity_key
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -51,7 +52,7 @@ class SdsBoardMixin(PageMixin):
             " JOIN sites s ON s.id=c.site_id"
             " ORDER BY s.name, c.sds_accessible_at, c.product_identifier"
         ).fetchall()
-        points: dict[tuple[str, str], _Point] = {}
+        points: dict[tuple[int, str], _Point] = {}
         present = 0
         removed = 0
         for row in rows:
@@ -59,11 +60,13 @@ class SdsBoardMixin(PageMixin):
                 removed += 1
                 continue
             present += 1
-            key = (
-                str(row["site_name"]),
-                str(row["sds_accessible_at"] or "").strip(),
-            )
-            points.setdefault(key, _Point(*key)).add(row)
+            access = str(row["sds_accessible_at"] or "").strip()
+            key = (int(row["site_id"]), identity_key(access))
+            point = points.get(key)
+            if point is None:
+                point = _Point(str(row["site_name"]), access)
+                points[key] = point
+            point.add(row)
         return list(points.values()), present, removed
 
     def sds_board(

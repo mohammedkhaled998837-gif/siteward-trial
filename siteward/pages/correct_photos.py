@@ -77,7 +77,9 @@ class CorrectPhotosMixin(PageMixin):
                     ),
                 )
         conn.execute("DELETE FROM photos WHERE id=?", (photo_id,))
-        store.audit(conn, "photo", photo_id, "deleted", photo["filename"])
+        store.audit(
+            conn, "photo", photo_id, "deleted", photo["filename"], on=self.today_fn()
+        )
         if photo["action_id"]:
             return self.redirect(f"/actions/{photo['action_id']}")
         obs = conn.execute(

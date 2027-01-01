@@ -6,7 +6,9 @@ Hand calculation first (today 2027-03-15):
   not overdue.
 - AG-1 assured grounding, not fixed, interval 3 months,
   in service 2026-12-01, continuity pass 2026-12-10 ->
-  due 2027-03-10, overdue by 5 days.
+  continuity due 2027-03-10; correct attachment never
+  recorded, due from in-service 2027-03-01, so the item is
+  due 2027-03-01, overdue by 14 days.
 - AG-2 assured grounding, fixed not exposed, interval 6,
   in service 2026-09-20, never tested -> due 2027-03-20,
   never tested, interval within the 6-month cap.
@@ -15,9 +17,9 @@ Hand calculation first (today 2027-03-15):
   (E)(4)), in service 2027-03-01, fail 2027-03-02 with
   defect named -> do not use, due 2027-07-01.
 - Live 4, overdue 1, do-not-use 1, never tested 1.
-- Retest AG-1 pass 2027-03-15 -> due 2027-06-15,
-  overdue 0; withdraw that test -> overdue 1 again;
-  restore -> 0.
+- Retest AG-1 both kinds pass 2027-03-15 -> due
+  2027-06-15, overdue 0; withdraw the continuity retest ->
+  continuity due 2027-03-10 again, overdue 1; restore -> 0.
 - Correct GF-1 interval 1 -> 2 -> due 2027-04-15.
 - Withdraw AG-2 -> live 3, never tested 0; restore ->
   live 4, never tested 1.
@@ -54,7 +56,9 @@ class Gfci3031Tests(unittest.TestCase):
                 "ein_number": "123456789",
                 "size_code": "21",
                 "establishment_type": "1",
-                "opened_date": "2026-12-01",
+                # Opened before AG-2 entered service (2026-09-20);
+                # an item dated before opening is now refused.
+                "opened_date": "2026-09-01",
                 "expected_duration": "one_year_or_longer",
                 "log_arrangement": "own_log",
                 "is_establishment": "1",
@@ -165,19 +169,24 @@ class Gfci3031Tests(unittest.TestCase):
         self.assertIn("never tested: 1", body)
         self.assertIn("2027-03-15", body)
         self.assertIn("due today", body)
-        self.assertIn("overdue by 5 days", body)
+        self.assertIn("overdue by 14 days", body)
         self.assertIn("2027-03-20", body)
         self.assertIn("ground pin missing", body)
         self.assertIn("1926.404", body)
         self.assertIn("longer than the 3-month", body)
 
-        # Retest AG-1: overdue clears; withdraw brings it back.
+        # Retest AG-1 both required kinds: overdue clears;
+        # withdraw the continuity retest brings it back.
         self.record_test("AG-1", tested_date="2027-03-15", test_kind="continuity")
+        self.record_test(
+            "AG-1", tested_date="2027-03-15", test_kind="correct_attachment"
+        )
         body = self.get_ok("/gfci")
         self.assertIn("overdue tests: 0", body)
         self.assertIn("2027-06-15", body)
         test_pk = self.sql(
-            "SELECT MAX(id) FROM gfci_tests WHERE item_pk=?", (self.pk("AG-1"),)
+            "SELECT MAX(id) FROM gfci_tests WHERE item_pk=? AND test_kind='continuity'",
+            (self.pk("AG-1"),),
         )[0][0]
         self.post_ok(
             f"/gfci/{self.pk('AG-1')}",

@@ -13,6 +13,7 @@ import csv
 import io
 from typing import TYPE_CHECKING, cast
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
 from .fire_watch_actions import _moment
@@ -32,6 +33,15 @@ class FireWatchChecksMixin(PageMixin):
         def _reason_errors(self, f: Fields) -> list[str]:
             raise NotImplementedError
 
+        def _fw_site_life_error(
+            self,
+            conn: Connection,
+            site_name: str,
+            ended_text: str,
+            what: str = "fire watch",
+        ) -> str:
+            raise NotImplementedError
+
     def _fw_checks(self, conn: Connection, watch: Row) -> list[Row]:
         return cast(
             list[Row],
@@ -41,6 +51,31 @@ class FireWatchChecksMixin(PageMixin):
                 (watch["id"],),
             ).fetchall(),
         )
+
+    def _fw_standing_check(
+        self,
+        conn: Connection,
+        watch: Row,
+        at_text: str,
+        by: str,
+        exclude_id: object = None,
+    ) -> Row | None:
+        """The standing check for this moment and checker, if any.
+
+        The checker is compared by identity, so respelling the
+        name (case, extra spaces) is the same round, not a second
+        one; a withdrawn check does not block.
+        """
+        wanted = identity_key(by)
+        for row in self._fw_checks(conn, watch):
+            if (
+                not row["withdrawn"]
+                and row["checked_at"] == at_text
+                and identity_key(str(row["checked_by"])) == wanted
+                and row["id"] != (exclude_id or -1)
+            ):
+                return row
+        return None
 
     def _fw_checks_section(self, conn: Connection, watch: Row) -> str:
         checks = self._fw_checks(conn, watch)
@@ -155,6 +190,31 @@ class FireWatchChecksMixin(PageMixin):
             errors.append(
                 f"checked_at '{at_text}' is not a valid YYYY-MM-DD HH:MM moment."
             )
+        else:
+            future = self.future_event_date_error(at_text[:10], "checked_at")
+            if future:
+                errors.append(future)
+            # A timed check is a happened moment at the permit's
+            # site, like work ending and signing off: a check
+            # dated after the site closed (or before it opened)
+            # is refused naming the site and its closure or
+            # opening date; a check on the closure day stands.
+            life = self._fw_site_life_error(
+                conn, watch["site"], at_text, "fire watch check"
+            )
+            if life:
+                errors.append(life)
+        signed_off = _moment(watch["completed_at"]) if watch["completed_at"] else None
+        if at is not None and signed_off is not None and at > signed_off:
+            # Recording a check after sign-off is refused, so
+            # correcting one to after the sign-off moment is too;
+            # exactly at sign-off stands.
+            errors.append(
+                f"checked_at {at_text} is after the watch was "
+                f"signed off at {watch['completed_at']}; a check "
+                "after sign-off is not recorded, so nothing was "
+                "saved."
+            )
         ended = _moment(watch["work_ended_at"])
         if at is not None and ended is not None and at < ended:
             errors.append(
@@ -182,17 +242,12 @@ class FireWatchChecksMixin(PageMixin):
                 "and where, so nothing was saved."
             )
         if at is not None and by:
-            dup = conn.execute(
-                "SELECT id FROM fire_watch_checks WHERE fire_watch_id=? "
-                "AND checked_at=? AND lower(checked_by)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (watch["id"], at_text, by, exclude_id or -1),
-            ).fetchone()
+            dup = self._fw_standing_check(conn, watch, at_text, by, exclude_id)
             if dup is not None:
                 errors.append(
-                    f"A check at {at_text} by {by} is already recorded "
-                    "for this watch; correct that check instead of "
-                    "counting the round twice."
+                    f"A check at {at_text} by {dup['checked_by']} is "
+                    "already recorded for this watch; correct that "
+                    "check instead of counting the round twice."
                 )
         return errors, at_text, by, result, note
 
@@ -238,41 +293,83 @@ class FireWatchChecksMixin(PageMixin):
             errors.append(f"Check {check['checked_at']} is not withdrawn.")
         elif not restore and check["withdrawn"]:
             errors.append(f"Check {check['checked_at']} is already withdrawn.")
+        if restore and check is not None and watch["completed_at"]:
+            checked = _moment(str(check["checked_at"]))
+            signed_off = _moment(str(watch["completed_at"]))
+            if checked is not None and signed_off is not None and checked > signed_off:
+                errors.append(
+                    f"Restoring this check at {check['checked_at']} "
+                    "would stand a check after the watch was signed "
+                    f"off at {watch['completed_at']}; a check after "
+                    "sign-off is not recorded, so it stays withdrawn."
+                )
+        if restore and check is not None and check["withdrawn"]:
+            if str(check["checked_at"]) < str(watch["work_ended_at"]):
+                # The work end may have been corrected later
+                # while this check stood withdrawn; restoring
+                # would stand a check before work ended, the
+                # record recording refuses.
+                errors.append(
+                    f"Restoring this check at {check['checked_at']} "
+                    "would stand it before work ended "
+                    f"{watch['work_ended_at']}; a watch check "
+                    "belongs to the period after hot work, so it "
+                    "stays withdrawn."
+                )
+            # Restoring brings the check back live at its site,
+            # so the same site-life rule as recording it applies:
+            # a check dated after the site closed (withdrawn
+            # before closure, so closure was not blocked) stays
+            # withdrawn.
+            life = self._fw_site_life_error(
+                conn,
+                watch["site"],
+                str(check["checked_at"]),
+                "fire watch check",
+            )
+            if life:
+                errors.append(life)
         if restore and check is not None:
-            dup = conn.execute(
-                "SELECT id FROM fire_watch_checks WHERE fire_watch_id=? "
-                "AND checked_at=? AND lower(checked_by)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (
-                    watch["id"],
-                    check["checked_at"],
-                    check["checked_by"],
-                    check["id"],
-                ),
-            ).fetchone()
+            dup = self._fw_standing_check(
+                conn,
+                watch,
+                str(check["checked_at"]),
+                str(check["checked_by"]),
+                check["id"],
+            )
             if dup is not None:
                 errors.append(
                     "Restoring this check would count the same round "
-                    "twice; withdraw the standing one first."
+                    f"twice; the standing check by {dup['checked_by']} "
+                    "at "
+                    f"{dup['checked_at']} already records it, so "
+                    "withdraw that one first."
                 )
         if errors:
             return self._fw_refusal(watch, errors)
         assert check is not None
+        event = (
+            f"{'Restored' if restore else 'Withdrawn'} "
+            f"{f['event_date'].strip()} by {f['actor'].strip()}: "
+            f"{f['reason'].strip()}"
+        )
+        note = (check["correction_note"] + " " + event).strip()
         if restore:
             conn.execute(
                 "UPDATE fire_watch_checks SET withdrawn=0, "
-                "withdraw_reason='' WHERE id=?",
-                (check["id"],),
+                "withdraw_reason='', correction_note=? WHERE id=?",
+                (note, check["id"]),
             )
         else:
             conn.execute(
                 "UPDATE fire_watch_checks SET withdrawn=1, "
-                "withdraw_reason=? WHERE id=?",
+                "withdraw_reason=?, correction_note=? WHERE id=?",
                 (
                     (
                         f"{f['reason'].strip()} ({f['actor'].strip()}, "
                         f"{f['event_date'].strip()})"
                     ),
+                    note,
                     check["id"],
                 ),
             )
@@ -304,9 +401,20 @@ class FireWatchChecksMixin(PageMixin):
         ):
             if old != new:
                 changes.append(f"{label} {old} -> {new}")
+        if not changes:
+            return self._fw_refusal(
+                watch,
+                [
+                    (
+                        f"Check {at_text} by {by} already stands with "
+                        f"result {result}; a correction that changes "
+                        "nothing is not recorded, so nothing was stored."
+                    )
+                ],
+            )
         note_text = (
             f"Corrected {f['event_date'].strip()} by {f['actor'].strip()}: "
-            + ("; ".join(changes) if changes else "no field changed")
+            + "; ".join(changes)
             + f" — {f['reason'].strip()}"
         )
         prior = check["correction_note"]
@@ -346,6 +454,8 @@ class FireWatchChecksMixin(PageMixin):
                 "result",
                 "note",
                 "status",
+                "withdraw_reason",
+                "correction_note",
             ]
         )
         for c in self._fw_checks(conn, watch):
@@ -357,6 +467,8 @@ class FireWatchChecksMixin(PageMixin):
                     c["result"],
                     csv_cell(c["note"]),
                     "withdrawn" if c["withdrawn"] else "standing",
+                    csv_cell(c["withdraw_reason"]),
+                    csv_cell(c["correction_note"]),
                 ]
             )
         return self.download("fire-watch-checks.csv", buf.getvalue())

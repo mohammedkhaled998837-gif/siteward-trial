@@ -36,3 +36,7 @@ inspections across sites.
   sites, and the latest live inspection, with withdrawn, on
   withdrawn excavations, and after the date counted apart; no
   inspection quota or safe-rate target is assumed.
+  A competent person recorded with a respelled name (case or
+  spacing) is one person on the board, under the first
+  recorded spelling, and excavations and sites are counted
+  the same way.

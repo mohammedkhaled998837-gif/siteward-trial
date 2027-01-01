@@ -25,6 +25,7 @@ import io
 from datetime import datetime
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -57,10 +58,10 @@ class LockOwnerBoardMixin(BoardCommonMixin):
         after = 0
         for row in conn.execute("SELECT * FROM loto_entries ORDER BY applied_at, id"):
             name = str(row["applied_by"] or "")
-            entry = owners.get(name)
+            entry = owners.get(identity_key(name))
             if entry is None:
                 entry = _Owner(name)
-                owners[name] = entry
+                owners[identity_key(name)] = entry
             applied = _moment(row["applied_at"])
             if applied is None or applied > as_of:
                 after += 1
@@ -69,7 +70,7 @@ class LockOwnerBoardMixin(BoardCommonMixin):
                 withdrawn += 1
                 continue
             entry.live += 1
-            entry.equipment.add(str(row["equipment"]))
+            entry.equipment.add(identity_key(str(row["equipment"])))
             entry.sites.add(int(row["site_id"]))
             released = _moment(row["released_at"]) if row["released_at"] else None
             if released is not None and released <= as_of:
@@ -118,10 +119,14 @@ class LockOwnerBoardMixin(BoardCommonMixin):
             "board moves.</p>"
         )
         if as_of is None:
-            recorded = conn.execute(
-                "SELECT applied_by, COUNT(*) FROM loto_entries "
-                "GROUP BY applied_by ORDER BY applied_by"
-            ).fetchall()
+            counts: dict[str, tuple[str, int]] = {}
+            for (applied_by,) in conn.execute(
+                "SELECT applied_by FROM loto_entries ORDER BY applied_at, id"
+            ):
+                key = identity_key(str(applied_by or ""))
+                first, count = counts.get(key, (str(applied_by or ""), 0))
+                counts[key] = (first, count + 1)
+            recorded = list(counts.values())
             rows = "".join(
                 f"<tr><td>{esc(name) if name else 'not recorded'}</td>"
                 f"<td>{count} entries recorded</td></tr>"

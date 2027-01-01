@@ -18,6 +18,10 @@ from .common import (
     Row,
     _whole_photo,
 )
+from .correct_inspections import (
+    identical_live_observation,
+    identical_observation_error,
+)
 
 
 class InspectionDetailPostMixin(PageMixin):
@@ -129,6 +133,20 @@ class InspectionDetailPostMixin(PageMixin):
                 )
                 if problem:
                     obs_errors.append(problem)
+            if f.get("description", "").strip() and f.get("observed_date"):
+                clash = identical_live_observation(
+                    conn,
+                    inspection_id,
+                    {
+                        "description": f["description"].strip(),
+                        "observer": f.get("observer", "").strip(),
+                        "location": f.get("location", "").strip(),
+                        "severity": f.get("severity", "").strip(),
+                        "observed_date": f["observed_date"],
+                    },
+                )
+                if clash is not None:
+                    obs_errors.append(identical_observation_error(clash))
             if photo and not _whole_photo(photo[2]):
                 obs_errors.append(
                     f"'{photo[0]}' is not a JPEG or PNG photo. The "
@@ -174,6 +192,17 @@ class InspectionDetailPostMixin(PageMixin):
             # a done record by pressing Finish, and the site-life
             # check runs again in case the site changed meanwhile.
             finish_errors = []
+            if insp["status"] == "done":
+                # The page hides Finish once the round is done, but
+                # the door itself must refuse a second finish (double
+                # submit, stale page): the recorded finish stands and
+                # is never recorded twice in the audit history.
+                finish_errors.append(
+                    f"This round is already done (inspection_date "
+                    f"{insp['inspection_date']}, inspector "
+                    f"{insp['inspector']}); finishing it again records "
+                    "nothing twice. Nothing was saved."
+                )
             horizon = store.future_horizon_days(conn)
             if (
                 horizon is not None
@@ -211,6 +240,7 @@ class InspectionDetailPostMixin(PageMixin):
                 inspection_id,
                 "finished",
                 f"status {insp['status']} -> done",
+                on=self.today_fn(),
             )
             return self.redirect(f"/inspections/{inspection_id}"), error
         return None, error

@@ -21,6 +21,7 @@ import csv
 import io
 from datetime import datetime
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 from .drills_actions import csv_cell
 from .fire_watch_actions import _FMT, _moment
@@ -68,10 +69,10 @@ class FireWatchCheckerBoardMixin(PageMixin):
             "ORDER BY c.checked_at, c.id"
         ):
             name = str(row["checked_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _FireWatchChecker(name)
-                people[name] = person
+                people[identity_key(name)] = person
             checked = _moment(str(row["checked_at"]))
             if as_of is not None and (checked is None or checked > as_of):
                 person.after += 1
@@ -85,8 +86,8 @@ class FireWatchCheckerBoardMixin(PageMixin):
             person.live += 1
             if str(row["result"]) == "clear":
                 person.clear += 1
-            person.watches.add(str(row["permit_code"]))
-            person.sites.add(str(row["site_name"]))
+            person.watches.add(identity_key(str(row["permit_code"])))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.latest_permit = str(row["permit_code"])
             person.latest_result = str(row["result"])
             person.latest_at = str(row["checked_at"])

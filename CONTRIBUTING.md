@@ -6,7 +6,8 @@ never copy a number out of the program's own output.
 
 ## Checks
 
-Install the pinned tools, then run the same checks CI runs:
+CI's test job runs on Python 3.10, 3.11, 3.12 and 3.13. Install the
+pinned tools, then run the same checks that job runs:
 
 ```sh
 python -m pip install -r requirements.lock -r requirements-dev.lock
@@ -22,8 +23,16 @@ coverage report
 ```
 
 `pip-audit` needs Python 3.11 or newer; CI runs it on the 3.11-3.13
-legs and covers the same lockfiles there. The program itself supports
-Python 3.10-3.13.
+legs and covers the same lockfiles there. `coverage report` fails
+below the 85% floor set in `pyproject.toml`. That file declares
+Python 3.10 or newer; 3.10-3.13 are the versions CI tests.
+
+CI also runs a package job on Python 3.12: it installs the package
+into a clean virtual environment outside the repository
+(`pip install .`), starts it on 127.0.0.1:18761 with a temporary
+database, fetches the first page, and checks that the page says
+"Siteward". A change that breaks packaging or first start fails CI
+even when every check above passes.
 
 ## Rules that do not bend
 

@@ -22,6 +22,7 @@ or share.
 import csv
 import io
 
+from ..importing_common import identity_key
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -59,8 +60,9 @@ class LabelBoardMixin(PageMixin):
                 removed += 1
                 continue
             present += 1
-            key = (str(row["site_name"]), str(row["work_area"]))
-            areas.setdefault(key, _Area(*key)).add(row)
+            site, area = str(row["site_name"]), str(row["work_area"])
+            key = (identity_key(site), identity_key(area))
+            areas.setdefault(key, _Area(site, area)).add(row)
         return list(areas.values()), present, removed
 
     def label_board(

@@ -22,10 +22,10 @@ action on the action screens moves the board.
 
 import csv
 import io
-from collections import Counter
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -46,7 +46,7 @@ class _Site:
         self.withdrawn = 0
         self.oldest_overdue = ""
         self.next_due = ""
-        self.overdue_owners: Counter[str] = Counter()
+        self.overdue_owners: dict[str, tuple[str, int]] = {}
 
     @property
     def share(self) -> str:
@@ -96,7 +96,13 @@ class ActionBoardMixin(BoardCommonMixin):
                 site.overdue += 1
                 if not site.oldest_overdue or row["due_date"] < site.oldest_overdue:
                     site.oldest_overdue = row["due_date"]
-                site.overdue_owners[str(row["owner"])] += 1
+                # One owner respelled with different case or
+                # spacing is the same owner; the first recorded
+                # spelling stays the name shown.
+                owner = str(row["owner"])
+                key = identity_key(owner)
+                name, count = site.overdue_owners.get(key, (owner, 0))
+                site.overdue_owners[key] = (name, count + 1)
             elif row["due_date"] == asof.isoformat():
                 site.due_today += 1
             else:
@@ -202,7 +208,7 @@ class ActionBoardMixin(BoardCommonMixin):
                 state = "all closed"
             owners = ", ".join(
                 f"{esc(name)} ({count} overdue)"
-                for name, count in sorted(site.overdue_owners.items())
+                for name, count in sorted(site.overdue_owners.values())
             )
             if asof is None:
                 counts = f"{site.counted} counted"
@@ -266,7 +272,7 @@ class ActionBoardMixin(BoardCommonMixin):
         for site in sites:
             owners = "; ".join(
                 f"{name} ({count})"
-                for name, count in sorted(site.overdue_owners.items())
+                for name, count in sorted(site.overdue_owners.values())
             )
             values: list[object] = [
                 asof.isoformat(),

@@ -18,6 +18,7 @@ check record through the same validation.
 
 from typing import cast
 
+from ..importing_common import identity_key
 from .boards_common import share as ready_percent
 from .common import Connection, Fields, Files, Response, Row, esc, interval_days_value
 from .fall_board_actions import CATEGORIES, FallBoardActionsMixin, board_state
@@ -173,22 +174,37 @@ class FallBoardMixin(FallBoardActionsMixin):
         errors = []
         if not area_id:
             errors.append("area_id is empty; enter it — it is never filled in for you.")
-        elif conn.execute(
-            "SELECT 1 FROM fall_areas WHERE lower(area_id)=lower(?)",
-            (area_id,),
-        ).fetchone():
-            errors.append(
-                f"area ID {area_id} is already on the board; record "
-                "its check instead — nothing was stored."
+        else:
+            # Compare by identity, not lower() alone, so a respelled
+            # area ID is the same area, never a second record
+            # splitting its check history.
+            standing = next(
+                (
+                    str(row["area_id"])
+                    for row in conn.execute(
+                        "SELECT area_id FROM fall_areas ORDER BY id"
+                    )
+                    if identity_key(str(row["area_id"])) == identity_key(area_id)
+                ),
+                None,
             )
+            if standing is not None:
+                errors.append(
+                    f"area ID {standing} is already on the board; record "
+                    "its check instead — nothing was stored."
+                )
         site = None
         if site_id.isdigit():
-            site = conn.execute(
-                "SELECT id, name FROM sites WHERE id=?", (site_id,)
-            ).fetchone()
+            site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         if site is None:
             errors.append("site_id is not chosen; choose the site.")
         errors += self._fall_area_value_errors(values)
+        if site is not None and self.valid_date(values["opened_date"]):
+            problem = self.lifecycle_error(
+                site, values["opened_date"], "fall-protection area"
+            )
+            if problem:
+                errors.append(problem)
         if site is not None and values["location"]:
             errors += self._fall_duplicate_location_errors(
                 conn, site["id"], values["location"]

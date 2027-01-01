@@ -6,6 +6,8 @@ runs the parts in order on one database, as the single test
 method did before the split.
 """
 
+from datetime import date
+
 ROSTER = (
     "employee_id,full_name,job_title,site,hire_date,date_of_birth,sex,"
     "employment_type,day_to_day_supervised\n"
@@ -445,13 +447,15 @@ class Week1629Part1Stage:
         self.assertIn("5000.00", body)
         self.assertNotIn("4545.45", body)
 
-        # Issue January (the issued report is a calendar month; the
+        # Issue January once it has ended (the issued report is a calendar month; the
         # week is its only data, so the snapshot carries the same
         # account: 40h, 1 case, 5000.00).
+        self.today = date(2027, 2, 1)
         self.post_ok(
             "/reports/issue",
             {"start": "2027-01-01", "end": "2027-01-31", "reason": ""},
         )
+        self.today = date(2027, 1, 11)
         status, _h, body = self.c.request("GET", "/reports/issued/1")
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("5000.00", body)

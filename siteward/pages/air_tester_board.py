@@ -31,6 +31,7 @@ from collections.abc import Callable
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row
 from .drills_actions import csv_cell
 from .grouped_board_common import (
@@ -49,7 +50,8 @@ class _AirTester(ReadingGroup):
         self.substances: set[str] = set()
 
     def record(self, row: Row, latest: Callable[[Row], str]) -> None:
-        self.substances.add(str(row["substance"]))
+        # A substance respelled is the same substance, counted once.
+        self.substances.add(identity_key(str(row["substance"])))
         super().record(row, latest)
 
 

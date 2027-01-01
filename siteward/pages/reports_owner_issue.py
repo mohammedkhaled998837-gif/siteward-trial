@@ -77,6 +77,35 @@ class ReportsOwnerIssueMixin(ReportsBaseMixin):
                 f"({today}); data cannot be cut off in the future. "
                 "Nothing was saved."
             )
+        if start is not None and cutoff and self.valid_date(cutoff) and cutoff < start:
+            errors.append(
+                f"The data cutoff date {cutoff} is before the month "
+                f"begins ({start}); it cannot cover any data in "
+                "this month. Nothing was saved."
+            )
+        # The frozen payload covers the whole month, so the cutoff
+        # named on the issued face must cover that data: the month
+        # end for a finished month, today for a month still
+        # running. A cutoff inside the month would freeze cases
+        # recorded after it under a face saying data stopped
+        # before them.
+        if (
+            start is not None
+            and end is not None
+            and cutoff
+            and self.valid_date(cutoff)
+            and start <= today
+        ):
+            covers = min(end, today)
+            if cutoff < covers:
+                errors.append(
+                    f"The data cutoff date {cutoff} does not cover "
+                    f"the figures being frozen, which run to "
+                    f"{covers} (month {start} to {end}, today is "
+                    f"{today}); enter a cutoff on or after {covers} "
+                    "so the issued report does not name a cutoff "
+                    "before data inside it. Nothing was saved."
+                )
         # The two choices are read as typed: stripping first would
         # trim a whitespace control character (VT/FF/NEL) around
         # "yes"/"text" into a clean choice never typed, and an
@@ -173,5 +202,6 @@ class ReportsOwnerIssueMixin(ReportsBaseMixin):
                 if previous
                 else ""
             ),
+            on=self.today_fn(),
         )
         return self.redirect(f"/reports/owner/issued/{cur.lastrowid}")

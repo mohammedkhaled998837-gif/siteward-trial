@@ -38,6 +38,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .committee import _csv_cell
@@ -88,10 +89,13 @@ class LiftDirectorBoardMixin(BoardCommonMixin):
         day = asof.isoformat()
         for plan in rows:
             name = str(plan["approved_by"])
-            director = directors.get(name)
+            # One director respelled (case/spacing) is one board
+            # row, named as first recorded; never two splitting
+            # the counts.
+            director = directors.get(identity_key(name))
             if director is None:
                 director = _Director(name)
-                directors[name] = director
+                directors[identity_key(name)] = director
             if plan["approved_date"] > day:
                 director.after += 1
                 continue
@@ -108,9 +112,9 @@ class LiftDirectorBoardMixin(BoardCommonMixin):
                 director.critical += 1
             if lift_ratio(plan) > Decimal(75):
                 director.above += 1
-            director.cranes.add(str(plan["crane"]))
+            director.cranes.add(identity_key(str(plan["crane"])))
             director.sites.add(int(plan["site_id"]))
-            director.operators.add(str(plan["operator"]))
+            director.operators.add(identity_key(str(plan["operator"])))
             pct = lift_percent(plan)
             if pct > director.highest_pct:
                 director.highest_pct = pct

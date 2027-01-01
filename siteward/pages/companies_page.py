@@ -229,6 +229,7 @@ class CompaniesPageMixin(PageMixin):
                 f"{name} ({kind}) contact "
                 f"{f.get('contact', '').strip() or '(none)'} "
                 f"scope {f.get('scope', '').strip() or '(none)'}",
+                on=self.today_fn(),
             )
             return self.redirect("/companies")
         return self.html("Companies", self._companies_body(conn, q))

@@ -3,53 +3,146 @@ restore and CSV export.  Split from fire_watch.py by job;
 FireWatchMixin inherits this.
 """
 
-import csv
-import io
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .common import MOMENT_FMT, Connection, Fields, Files, Response, Row, esc, moment
-from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
+from ..importing_common import identity_key
+from .common import (
+    MOMENT_FMT,
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    esc,
+    moment,
+    parse_moment,
+)
+from .fire_watch_finish import FireWatchFinishMixin, _status, _until, _until_text
+
+__all__ = ["FireWatchActionsMixin", "_status", "_until", "_until_text"]
 
 _FMT = MOMENT_FMT
 _moment = moment
 
 
-def _until(watch: Row) -> datetime | None:
-    ended = _moment(watch["work_ended_at"])
-    if ended is None:
-        return None
-    try:
-        return ended + timedelta(minutes=int(watch["watch_minutes"]))
-    except OverflowError:
-        return None
-
-
-def _until_text(watch: Row) -> str:
-    until = _until(watch)
-    if until is not None:
-        return until.strftime(_FMT)
-    if _moment(watch["work_ended_at"]) is not None:
-        # Work ended plus the entered minutes lands past the last
-        # enterable moment; name it instead of failing.
-        return "after 9999-12-31 23:59"
-    return ""
-
-
-def _status(watch: Row) -> str:
-    if watch["withdrawn"]:
-        return "withdrawn"
-    return "completed" if watch["completed_at"] else "watching"
-
-
-class FireWatchActionsMixin(ReasonErrorsMixin):
+class FireWatchActionsMixin(FireWatchFinishMixin):
     # FireWatchMixin provides these; declared for the type checker.
     def _fire_watch(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
 
     def _fire_watch_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
+
+    def lifecycle_error(self, site: Row | None, on_date: str, what: str) -> str:
+        raise NotImplementedError
+
+    def _fw_site_life_error(
+        self,
+        conn: Connection,
+        site_name: str,
+        ended_text: str,
+        what: str = "fire watch",
+    ) -> str:
+        """Refusal when a watch moment falls outside the site's life.
+
+        Permits name their site in text, so resolve it by identity
+        like the permit doors do; a respelled site is the same site.
+        """
+        site = next(
+            (
+                row
+                for row in conn.execute("SELECT * FROM sites")
+                if identity_key(row["name"]) == identity_key(site_name)
+            ),
+            None,
+        )
+        return self.lifecycle_error(site, ended_text[:10], what)
+
+    def _fw_before_permit_error(
+        self, conn: Connection, permit_pk: object, permit_id: str, ended_text: str
+    ) -> str:
+        """Refusal when work ended before the hot-work permit starts.
+
+        The watch covers the period after hot work under that
+        permit, so a work end earlier than the permit start (the
+        usual yesterday typo) never stands; the start minute
+        itself stands.
+        """
+        row = conn.execute(
+            "SELECT starts_at FROM permits WHERE id=?", (permit_pk,)
+        ).fetchone()
+        if row is None:
+            return ""
+        starts = parse_moment(str(row["starts_at"]))
+        ended = _moment(ended_text)
+        if starts is None or ended is None or ended >= starts:
+            return ""
+        return (
+            f"work_ended_at {ended_text} is before permit {permit_id} "
+            f"starts {starts.strftime(_FMT)}; the fire watch covers "
+            "hot work under that permit, so check the permit and "
+            "the moment work ended — nothing was saved."
+        )
+
+    def _fw_two_sites_error(
+        self,
+        conn: Connection,
+        watcher: str,
+        site_name: str,
+        ended_text: str,
+        minutes: int,
+        exclude_id: object = 0,
+    ) -> str:
+        """Refusal when the watcher already keeps a standing watch
+        at another site over the same minutes.
+
+        A watch is the interval [work ended, work ended + watch
+        minutes). Adjacent hot-work areas at one site can share a
+        watcher, so a same-site overlap stands; a watcher cannot
+        be at two sites at once, so an overlapping standing watch
+        at a different site is named and nothing is saved. A
+        respelled watcher or site is the same person or site.
+        """
+        ended = _moment(ended_text)
+        if not watcher or ended is None or minutes <= 0:
+            return ""
+        try:
+            until = ended + timedelta(minutes=minutes)
+        except OverflowError:
+            until = datetime.max
+        for other in conn.execute(
+            "SELECT fw.id, fw.watcher, fw.work_ended_at, "
+            "fw.watch_minutes, p.permit_id, p.site FROM fire_watches fw "
+            "JOIN permits p ON p.id=fw.permit_pk "
+            "WHERE fw.withdrawn=0 ORDER BY fw.work_ended_at, fw.id"
+        ).fetchall():
+            if other["id"] == exclude_id:
+                continue
+            if identity_key(str(other["watcher"])) != identity_key(watcher):
+                continue
+            if identity_key(str(other["site"])) == identity_key(site_name):
+                continue
+            other_ended = _moment(str(other["work_ended_at"]))
+            if other_ended is None:
+                continue
+            try:
+                other_until = other_ended + timedelta(
+                    minutes=int(other["watch_minutes"])
+                )
+            except OverflowError:
+                other_until = datetime.max
+            if ended < other_until and other_ended < until:
+                return (
+                    f"{watcher} already keeps the fire watch for "
+                    f"permit {other['permit_id']} at {other['site']} "
+                    f"from {other_ended.strftime(_FMT)} to "
+                    f"{other_until.strftime(_FMT)}; one watcher "
+                    f"cannot keep a watch at {site_name} over the "
+                    "same minutes — name the watcher who was there, "
+                    "so nothing was saved."
+                )
+        return ""
 
     if TYPE_CHECKING:
 
@@ -116,27 +209,58 @@ class FireWatchActionsMixin(ReasonErrorsMixin):
                 "<input name='completed_at'>"
                 "<label>Completed by</label><input name='completed_by'>"
                 "<button>Sign off</button></form>"
-                "<form method='post' class='card'>"
-                "<h2>Correct watcher / work end / minutes</h2>"
-                "<input type='hidden' name='form' value='correct'>"
-                "<label>Watcher</label>"
-                f"<input name='watcher' value='{esc(watch['watcher'])}'>"
+                + self._fw_correct_form(watch)
+                + self._fw_form("withdraw", "Withdraw fire watch")
+            )
+        else:
+            body += self._fw_correct_form(watch) + self._fw_form(
+                "withdraw", "Withdraw fire watch"
+            )
+        body += self._fw_checks_section(conn, watch)
+        return self.html(f"Fire watch {watch['permit_id']}", body)
+
+    @staticmethod
+    def _fw_correct_form(watch: Row) -> str:
+        completed = bool(watch["completed_at"])
+        title = (
+            "Correct watcher / signer spelling"
+            if completed
+            else "Correct watcher / work end / minutes"
+        )
+        signer = (
+            "<label>Completed by</label>"
+            f"<input name='completed_by' value='{esc(watch['completed_by'])}'>"
+            if completed
+            else ""
+        )
+        timing = (
+            f"<input type='hidden' name='work_ended_at' "
+            f"value='{esc(watch['work_ended_at'])}'>"
+            f"<input type='hidden' name='watch_minutes' "
+            f"value='{esc(watch['watch_minutes'])}'>"
+            if completed
+            else (
                 "<label>Work ended at (YYYY-MM-DD HH:MM)</label>"
                 f"<input name='work_ended_at' "
                 f"value='{esc(watch['work_ended_at'])}'>"
                 "<label>Watch minutes (manager-entered)</label>"
                 f"<input name='watch_minutes' "
                 f"value='{esc(watch['watch_minutes'])}'>"
-                "<label>Reason</label><input name='reason'>"
-                "<label>Actor</label><input name='actor'>"
-                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
-                "<button>Correct</button></form>"
-                + self._fw_form("withdraw", "Withdraw fire watch")
             )
-        else:
-            body += self._fw_form("withdraw", "Withdraw fire watch")
-        body += self._fw_checks_section(conn, watch)
-        return self.html(f"Fire watch {watch['permit_id']}", body)
+        )
+        return (
+            "<form method='post' class='card'>"
+            f"<h2>{title}</h2>"
+            "<input type='hidden' name='form' value='correct'>"
+            "<label>Watcher</label>"
+            f"<input name='watcher' value='{esc(watch['watcher'])}'>"
+            + signer
+            + timing
+            + "<label>Reason</label><input name='reason'>"
+            "<label>Actor</label><input name='actor'>"
+            "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+            "<button>Correct</button></form>"
+        )
 
     @staticmethod
     def _fw_form(form: str, title: str) -> str:
@@ -193,214 +317,3 @@ class FireWatchActionsMixin(ReasonErrorsMixin):
         if form == "withdraw":
             return self._fw_withdraw(conn, watch, f)
         return self._fw_refusal(watch, [f"Unknown form '{form}'."])
-
-    def _fw_complete(self, conn: Connection, watch: Row, f: Fields) -> Response:
-        at_text = f.get("completed_at", "").strip()
-        by = f.get("completed_by", "").strip()
-        errors: list[str] = []
-        if watch["completed_at"]:
-            errors.append(
-                f"Fire watch for {watch['permit_id']} was already "
-                f"signed off at {watch['completed_at']} by "
-                f"{watch['completed_by']}."
-            )
-        at = _moment(at_text) if at_text else None
-        if not at_text:
-            errors.append(
-                "completed_at is empty; enter it — it is never filled in for you."
-            )
-        elif at is None:
-            errors.append(
-                f"completed_at '{at_text}' is not a valid YYYY-MM-DD HH:MM moment."
-            )
-        until = _until(watch)
-        if at is not None and until is None and _until_text(watch):
-            errors.append(
-                f"completed_at {at_text} is before the fire watch "
-                f"ends {_until_text(watch)} ({watch['watch_minutes']} "
-                f"minutes after work ended {watch['work_ended_at']}); "
-                "the watch is not complete yet, so nothing was saved."
-            )
-        if at is not None and until is not None and at < until:
-            errors.append(
-                f"completed_at {at_text} is before the fire watch "
-                f"ends {until.strftime(_FMT)} ({watch['watch_minutes']} "
-                f"minutes after work ended {watch['work_ended_at']}); "
-                "the watch is not complete yet, so nothing was saved."
-            )
-        if not by:
-            errors.append(
-                "completed_by is empty; enter it — it is never filled in for you."
-            )
-        latest = conn.execute(
-            "SELECT checked_at, result FROM fire_watch_checks "
-            "WHERE fire_watch_id=? AND withdrawn=0 "
-            "ORDER BY checked_at DESC, id DESC LIMIT 1",
-            (watch["id"],),
-        ).fetchone()
-        if latest is not None and latest["result"] == "smoke_or_fire":
-            errors.append(
-                f"The latest standing check at {latest['checked_at']} "
-                "found smoke or fire; record a later clear check (or "
-                "withdraw that check with a reason) before signing "
-                "the watch off, so nothing was saved."
-            )
-        if errors:
-            return self._fw_refusal(watch, errors)
-        conn.execute(
-            "UPDATE fire_watches SET completed_at=?, completed_by=? WHERE id=?",
-            (at_text, by, watch["id"]),
-        )
-        return self.redirect(f"/fire-watch/{watch['id']}")
-
-    def _fw_correct(self, conn: Connection, watch: Row, f: Fields) -> Response:
-        watcher = f.get("watcher", "").strip()
-        ended_text = f.get("work_ended_at", "").strip()
-        minutes_text = f.get("watch_minutes", "").strip()
-        errors = self._reason_errors(f)
-        if watch["completed_at"]:
-            errors.append(
-                f"Fire watch for {watch['permit_id']} is signed off; "
-                "a completed watch is not corrected — withdraw it "
-                "with a reason if it was logged in error."
-            )
-        if not watcher:
-            errors.append("watcher is empty; enter it — it is never filled in for you.")
-        if not ended_text:
-            errors.append(
-                "work_ended_at is empty; enter it — it is never filled in for you."
-            )
-        elif _moment(ended_text) is None:
-            errors.append(
-                f"work_ended_at '{ended_text}' is not a valid YYYY-MM-DD HH:MM moment."
-            )
-        minutes = self._fw_minutes(minutes_text, errors)
-        if errors:
-            return self._fw_refusal(watch, errors)
-        changes = []
-        if watcher != watch["watcher"]:
-            changes.append(f"watcher {watch['watcher']} -> {watcher}")
-        if ended_text != watch["work_ended_at"]:
-            changes.append(f"work_ended_at {watch['work_ended_at']} -> {ended_text}")
-        if minutes != int(watch["watch_minutes"]):
-            changes.append(f"watch_minutes {watch['watch_minutes']} -> {minutes}")
-        note = (
-            f"Corrected {f['event_date'].strip()} by {f['actor'].strip()}: "
-            + ("; ".join(changes) if changes else "no field changed")
-            + f" — {f['reason'].strip()}"
-        )
-        prior = watch["correction_note"]
-        conn.execute(
-            "UPDATE fire_watches SET watcher=?, work_ended_at=?, "
-            "watch_minutes=?, correction_note=? WHERE id=?",
-            (
-                watcher,
-                ended_text,
-                minutes,
-                (prior + " " + note).strip(),
-                watch["id"],
-            ),
-        )
-        return self.redirect(f"/fire-watch/{watch['id']}")
-
-    @staticmethod
-    def _fw_minutes(text: str, errors: list[str]) -> int:
-        if not text:
-            errors.append(
-                "watch_minutes is empty; the manager enters the watch "
-                "period — it is never filled in for you."
-            )
-            return 0
-        if not text.isascii() or not text.isdigit():
-            errors.append(
-                f"watch_minutes '{text}' is not a positive whole number "
-                "of minutes; enter the manager's watch period."
-            )
-            return 0
-        if len(text.lstrip("0")) > 7:
-            errors.append(
-                f"watch_minutes '{text}' is implausibly large; check "
-                "the manager-entered watch period."
-            )
-            return 0
-        if int(text) <= 0:
-            errors.append(
-                f"watch_minutes '{text}' is not a positive whole number "
-                "of minutes; enter the manager's watch period."
-            )
-            return 0
-        return int(text)
-
-    def _fw_withdraw(self, conn: Connection, watch: Row, f: Fields) -> Response:
-        errors = self._reason_errors(f)
-        if errors:
-            return self._fw_refusal(watch, errors)
-        conn.execute(
-            "UPDATE fire_watches SET withdrawn=1, withdraw_reason=? WHERE id=?",
-            (
-                (
-                    f"{f['reason'].strip()} ({f['actor'].strip()}, "
-                    f"{f['event_date'].strip()})"
-                ),
-                watch["id"],
-            ),
-        )
-        return self.redirect(f"/fire-watch/{watch['id']}")
-
-    def _fw_restore(self, conn: Connection, watch: Row, f: Fields) -> Response:
-        errors = self._reason_errors(f)
-        if not watch["withdrawn"]:
-            errors.append(f"Fire watch for {watch['permit_id']} is not withdrawn.")
-        standing = conn.execute(
-            "SELECT id FROM fire_watches WHERE permit_pk=? AND withdrawn=0 AND id<>?",
-            (watch["permit_pk"], watch["id"]),
-        ).fetchone()
-        if standing is not None:
-            errors.append(
-                f"Permit {watch['permit_id']} already has a standing "
-                "fire watch; restoring this one would count the watch "
-                "twice, so withdraw the other first."
-            )
-        if errors:
-            return self._fw_refusal(watch, errors)
-        conn.execute(
-            "UPDATE fire_watches SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (watch["id"],),
-        )
-        return self.redirect(f"/fire-watch/{watch['id']}")
-
-    def fire_watch_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        buf = io.StringIO()
-        writer = csv.writer(buf)
-        writer.writerow(
-            [
-                "permit_id",
-                "site",
-                "location",
-                "watcher",
-                "work_ended_at",
-                "watch_minutes",
-                "watch_until",
-                "status",
-                "completed_at",
-                "completed_by",
-            ]
-        )
-        for watch in self._fire_watch_rows(conn):
-            writer.writerow(
-                [
-                    csv_cell(watch["permit_id"]),
-                    csv_cell(watch["site"]),
-                    csv_cell(watch["location"]),
-                    csv_cell(watch["watcher"]),
-                    watch["work_ended_at"],
-                    watch["watch_minutes"],
-                    _until_text(watch),
-                    _status(watch),
-                    watch["completed_at"],
-                    csv_cell(watch["completed_by"]),
-                ]
-            )
-        return self.download("fire-watch.csv", buf.getvalue())

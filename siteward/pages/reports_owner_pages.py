@@ -322,5 +322,7 @@ class ReportsOwnerPagesMixin(ReportsOwnerIssueMixin):
             "WHERE id=? AND withdrawn=0",
             (reason, report_id),
         )
-        store.audit(conn, "issued report", report_id, "withdrawn", reason)
+        store.audit(
+            conn, "issued report", report_id, "withdrawn", reason, on=self.today_fn()
+        )
         return self.redirect(f"/reports/owner/issued/{report_id}")

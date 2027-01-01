@@ -24,7 +24,9 @@ Nothing is hidden behind a default. On first run, choose in **Settings**:
   it — but issued monthly/quarterly reports carry the name that
   issued them, so the manager is recorded by name. When the manager
   changes, record the handover in Settings (new name, effective
-  date, reason, and whether open actions they own move); issued
+  date, reason, and whether open actions they own move — an open
+  action is theirs however their name was typed on it, a case or
+  accent variant included); issued
   reports, certifications, and closed actions keep their original
   names, and nothing is renamed backwards. The handover form is the
   only way the manager changes — renaming in the general Settings

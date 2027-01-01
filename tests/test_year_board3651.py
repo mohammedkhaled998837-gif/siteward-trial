@@ -33,7 +33,7 @@ class YearBoard3651Tests(unittest.TestCase):
         os.close(fd)
         self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
         for name in ("Site A3651", "Site B3651", "Site C3651", "=D3651"):
-            self.post_ok("/sites", {"name": name, **SITE})
+            self.post_ok("/sites", {"name": name, **SITE, "opened_date": "2025-01-01"})
         self.summary(1, 2026, "<Boss3651>", "2027-01-15")
         self.summary(2, 2026, "", "")
         self.summary(3, 2025, "Old3651", "2026-01-15")

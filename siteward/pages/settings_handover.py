@@ -130,10 +130,18 @@ class SettingsHandoverMixin(PageMixin):
         store.set_setting(conn, "safety_manager_since", effective)
         moved = 0
         if reassign == "yes":
-            open_actions = conn.execute(
-                "SELECT id FROM actions WHERE status='open' AND owner=?",
-                (old_manager,),
-            ).fetchall()
+            # The outgoing manager owns an action however their
+            # name was typed on it: a case or accent variant is
+            # the same person here, as it is for the handover
+            # name itself above.
+            open_actions = [
+                action
+                for action in conn.execute(
+                    "SELECT id, owner FROM actions WHERE status='open'"
+                ).fetchall()
+                if importing.identity_key(action["owner"])
+                == importing.identity_key(old_manager)
+            ]
             for action in open_actions:
                 conn.execute(
                     "UPDATE actions SET owner=? WHERE id=?",
@@ -143,7 +151,8 @@ class SettingsHandoverMixin(PageMixin):
                     conn,
                     action["id"],
                     "reassigned at handover",
-                    f"owner {old_manager} -> {new_manager}",
+                    f"owner {action['owner']} -> {new_manager}",
+                    on=self.today_fn(),
                 )
             moved = len(open_actions)
         store.audit(
@@ -155,5 +164,6 @@ class SettingsHandoverMixin(PageMixin):
             f"reason: {reason}; open actions reassigned: {moved}. "
             "Issued reports and closed actions keep the name that "
             "issued/verified them.",
+            on=self.today_fn(),
         )
         return self.redirect("/settings?saved=1")

@@ -8,10 +8,11 @@ https://www.osha.gov/laws-regs/regulations/standardnumber/
 1926/1926.21); it sets no general validity period and no
 trainer quota, so none is assumed, each record's entered
 expiry/review or trigger date decides its state exactly as on
-the training screen, and each trainer is read as recorded, a
-blank one shown as not recorded and never merged into a
-person. The board is read at a date and alert horizon the
-manager enters; nothing is assumed or preselected. Per
+the training screen, and a trainer typed respelled
+(case or spacing) is the same trainer and counts once under
+the first recorded spelling, a blank one shown as not
+recorded and never merged into a person. The board is read
+at a date and alert horizon the manager enters; nothing is assumed or preselected. Per
 trainer it counts live records expired, trigger-due, expiring
 within the entered horizon, and current, the in-date share in
 Decimal (undefined when the trainer has no live record), the
@@ -30,6 +31,7 @@ from typing import cast
 from urllib.parse import quote
 
 from .. import rules
+from ..importing_common import identity_key
 from .board_common import TrainingBoardGroup, horizon_board_inputs, percent_share
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -52,7 +54,7 @@ class TrainerBoardMixin(PageMixin):
         ).fetchall()
         for row in rows:
             name = str(row["trainer_or_evaluator"])
-            trainer = trainers.setdefault(name, _Trainer(name))
+            trainer = trainers.setdefault(identity_key(name), _Trainer(name))
             if asof is not None and row["training_date"] > asof.isoformat():
                 after += 1
                 continue
@@ -63,8 +65,8 @@ class TrainerBoardMixin(PageMixin):
                 trainer.superseded += 1
                 continue
             trainer.live += 1
-            trainer.topics.add(str(row["topic"]))
-            trainer.workers.add(str(row["worker_id"]))
+            trainer.topics.add(identity_key(str(row["topic"])))
+            trainer.workers.add(identity_key(str(row["worker_id"])))
             if asof is None:
                 continue
             state = training_state(cast(Row, row), asof, horizon)

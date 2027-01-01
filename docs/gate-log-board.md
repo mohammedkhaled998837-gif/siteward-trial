@@ -10,8 +10,9 @@ for a day you choose.
   day, departures that day, people carried in from before,
   present that day, still on site at the end of the day with
   its Decimal share (undefined when nobody was present),
-  distinct people and companies, a per-site summary, and the
-  movements in time order. Withdrawn entries enter no count and
+  distinct people and companies (a person or company read as
+  the same however its case or spacing is written), a
+  per-site summary, and the movements in time order. Withdrawn entries enter no count and
   are named apart; entries after the chosen day are not
   counted. No federal rule sets a visitor log or a gate board;
   the record rests on

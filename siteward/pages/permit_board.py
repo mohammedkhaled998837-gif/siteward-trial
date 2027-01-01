@@ -85,7 +85,10 @@ class PermitBoardMixin(PageMixin):
                 f"<td>{esc(p['type'])}</td><td>{esc(p['site'])}</td>"
                 f"<td>{esc(p['location'])}</td>"
                 f"<td>{esc(p['starts_at'])} → {esc(p['ends_at'])}</td>"
-                f"<td>{esc(board_note(p, asof))}</td></tr>"
+                f"<td>{esc(board_note(p, asof))}"
+                f"<br>issued by {esc(p['issued_by'])}"
+                + (f"<br>controls: {esc(p['controls'])}" if p["controls"] else "")
+                + "</td></tr>"
             )
         body = (
             "<h1>Permit board</h1>"
@@ -133,6 +136,9 @@ class PermitBoardMixin(PageMixin):
                 "board_state",
                 "board_note",
                 "asof",
+                "issued_by",
+                "controls",
+                "correction_note",
             ]
         )
         for p in self._board_rows(conn):
@@ -150,6 +156,9 @@ class PermitBoardMixin(PageMixin):
                         board_state(p, asof),
                         board_note(p, asof),
                         asof.isoformat(),
+                        p["issued_by"],
+                        p["controls"],
+                        p["correction_note"],
                     )
                 ]
             )

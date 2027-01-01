@@ -247,6 +247,7 @@ class PlanViewMixin(PageMixin):
                 "<th>Inspection</th><th>Owner</th><th>Status</th>"
                 "<th>Act</th></tr>"
             )
+            history = self._plan_history(conn, [r["id"] for r in rows])
             for r in rows:
                 status = r["status"]
                 note = ""
@@ -261,6 +262,13 @@ class PlanViewMixin(PageMixin):
                     note = r["cancel_reason"]
                 if r["trigger"]:
                     note = (note + " trigger: " + r["trigger"]).strip()
+                if history.get(r["id"]):
+                    # Every verb was written to the audit log with
+                    # its reason; restoring clears the standing
+                    # cancel/completed fields, never that record,
+                    # so a restored occurrence still names what
+                    # happened to it and why.
+                    note = (note + " " + history[r["id"]]).strip()
                 moved = " moved to " + esc(r["display_due"]) if r["display_due"] else ""
                 body += (
                     f"<tr><td>{esc(r['due_date'])}"
@@ -293,6 +301,25 @@ class PlanViewMixin(PageMixin):
                 )
             body += "</table></div>"
         return self.html("Inspection plan", body)
+
+    def _plan_history(
+        self, conn: Connection, occurrence_ids: list[int]
+    ) -> dict[int, str]:
+        if not occurrence_ids:
+            return {}
+        marks = ",".join("?" for _ in occurrence_ids)
+        events = conn.execute(
+            "SELECT entity_id, event, detail FROM audit_log "
+            "WHERE entity='plan_occurrence' "
+            f"AND entity_id IN ({marks}) ORDER BY id",
+            [str(i) for i in occurrence_ids],
+        ).fetchall()
+        history: dict[int, list[str]] = {}
+        for e in events:
+            history.setdefault(int(e["entity_id"]), []).append(
+                f"{e['event']}: {e['detail']}"
+            )
+        return {k: "; ".join(v) for k, v in history.items()}
 
     def _plan_rows(self, conn: Connection, month: str) -> list[Row]:
         return conn.execute(

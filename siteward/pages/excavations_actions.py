@@ -4,111 +4,24 @@ CSV export. Split from excavations.py by job;
 ExcavationsMixin inherits this.
 """
 
-import csv
-import io
-from decimal import Decimal, InvalidOperation
-from typing import cast
+from decimal import Decimal
 
-from .common import Connection, Fields, Files, PageMixin, Response, Row
-from .drills_actions import csv_cell
-
-SYSTEMS = (
-    "sloping",
-    "benching",
-    "shoring",
-    "shielding",
-    "stable_rock",
-    "none_under_5ft",
+from ..importing_common import identity_key
+from .common import Connection, Fields, Response, Row
+from .excavations_helpers import SYSTEMS as SYSTEMS
+from .excavations_helpers import depth_errors as depth_errors
+from .excavations_helpers import (
+    duplicate_excavation_error as duplicate_excavation_error,
 )
+from .excavations_helpers import duplicate_live_excavation as duplicate_live_excavation
+from .excavations_helpers import excavation_flags as excavation_flags
+from .excavations_helpers import last_inspection as last_inspection
+from .excavations_helpers import standing_inspections as standing_inspections
+from .excavations_helpers import system_errors as system_errors
+from .excavations_inspection_actions import ExcavationsInspectionActionsMixin
 
 
-def depth_errors(value: str, system: str) -> list[str]:
-    """Depth as entered, and the 1926.652(a)(1) exception
-    boundary: no protective system only under 5 feet."""
-    if not value:
-        return [
-            (
-                "depth_feet is empty; enter the depth you measured "
-                "— it is never filled in for you."
-            )
-        ]
-    try:
-        depth = Decimal(value)
-    except InvalidOperation:
-        return [f"depth_feet '{value}' is not a number of feet."]
-    if not depth.is_finite() or depth <= 0 or len(value.replace(".", "")) > 18:
-        return [f"depth_feet '{value}' is not a positive depth in feet."]
-    if system == "none_under_5ft" and depth >= 5:
-        return [
-            (
-                f"depth_feet {value} with no protective system: "
-                "29 CFR 1926.652(a)(1) requires an adequate "
-                "protective system, and the exception in "
-                "1926.652(a)(1)(ii) covers only excavations less "
-                "than 5 feet deep where a competent person finds "
-                "no indication of a potential cave-in. Enter the "
-                "protective system in place."
-            )
-        ]
-    return []
-
-
-def system_errors(value: str) -> list[str]:
-    if not value:
-        return [
-            (
-                "protective_system is empty; choose the system in "
-                "place — none is preselected."
-            )
-        ]
-    if value not in SYSTEMS:
-        return [
-            (
-                f"protective_system '{value}' is not a protective "
-                "system; choose sloping, benching, shoring, "
-                "shielding, stable_rock or none_under_5ft."
-            )
-        ]
-    return []
-
-
-def standing_inspections(rows: list[Row]) -> list[Row]:
-    return [r for r in rows if not r["withdrawn"]]
-
-
-def last_inspection(rows: list[Row]) -> Row | None:
-    standing = standing_inspections(rows)
-    if not standing:
-        return None
-    return max(standing, key=lambda r: (r["inspected_date"], r["id"]))
-
-
-def excavation_flags(
-    excavation: Row, inspections: list[Row], today: str
-) -> dict[str, object]:
-    """Live/withdrawn, inspected today, do-not-enter and
-    never-inspected for one excavation, from its standing
-    inspections only. A hazard finding stands until a later
-    safe inspection (1926.651(k)(2))."""
-    live = not excavation["withdrawn"]
-    last = last_inspection(inspections)
-    opened = str(excavation["opened_date"])
-    inspected_today = bool(
-        live and last is not None and last["inspected_date"] == today
-    )
-    return {
-        "live": live,
-        "last": last,
-        "inspected_today": inspected_today,
-        "not_today": bool(live and opened <= today and not inspected_today),
-        "do_not_enter": bool(
-            live and last is not None and last["result"] == "hazard_found"
-        ),
-        "never": bool(live and last is None),
-    }
-
-
-class ExcavationsActionsMixin(PageMixin):
+class ExcavationsActionsMixin(ExcavationsInspectionActionsMixin):
     # ExcavationsMixin provides these; declared for the checker.
     def _excavation_rows(self, conn: Connection) -> list[Row]:
         raise NotImplementedError
@@ -144,7 +57,46 @@ class ExcavationsActionsMixin(PageMixin):
             return self._excavation_inspect(conn, excavation, f)
         if form == "correct":
             return self._excavation_correct(conn, excavation, f)
+        if form == "correct_inspection_competent":
+            return self._inspection_correct_competent(conn, excavation, f)
         return self._excavation_refusal(excavation, [f"Unknown form '{form}'."])
+
+    def _identical_standing_inspection_error(
+        self,
+        conn: Connection,
+        excavation: Row,
+        values: dict[str, str],
+        exclude_id: int = 0,
+    ) -> str | None:
+        """Refusal naming a standing inspection identical to the
+        one being recorded, corrected into or restored, else
+        None. A withdrawn inspection does not block."""
+        for other in conn.execute(
+            "SELECT * FROM excavation_inspections "
+            "WHERE excavation_pk=? AND inspected_date=? "
+            "AND withdrawn=0 AND id<>? ORDER BY id",
+            (excavation["id"], values["inspected_date"], exclude_id),
+        ):
+            if all(
+                identity_key(str(other[k] or "")) == identity_key(values[k])
+                for k in (
+                    "competent_person",
+                    "result",
+                    "findings",
+                    "precautions",
+                    "notes",
+                )
+            ):
+                return (
+                    f"This inspection is already recorded for "
+                    f"{excavation['excavation_id']} on "
+                    f"{other['inspected_date']} by "
+                    f"{other['competent_person']} with the same "
+                    f"result, findings, precautions and notes; "
+                    f"the same inspection is never recorded "
+                    f"twice. Nothing was saved."
+                )
+        return None
 
     def _excavation_inspect(
         self, conn: Connection, excavation: Row, f: Fields, back: str = ""
@@ -183,6 +135,15 @@ class ExcavationsActionsMixin(PageMixin):
         )
         if future:
             errors.append(future)
+        if self.valid_date(values["inspected_date"]):
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (excavation["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["inspected_date"], "excavation inspection"
+            )
+            if problem:
+                errors.append(problem)
         if values["result"] and values["result"] not in (
             "safe_to_enter",
             "hazard_found",
@@ -198,6 +159,15 @@ class ExcavationsActionsMixin(PageMixin):
                 "hazardous atmosphere or other hazardous "
                 "condition (1926.651(k)(2))."
             )
+        if not errors:
+            # The identical standing inspection resubmitted is
+            # the same daily inspection entered twice: it would
+            # double the standing-inspection count.
+            duplicate = self._identical_standing_inspection_error(
+                conn, excavation, values
+            )
+            if duplicate:
+                errors.append(duplicate)
         if errors:
             return self._excavation_refusal(excavation, errors, back)
         conn.execute(
@@ -216,56 +186,6 @@ class ExcavationsActionsMixin(PageMixin):
         )
         return self.redirect(back or f"/excavations/{excavation['id']}")
 
-    def _inspection_withdraw(
-        self, conn: Connection, excavation: Row, f: Fields, form: str
-    ) -> Response:
-        reason, actor, event_date, errors = self._withdraw_fields(f)
-        inspection_id = f.get("inspection_id", "").strip()
-        if not inspection_id:
-            errors.insert(
-                0,
-                "inspection_id is empty; enter it — it is never filled in for you.",
-            )
-        inspection = None
-        if (
-            inspection_id.isascii()
-            and inspection_id.isdigit()
-            and len(inspection_id) <= 18
-        ):
-            inspection = cast(
-                Row | None,
-                conn.execute(
-                    "SELECT * FROM excavation_inspections "
-                    "WHERE id=? AND excavation_pk=?",
-                    (int(inspection_id), excavation["id"]),
-                ).fetchone(),
-            )
-        if inspection_id and inspection is None:
-            errors.append(
-                f"inspection_id '{inspection_id}' is not an "
-                "inspection of this excavation."
-            )
-        if inspection is not None:
-            if form == "withdraw_inspection" and inspection["withdrawn"]:
-                errors.append("That inspection is already withdrawn.")
-            if form == "restore_inspection" and not inspection["withdrawn"]:
-                errors.append("That inspection is standing, not withdrawn.")
-        if errors or inspection is None:
-            return self._excavation_refusal(excavation, errors)
-        if form == "withdraw_inspection":
-            conn.execute(
-                "UPDATE excavation_inspections SET withdrawn=1, "
-                "withdraw_reason=? WHERE id=?",
-                (f"{reason} (by {actor} on {event_date})", inspection["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE excavation_inspections SET withdrawn=0, "
-                "withdraw_reason='' WHERE id=?",
-                (inspection["id"],),
-            )
-        return self.redirect(f"/excavations/{excavation['id']}")
-
     def _excavation_correct(
         self, conn: Connection, excavation: Row, f: Fields
     ) -> Response:
@@ -281,9 +201,19 @@ class ExcavationsActionsMixin(PageMixin):
                 "event_date",
             )
         }
+        # The opened date is entered on the create screen, so it is
+        # correctable here too: a mistyped date otherwise strands
+        # every inspection dated before it. A post without the field
+        # (an older form) keeps the recorded date; a blank one is an
+        # error, never filled in.
+        values["opened_date"] = (
+            f.get("opened_date", "").strip()
+            if "opened_date" in f
+            else str(excavation["opened_date"])
+        )
         errors = [
             f"{k} is empty; enter it — it is never filled in for you."
-            for k in ("location", "reason", "actor", "event_date")
+            for k in ("location", "reason", "actor", "event_date", "opened_date")
             if not values[k]
         ]
         errors += system_errors(values["protective_system"])
@@ -295,25 +225,93 @@ class ExcavationsActionsMixin(PageMixin):
         future = self.future_event_date_error(values["event_date"])
         if future:
             errors.append(future)
+        if values["opened_date"] and not self.valid_date(values["opened_date"]):
+            errors.append(
+                f"opened_date '{values['opened_date']}' is not a valid YYYY-MM-DD date."
+            )
+        elif values["opened_date"]:
+            future = self.future_event_date_error(values["opened_date"], "opened_date")
+            if future:
+                errors.append(future)
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (excavation["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, values["opened_date"], "excavation")
+            if problem:
+                errors.append(problem)
+            earliest = conn.execute(
+                "SELECT MIN(inspected_date) AS day FROM "
+                "excavation_inspections WHERE excavation_pk=? "
+                "AND withdrawn=0",
+                (excavation["id"],),
+            ).fetchone()
+            if (
+                earliest is not None
+                and earliest["day"]
+                and values["opened_date"] > str(earliest["day"])
+            ):
+                errors.append(
+                    f"opened_date {values['opened_date']} is after the "
+                    f"standing inspection on {earliest['day']}; an "
+                    "excavation cannot open after it was inspected — "
+                    "correct the inspection first, or withdraw it."
+                )
+        if (
+            not errors
+            and values["opened_date"] == str(excavation["opened_date"])
+            and values["location"] == str(excavation["location"])
+            and Decimal(values["depth_feet"]) == Decimal(str(excavation["depth_feet"]))
+            and values["protective_system"] == str(excavation["protective_system"])
+            and values["system_detail"] == str(excavation["system_detail"])
+        ):
+            errors.append(
+                f"Excavation {excavation['excavation_id']} already "
+                "stands with these values; a correction that "
+                "changes nothing is refused and no history row "
+                "is written."
+            )
+        if not errors:
+            other = duplicate_live_excavation(
+                conn,
+                site_id=int(excavation["site_id"]),
+                location=values["location"],
+                depth_feet=values["depth_feet"],
+                protective_system=values["protective_system"],
+                system_detail=values["system_detail"],
+                opened_date=values["opened_date"],
+                notes=str(excavation["notes"] or ""),
+                exclude_pk=int(excavation["id"]),
+            )
+            if other is not None:
+                errors.append(duplicate_excavation_error(other))
         if errors:
             return self._excavation_refusal(excavation, errors)
         note = (
+            (excavation["correction_note"] + "; ")
+            if excavation["correction_note"]
+            else ""
+        ) + (
+            f"location {excavation['location']} -> {values['location']}, "
             f"depth_feet {excavation['depth_feet']} -> "
             f"{values['depth_feet']}, protective_system "
             f"{excavation['protective_system']} -> "
-            f"{values['protective_system']} on "
+            f"{values['protective_system']}, system_detail "
+            f"{excavation['system_detail']} -> {values['system_detail']}, "
+            f"opened_date {excavation['opened_date']} -> "
+            f"{values['opened_date']} on "
             f"{values['event_date']} by {values['actor']}: "
             f"{values['reason']}"
         )
         conn.execute(
             "UPDATE excavations SET location=?, depth_feet=?, "
-            "protective_system=?, system_detail=?, "
+            "protective_system=?, system_detail=?, opened_date=?, "
             "correction_note=? WHERE id=?",
             (
                 values["location"],
                 values["depth_feet"],
                 values["protective_system"],
                 values["system_detail"],
+                values["opened_date"],
                 note,
                 excavation["id"],
             ),
@@ -333,80 +331,73 @@ class ExcavationsActionsMixin(PageMixin):
                 f"Excavation {excavation['excavation_id']} is live, "
                 "not withdrawn; there is nothing to restore."
             )
+        if form == "restore" and not errors:
+            other = duplicate_live_excavation(
+                conn,
+                site_id=int(excavation["site_id"]),
+                location=str(excavation["location"]),
+                depth_feet=str(excavation["depth_feet"]),
+                protective_system=str(excavation["protective_system"]),
+                system_detail=str(excavation["system_detail"] or ""),
+                opened_date=str(excavation["opened_date"]),
+                notes=str(excavation["notes"] or ""),
+                exclude_pk=int(excavation["id"]),
+            )
+            if other is not None:
+                errors.append(duplicate_excavation_error(other))
+            # Restoring brings the excavation back live at its
+            # site, so the same site-life rule as recording it
+            # applies: one opened after the site closed
+            # (withdrawn before closure, so closure was not
+            # blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (excavation["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, str(excavation["opened_date"]), "excavation"
+            )
+            if problem:
+                errors.append(problem)
+            # Restoring the excavation also revives its
+            # standing inspections, so each binds to the
+            # site's life like recording or restoring that
+            # inspection: one dated after the site closed
+            # (excavation withdrawn before closure, so closure
+            # was not blocked) stays out with the excavation.
+            for inspection in conn.execute(
+                "SELECT inspected_date FROM excavation_inspections "
+                "WHERE excavation_pk=? AND withdrawn=0 "
+                "ORDER BY inspected_date",
+                (excavation["id"],),
+            ):
+                problem = self.lifecycle_error(
+                    site,
+                    str(inspection["inspected_date"]),
+                    "excavation inspection",
+                )
+                if problem:
+                    errors.append(problem)
+                    break
         if errors:
             return self._excavation_refusal(excavation, errors)
+        verb = "withdrawn" if form == "withdraw" else "restored"
+        note = (
+            (excavation["correction_note"] + "; ")
+            if excavation["correction_note"]
+            else ""
+        ) + f"{verb}: {reason} (by {actor} on {event_date})"
         if form == "withdraw":
             conn.execute(
-                "UPDATE excavations SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} (by {actor} on {event_date})", excavation["id"]),
+                "UPDATE excavations SET withdrawn=1, withdraw_reason=?, "
+                "correction_note=? WHERE id=?",
+                (f"{reason} (by {actor} on {event_date})", note, excavation["id"]),
             )
         else:
             conn.execute(
-                "UPDATE excavations SET withdrawn=0, withdraw_reason='' WHERE id=?",
-                (excavation["id"],),
+                "UPDATE excavations SET withdrawn=0, withdraw_reason='', "
+                "correction_note=? WHERE id=?",
+                (note, excavation["id"]),
             )
         return self.redirect(f"/excavations/{excavation['id']}")
 
     # -- export ---------------------------------------------------------
-    def excavations_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        today = self.today_fn().isoformat()
-        inspections = self._inspections_by_excavation(conn)
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(
-            [
-                "excavation_id",
-                "site",
-                "location",
-                "depth_feet",
-                "protective_system",
-                "system_detail",
-                "opened_date",
-                "last_inspected",
-                "competent_person",
-                "last_result",
-                "findings",
-                "status",
-                "notes",
-            ]
-        )
-        for excavation in self._excavation_rows(conn):
-            flags = excavation_flags(
-                excavation,
-                inspections.get(int(excavation["id"]), []),
-                today,
-            )
-            last = cast(Row | None, flags["last"])
-            if not flags["live"]:
-                status = "withdrawn"
-            elif flags["do_not_enter"]:
-                status = "do-not-enter"
-            elif flags["never"]:
-                status = "never inspected"
-            elif flags["not_today"]:
-                status = "not inspected today"
-            else:
-                status = "inspected today"
-            writer.writerow(
-                [
-                    csv_cell(v)
-                    for v in (
-                        excavation["excavation_id"],
-                        excavation["site_name"],
-                        excavation["location"],
-                        excavation["depth_feet"],
-                        excavation["protective_system"],
-                        excavation["system_detail"],
-                        excavation["opened_date"],
-                        last["inspected_date"] if last is not None else "",
-                        last["competent_person"] if last is not None else "",
-                        last["result"] if last is not None else "",
-                        last["findings"] if last is not None else "",
-                        status,
-                        excavation["notes"],
-                    )
-                ]
-            )
-        return self.download("excavations.csv", out.getvalue())

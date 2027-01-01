@@ -3,29 +3,24 @@ restore findings and walks, and the CSV export.  Split from
 safety_walk.py by job; SafetyWalkMixin inherits this.
 """
 
-import csv
-import io
-from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from typing import cast
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, Response, Row
-from .drills_actions import csv_cell
 from .person_board_common import ReasonErrorsMixin
-
-FINDING_KEYS = (
-    "location",
-    "description",
-    "priority",
-    "owner",
-    "action_agreed",
-    "due_date",
+from .safety_finding_actions import (
+    FINDING_KEYS,
+    SafetyFindingActionsMixin,
+    finding_status,
 )
 
-
-def finding_status(finding: Row) -> str:
-    if finding["withdrawn"]:
-        return "withdrawn"
-    return "closed" if finding["closed_date"] else "open"
+__all__ = [
+    "FINDING_KEYS",
+    "SafetyWalkActionsMixin",
+    "closed_share",
+    "finding_status",
+]
 
 
 def closed_share(findings: list[Row]) -> str:
@@ -39,7 +34,7 @@ def closed_share(findings: list[Row]) -> str:
     return f"{pct}%"
 
 
-class SafetyWalkActionsMixin(ReasonErrorsMixin):
+class SafetyWalkActionsMixin(SafetyFindingActionsMixin, ReasonErrorsMixin):
     # SafetyWalkMixin provides these; declared for the checker.
     def _walk(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
@@ -73,6 +68,64 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
             + f"<p><a href='/safety-walk/{walk['id']}'>Back to walk</a></p>",
         )
 
+    @staticmethod
+    def _live_finding_clash(
+        conn: Connection, walk: Row, location: str, description: str, exclude: object
+    ) -> Row | None:
+        # One finding, one identity: a case/spacing respelling of
+        # the location and description is the same finding, never
+        # a second live one counted twice.
+        for row in conn.execute(
+            "SELECT finding_id, location, description FROM safety_findings "
+            "WHERE walk_id=? AND withdrawn=0 AND id<>?",
+            (walk["id"], exclude),
+        ):
+            if identity_key(row["location"]) == identity_key(location) and identity_key(
+                row["description"]
+            ) == identity_key(description):
+                return cast("Row", row)
+        return None
+
+    @staticmethod
+    def _identical_live_walk(
+        conn: Connection,
+        site_id: object,
+        walk_date: str,
+        walked_by: str,
+        area: str,
+        notes: str,
+        exclude_pk: object = 0,
+        exclude_walk_id: str = "",
+    ) -> Row | None:
+        # The identical live walk under another id is the same
+        # walk entered twice: it would double the live-walk
+        # count. Create, correct and restore all pass here; a
+        # withdrawn walk does not block re-recording.
+        for other in conn.execute(
+            "SELECT * FROM safety_walks WHERE site_id=? "
+            "AND walk_date=? AND withdrawn=0 AND id<>? ORDER BY id",
+            (site_id, walk_date, exclude_pk),
+        ):
+            if exclude_walk_id and identity_key(str(other["walk_id"])) == identity_key(
+                exclude_walk_id
+            ):
+                continue
+            if (
+                identity_key(str(other["walked_by"])) == identity_key(walked_by)
+                and identity_key(str(other["area"])) == identity_key(area)
+                and identity_key(str(other["notes"] or "")) == identity_key(notes)
+            ):
+                return cast("Row", other)
+        return None
+
+    @staticmethod
+    def _identical_walk_error(other: Row) -> str:
+        return (
+            f"This walk is already recorded as {other['walk_id']} "
+            "with the same site, date, walked by, area and notes; "
+            "the same walk is never recorded twice. Nothing was saved."
+        )
+
     def _finding_errors(
         self, conn: Connection, walk: Row, values: dict[str, str], exclude: object
     ) -> list[str]:
@@ -91,12 +144,9 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
                 "before the walk that found it."
             )
         if values["location"] and values["description"]:
-            clash = conn.execute(
-                "SELECT finding_id FROM safety_findings WHERE walk_id=? "
-                "AND lower(location)=lower(?) AND lower(description)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (walk["id"], values["location"], values["description"], exclude),
-            ).fetchone()
+            clash = self._live_finding_clash(
+                conn, walk, values["location"], values["description"], exclude
+            )
             if clash is not None:
                 errors.append(
                     f"{values['description']} at {values['location']} is "
@@ -120,12 +170,76 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
                 f"walk_date '{values['walk_date']}' is not a valid YYYY-MM-DD date."
             )
         errors += self._walk_future_error("walk_date", values["walk_date"])
-        if errors:
-            return self._walk_refusal(walk, errors)
+        if self.valid_date(values["walk_date"]) and (
+            values["walk_date"] != walk["walk_date"]
+        ):
+            # Same site-life rule as recording the walk: a
+            # corrected date before the site opened (or after it
+            # closed) back-fills a period the site was not in.
+            # An edit leaving the date alone at a since-closed
+            # site still records.
+            problem = self.lifecycle_error(
+                conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (walk["site_id"],)
+                ).fetchone(),
+                values["walk_date"],
+                "safety walk",
+            )
+            if problem:
+                errors.append(problem)
+        if self.valid_date(values["walk_date"]):
+            # Moving the walk later must not strand a live finding
+            # due or closed before the walk that found it; adding
+            # and closing already refuse those dates by name.
+            for finding in self._walk_findings(conn, walk["id"]):
+                if finding["withdrawn"]:
+                    continue
+                if finding["due_date"] < values["walk_date"]:
+                    errors.append(
+                        f"walk_date {values['walk_date']} is after "
+                        f"finding {finding['finding_id']} due_date "
+                        f"{finding['due_date']}; a finding cannot fall "
+                        "due before the walk that found it. Nothing "
+                        "was saved."
+                    )
+                if finding["closed_date"] and (
+                    finding["closed_date"] < values["walk_date"]
+                ):
+                    errors.append(
+                        f"walk_date {values['walk_date']} is after "
+                        f"finding {finding['finding_id']} closed_date "
+                        f"{finding['closed_date']}; a finding cannot be "
+                        "closed before the walk that found it. Nothing "
+                        "was saved."
+                    )
+        if (
+            self.valid_date(values["walk_date"])
+            and values["walked_by"]
+            and values["area"]
+        ):
+            clash = self._identical_live_walk(
+                conn,
+                walk["site_id"],
+                values["walk_date"],
+                values["walked_by"],
+                values["area"],
+                values["notes"],
+                exclude_pk=walk["id"],
+            )
+            if clash is not None:
+                errors.append(self._identical_walk_error(clash))
         changes = [
             f"{k} {walk[k]} -> {values[k]}" for k in keys if str(walk[k]) != values[k]
         ]
-        note = ("; ".join(changes) if changes else "no change") + (
+        if not changes and not errors:
+            errors.append(
+                f"Walk {walk['walk_id']} already stands with walked_by "
+                f"{values['walked_by']}, area {values['area']} on "
+                f"{values['walk_date']}; nothing changed."
+            )
+        if errors:
+            return self._walk_refusal(walk, errors)
+        note = "; ".join(changes) + (
             f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
         )
         conn.execute(
@@ -148,13 +262,21 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
             errors.append(f"Walk {walk['walk_id']} is already withdrawn.")
         if errors:
             return self._walk_refusal(walk, errors)
+        # The withdrawal rides the correction history too, so a
+        # restored walk does not read as never withdrawn.
+        note = (
+            f"withdrawn: {f['reason'].strip()} "
+            f"({f['actor'].strip()}, {f['event_date'].strip()})"
+        )
         conn.execute(
-            "UPDATE safety_walks SET withdrawn=1, withdraw_reason=? WHERE id=?",
+            "UPDATE safety_walks SET withdrawn=1, withdraw_reason=?, "
+            "correction_note=? WHERE id=?",
             (
                 (
                     f"{f['reason'].strip()} ({f['actor'].strip()}, "
                     f"{f['event_date'].strip()})"
                 ),
+                self._note(walk["correction_note"], note),
                 walk["id"],
             ),
         )
@@ -164,11 +286,57 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
         errors = self._reason_errors(f)
         if not walk["withdrawn"]:
             errors.append(f"Walk {walk['walk_id']} is not withdrawn.")
+        else:
+            clash = self._identical_live_walk(
+                conn,
+                walk["site_id"],
+                str(walk["walk_date"]),
+                str(walk["walked_by"]),
+                str(walk["area"]),
+                str(walk["notes"] or ""),
+                exclude_pk=walk["id"],
+            )
+            if clash is not None:
+                errors.append(self._identical_walk_error(clash))
+            # Restoring brings the walk back live at its site, so
+            # the same site-life rule as recording it applies: a
+            # walk dated after the site closed (withdrawn before
+            # closure, so closure was not blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (walk["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, str(walk["walk_date"]), "safety walk")
+            if problem:
+                errors.append(problem)
+            # Restoring the walk also revives its standing
+            # findings, so each live closure binds to the site's
+            # life like closing or restoring that finding does:
+            # a closure dated after the site closed (the walk
+            # withdrawn before closure, so closure was not
+            # blocked) stays out with the walk. A withdrawn
+            # finding binds nothing; its due date stays planned.
+            for finding in self._walk_findings(conn, walk["id"]):
+                if finding["withdrawn"] or not finding["closed_date"]:
+                    continue
+                problem = self.lifecycle_error(
+                    site, str(finding["closed_date"]), "safety finding closure"
+                )
+                if problem:
+                    errors.append(
+                        f"Finding {finding['finding_id']} closed "
+                        f"{finding['closed_date']}; {problem} The walk "
+                        "stays withdrawn."
+                    )
         if errors:
             return self._walk_refusal(walk, errors)
+        note = (
+            f"restored: {f['reason'].strip()} "
+            f"({f['actor'].strip()}, {f['event_date'].strip()})"
+        )
         conn.execute(
-            "UPDATE safety_walks SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (walk["id"],),
+            "UPDATE safety_walks SET withdrawn=0, withdraw_reason='', "
+            "correction_note=? WHERE id=?",
+            (self._note(walk["correction_note"], note), walk["id"]),
         )
         return self.redirect(f"/safety-walk/{walk['id']}")
 
@@ -195,8 +363,9 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
         if method != "POST":
             return self.redirect(f"/safety-walk/{walk['id']}")
         form = f.get("form", "")
-        if form == "restore":
-            return self._finding_restore(conn, walk, finding, f)
+        # Restoring a finding changes the walk's findings too: on a
+        # withdrawn walk it would stand live the moment the walk is
+        # restored, without being restored on a live walk.
         if walk["withdrawn"]:
             return self._walk_refusal(
                 walk,
@@ -208,6 +377,8 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
                     )
                 ],
             )
+        if form == "restore":
+            return self._finding_restore(conn, walk, finding, f)
         if finding["withdrawn"]:
             return self._walk_refusal(
                 walk,
@@ -255,6 +426,16 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
                 "before the walk that found it."
             )
         errors += self._walk_future_error("closed_date", closed)
+        if closed and self.valid_date(closed):
+            # Closing a finding is work done at the walk's site,
+            # so its closed_date binds to the site's life like the
+            # walk date itself; the due date stays planned.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (walk["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, closed, "safety finding closure")
+            if problem:
+                errors.append(problem)
         if errors:
             return self._walk_refusal(walk, errors)
         conn.execute(
@@ -264,193 +445,4 @@ class SafetyWalkActionsMixin(ReasonErrorsMixin):
         )
         return self.redirect(f"/safety-walk/{walk['id']}")
 
-    def _finding_reopen(
-        self, conn: Connection, walk: Row, finding: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if not finding["closed_date"]:
-            errors.append(f"Finding {finding['finding_id']} is not closed.")
-        if errors:
-            return self._walk_refusal(walk, errors)
-        note = (
-            f"reopened: was closed {finding['closed_date']} by "
-            f"{finding['closed_by']} ({finding['evidence']}) "
-            f"({f['reason'].strip()}, {f['actor'].strip()}, "
-            f"{f['event_date'].strip()})"
-        )
-        conn.execute(
-            "UPDATE safety_findings SET closed_by='', closed_date='', "
-            "evidence='', correction_note=? WHERE id=?",
-            (self._note(finding["correction_note"], note), finding["id"]),
-        )
-        return self.redirect(f"/safety-walk/{walk['id']}")
-
-    def _finding_correct(
-        self, conn: Connection, walk: Row, finding: Row, f: Fields
-    ) -> Response:
-        values = {k: f.get(k, "").strip() for k in FINDING_KEYS}
-        errors = self._reason_errors(f)
-        errors += self._finding_errors(conn, walk, values, finding["id"])
-        if errors:
-            return self._walk_refusal(walk, errors)
-        changes = [
-            f"{k} {finding[k]} -> {values[k]}"
-            for k in FINDING_KEYS
-            if str(finding[k]) != values[k]
-        ]
-        note = ("; ".join(changes) if changes else "no change") + (
-            f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
-        )
-        conn.execute(
-            "UPDATE safety_findings SET location=?, description=?, "
-            "priority=?, owner=?, action_agreed=?, due_date=?, "
-            "correction_note=? WHERE id=?",
-            (
-                values["location"],
-                values["description"],
-                values["priority"],
-                values["owner"],
-                values["action_agreed"],
-                values["due_date"],
-                self._note(finding["correction_note"], note),
-                finding["id"],
-            ),
-        )
-        return self.redirect(f"/safety-walk/{walk['id']}")
-
-    def _finding_withdraw(
-        self, conn: Connection, walk: Row, finding: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if errors:
-            return self._walk_refusal(walk, errors)
-        conn.execute(
-            "UPDATE safety_findings SET withdrawn=1, withdraw_reason=? WHERE id=?",
-            (
-                (
-                    f"{f['reason'].strip()} ({f['actor'].strip()}, "
-                    f"{f['event_date'].strip()})"
-                ),
-                finding["id"],
-            ),
-        )
-        return self.redirect(f"/safety-walk/{walk['id']}")
-
-    def _finding_restore(
-        self, conn: Connection, walk: Row, finding: Row, f: Fields
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if not finding["withdrawn"]:
-            errors.append(f"Finding {finding['finding_id']} is not withdrawn.")
-        else:
-            clash = conn.execute(
-                "SELECT finding_id FROM safety_findings WHERE walk_id=? "
-                "AND lower(location)=lower(?) AND lower(description)=lower(?) "
-                "AND withdrawn=0 AND id<>?",
-                (
-                    walk["id"],
-                    finding["location"],
-                    finding["description"],
-                    finding["id"],
-                ),
-            ).fetchone()
-            if clash is not None:
-                errors.append(
-                    f"{finding['description']} at {finding['location']} is "
-                    f"already on this walk as {clash['finding_id']}; "
-                    "restoring this finding would record it twice."
-                )
-        if errors:
-            return self._walk_refusal(walk, errors)
-        conn.execute(
-            "UPDATE safety_findings SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (finding["id"],),
-        )
-        return self.redirect(f"/safety-walk/{walk['id']}")
-
     # -- export -----------------------------------------------------------
-    def safety_walk_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(
-            [
-                "walk_id",
-                "site",
-                "walk_date",
-                "walked_by",
-                "area",
-                "walk_status",
-                "finding_id",
-                "location",
-                "description",
-                "priority",
-                "owner",
-                "action_agreed",
-                "due_date",
-                "status",
-                "closed_by",
-                "closed_date",
-                "evidence",
-            ]
-        )
-        for walk in reversed(self._walk_rows(conn)):
-            findings = self._walk_findings(conn, walk["id"])
-            if not findings:
-                writer.writerow(
-                    [
-                        csv_cell(v)
-                        for v in (
-                            walk["walk_id"],
-                            walk["site_name"],
-                            walk["walk_date"],
-                            walk["walked_by"],
-                            walk["area"],
-                            "withdrawn" if walk["withdrawn"] else "live",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                            "",
-                        )
-                    ]
-                )
-            for finding in findings:
-                writer.writerow(
-                    [
-                        csv_cell(v)
-                        for v in (
-                            walk["walk_id"],
-                            walk["site_name"],
-                            walk["walk_date"],
-                            walk["walked_by"],
-                            walk["area"],
-                            "withdrawn" if walk["withdrawn"] else "live",
-                            finding["finding_id"],
-                            finding["location"],
-                            finding["description"],
-                            finding["priority"],
-                            finding["owner"],
-                            finding["action_agreed"],
-                            finding["due_date"],
-                            finding_status(finding),
-                            finding["closed_by"],
-                            finding["closed_date"],
-                            finding["evidence"],
-                        )
-                    ]
-                )
-        return self.download("safety-walk.csv", out.getvalue())
-
-    def _finding_overdue_days(self, finding: Row) -> int:
-        if finding["withdrawn"] or finding["closed_date"]:
-            return 0
-        due = date.fromisoformat(finding["due_date"])
-        return max(0, (self.today_fn() - due).days)

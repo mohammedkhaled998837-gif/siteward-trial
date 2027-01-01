@@ -43,13 +43,21 @@ class CorrectSiteMixin(PageMixin):
                     f"SELECT COUNT(*) FROM {quoted} WHERE site_id=?",
                     (site_id,),
                 ).fetchone()[0]
-        # Permits name the site as text and an issued owner report
-        # scopes to the site ID as text, so neither is counted by
-        # the site_id tables above — deleting would leave an open
-        # permit naming a site that no longer exists.
+        # Permits and equipment items name the site as text and an
+        # issued owner report scopes to the site ID as text, so
+        # none is counted by the site_id tables above — deleting
+        # would leave an open permit or a registered item naming
+        # a site that no longer exists, and the item's site-life
+        # checks would then find no site and pass anything.
+        # Renaming a site already carries both registers with it.
         permits = sum(
             1
             for r in conn.execute("SELECT site FROM permits")
+            if identity_key(r["site"] or "") == identity_key(site["name"])
+        )
+        equipment = sum(
+            1
+            for r in conn.execute("SELECT site FROM equipment_items")
             if identity_key(r["site"] or "") == identity_key(site["name"])
         )
         issued = conn.execute(
@@ -60,12 +68,14 @@ class CorrectSiteMixin(PageMixin):
         # pointing at an establishment that no longer exists and
         # their cases on no 300 Log (1904.30).
         dependents = self._shared_log_dependents(conn, int(site_id), site["name"])
-        if refs or permits or issued or dependents:
+        if refs or permits or equipment or issued or dependents:
             attached: list[str] = []
             if refs:
                 attached.append(f"{refs} record(s)")
             if permits:
                 attached.append(f"{permits} permit(s)")
+            if equipment:
+                attached.append(f"{equipment} equipment item(s)")
             if issued:
                 attached.append(f"{issued} issued report(s)")
             if dependents:
@@ -85,5 +95,12 @@ class CorrectSiteMixin(PageMixin):
                 ),
             )
         conn.execute("DELETE FROM sites WHERE id=?", (site_id,))
-        store.audit(conn, "site", site_id, "deleted", site["name"] if site else "")
+        store.audit(
+            conn,
+            "site",
+            site_id,
+            "deleted",
+            site["name"] if site else "",
+            on=self.today_fn(),
+        )
         return self.redirect("/sites")

@@ -6,6 +6,7 @@ by job; ElectricalBoardMixin inherits this.
 import csv
 import io
 
+from ..importing_common import identity_key
 from .board_equipment_common import (
     equipment_correct_form,
     equipment_detail_forms,
@@ -72,12 +73,24 @@ class ElectricalBoardActionsMixin(ElectricalBoardInspectionsMixin):
         values: dict[str, str],
         exclude_pk: object = None,
     ) -> list[str]:
-        row = conn.execute(
-            "SELECT installation_id FROM electrical_installations "
-            "WHERE site_id=? AND kind=? AND lower(location)=lower(?) "
-            "AND withdrawn=0 AND id IS NOT ?",
-            (site_id, values["kind"], values["location"], exclude_pk),
-        ).fetchone()
+        # A respelled location is the same location: compare by
+        # identity, not by lower() alone, so one installation is
+        # never counted twice on the board.
+        wanted = identity_key(values["location"])
+        row = next(
+            (
+                candidate
+                for candidate in conn.execute(
+                    "SELECT installation_id, location "
+                    "FROM electrical_installations "
+                    "WHERE site_id=? AND kind=? AND withdrawn=0 "
+                    "AND id IS NOT ?",
+                    (site_id, values["kind"], exclude_pk),
+                ).fetchall()
+                if identity_key(candidate[1]) == wanted
+            ),
+            None,
+        )
         if row:
             return [
                 (
@@ -168,22 +181,50 @@ class ElectricalBoardActionsMixin(ElectricalBoardInspectionsMixin):
         values = {k: f.get(k, "").strip() for k in INSTALL_FIELDS}
         errors = self._electrical_reason_errors(f)
         errors += self._electrical_install_errors(values)
+        if self.valid_date(values["in_service_date"]):
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["in_service_date"], "electrical installation"
+            )
+            if problem:
+                errors.append(problem)
+        errors += self._equipment_in_service_errors(
+            conn,
+            record,
+            values["in_service_date"],
+            table="electrical_inspections",
+            fk="installation_id",
+            subject="installation",
+        )
         if values["kind"] in KINDS and values["location"]:
             errors += self._electrical_duplicate_errors(
                 conn, record["site_id"], values, record["id"]
             )
         if errors:
             return self._electrical_refusal(record, errors)
+        # 07 is the recorded 7, not a change; compare the number.
+        values["interval_days"] = str(interval_days_value(values["interval_days"]))
         changes = "; ".join(
             f"{k} {record[k]} -> {values[k]}"
             for k in INSTALL_FIELDS
             if str(record[k]) != values[k]
         )
+        if not changes:
+            return self._electrical_refusal(
+                record,
+                [
+                    (
+                        f"Installation {record['installation_id']} already "
+                        "stands with these values; nothing was changed."
+                    )
+                ],
+            )
         note = self._electrical_note(
             record["correction_note"],
             f"Corrected {f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}"
-            + (f" ({changes})" if changes else " (no field changed)"),
+            f"{f['actor'].strip()}: {f['reason'].strip()} ({changes})",
         )
         conn.execute(
             "UPDATE electrical_installations SET kind=?, location=?, "
@@ -217,6 +258,39 @@ class ElectricalBoardActionsMixin(ElectricalBoardInspectionsMixin):
             errors += self._electrical_duplicate_errors(
                 conn, record["site_id"], values, record["id"]
             )
+            # Restoring brings the installation back live at its
+            # site, so the same site-life rule as recording it
+            # applies: one in service after the site closed
+            # (withdrawn before closure, so closure was not
+            # blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, str(record["in_service_date"]), "electrical installation"
+            )
+            if problem:
+                errors.append(problem)
+            # Restoring the installation also revives its
+            # standing inspections, so each binds to the
+            # site's life like recording or restoring that
+            # inspection: one dated after the site closed
+            # (installation withdrawn before closure, so
+            # closure was not blocked) stays out with it.
+            for inspection in conn.execute(
+                "SELECT inspected_date FROM electrical_inspections "
+                "WHERE installation_id=? AND withdrawn=0 "
+                "ORDER BY inspected_date",
+                (record["id"],),
+            ):
+                problem = self.lifecycle_error(
+                    site,
+                    str(inspection["inspected_date"]),
+                    "electrical inspection",
+                )
+                if problem:
+                    errors.append(problem)
+                    break
         if errors:
             return self._electrical_refusal(record, errors)
         note = self._electrical_note(
@@ -261,6 +335,7 @@ class ElectricalBoardActionsMixin(ElectricalBoardInspectionsMixin):
                 "next_due",
                 "status",
                 "notes",
+                "correction_note",
             ]
         )
         latest = self._electrical_latest(conn)
@@ -282,6 +357,7 @@ class ElectricalBoardActionsMixin(ElectricalBoardInspectionsMixin):
                     due,
                     label,
                     csv_cell(r["notes"]),
+                    csv_cell(r["correction_note"]),
                 ]
             )
         return self.download("electrical-board.csv", out.getvalue())

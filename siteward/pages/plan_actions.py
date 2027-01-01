@@ -84,7 +84,7 @@ class PlanActionsMixin(PageMixin):
         verb: str,
     ) -> Response:
         row = conn.execute(
-            "SELECT o.*,i.item_type,i.frequency_kind,i.active_from "
+            "SELECT o.*,i.item_type,i.frequency_kind,i.active_from,i.site_id "
             "FROM plan_occurrences o "
             "JOIN plan_items i ON i.id=o.item_id WHERE o.id=?",
             (occ_id,),
@@ -101,6 +101,20 @@ class PlanActionsMixin(PageMixin):
                 errors.append(
                     "This occurrence is open, so there is nothing to restore."
                 )
+            else:
+                # Restoring revives the occurrence open, so the
+                # same site-life rule as generating it applies:
+                # one due after the site closed (cancelled before
+                # closure, so closure was not blocked) stays
+                # cancelled, with nobody able to complete it.
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (row["site_id"],)
+                ).fetchone()
+                life = self.lifecycle_error(
+                    site, str(row["due_date"]), "plan occurrence due"
+                )
+                if life:
+                    errors.append(life)
         elif row["status"] != "open":
             past = {
                 "complete": "completed",
@@ -121,6 +135,18 @@ class PlanActionsMixin(PageMixin):
                 conn, errors, "completed_date", f.get("completed_date", "")
             )
             if self.valid_date(f.get("completed_date", "")):
+                # A completion happened at the item's site, so it
+                # cannot be dated before that site opened or after
+                # it closed, the same lifecycle rule the other
+                # dated-record doors use.
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (row["site_id"],)
+                ).fetchone()
+                life = self.lifecycle_error(
+                    site, f["completed_date"], "plan occurrence completion"
+                )
+                if life:
+                    errors.append(life)
                 # A completion is a fact that has happened for this
                 # occurrence: it cannot predate the plan item being
                 # active or the month the occurrence is due in
@@ -260,6 +286,7 @@ class PlanActionsMixin(PageMixin):
             occ_id,
             verb,
             f.get("reason", "") or f.get("completed_date", ""),
+            on=self.today_fn(),
         )
         conn.commit()
         return self.redirect(f"/plan?month={row['due_date'][:7]}")
@@ -273,10 +300,10 @@ class PlanActionsMixin(PageMixin):
         files: Files,
         item_id: str,
     ) -> Response:
-        if (
-            conn.execute("SELECT id FROM plan_items WHERE id=?", (item_id,)).fetchone()
-            is None
-        ):
+        item = conn.execute(
+            "SELECT * FROM plan_items WHERE id=?", (item_id,)
+        ).fetchone()
+        if item is None:
             return self.html(
                 "Not found",
                 f"<h1>Plan item #{esc(item_id)} not found</h1>",
@@ -288,6 +315,34 @@ class PlanActionsMixin(PageMixin):
             or not (f.get("trigger") or "").strip()
         ):
             errors.append("due_date and trigger are required.")
+        elif (item["active_from"] and f["due_date"] < item["active_from"]) or (
+            item["active_to"] and f["due_date"] > item["active_to"]
+        ):
+            # Scheduled generation only generates inside the
+            # item's active window, and a completion cannot
+            # predate active_from: an event occurrence due
+            # outside the window could never be completed on
+            # time and would inflate the plan denominator for a
+            # period the item was not active.
+            errors.append(
+                f"due_date {f['due_date']} is outside this item's "
+                f"active window {item['active_from'] or '...'} to "
+                f"{item['active_to'] or '...'}; an event occurrence "
+                "is only generated while the item is active."
+            )
+        if self.valid_date(f.get("due_date", "")):
+            # Monthly generation clips due dates outside the
+            # site's life and completing one dated after closure
+            # is refused, so an event occurrence due outside that
+            # life would sit open in the planned denominator with
+            # nobody able to complete it; refuse it by name here.
+            # Due on the opening or closure day itself stands.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (item["site_id"],)
+            ).fetchone()
+            life = self.lifecycle_error(site, f["due_date"], "plan event occurrence")
+            if life:
+                errors.append(life + " Nothing was saved.")
         self._plan_horizon(conn, errors, "due_date", f.get("due_date", ""))
         self._plan_cap(errors, f, "trigger", 10000)
         self._plan_control(errors, f, "trigger", True)

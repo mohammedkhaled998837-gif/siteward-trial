@@ -16,7 +16,12 @@ from .hazards_common import IMPORT_COLUMNS as IMPORT_COLUMNS
 from .hazards_common import KINDS as KINDS
 from .hazards_common import _csv_cell as _csv_cell
 from .hazards_common import _status as _status
-from .hazards_common import median_open_age, median_open_age_text
+from .hazards_common import (
+    hazard_corrections,
+    identical_live_hazard,
+    median_open_age,
+    median_open_age_text,
+)
 from .hazards_import import HazardsImportMixin
 
 
@@ -77,6 +82,21 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
             errors.append("Location is required: where was it?")
         if not values["description"]:
             errors.append("What happened / what was seen is required.")
+        if (
+            values["kind"] in KINDS
+            and site is not None
+            and self.valid_date(values["reported_date"])
+            and values["location"]
+            and values["description"]
+        ):
+            standing_id = identical_live_hazard(conn, values)
+            if standing_id:
+                errors.append(
+                    f"This is identical to live report "
+                    f"'{standing_id}', already recorded; "
+                    "the same report is never recorded twice. "
+                    "Nothing was saved."
+                )
         for label, value, limit in (
             ("Report id", values["report_id"], 100),
             ("Reporter", values["reporter"], 300),
@@ -167,11 +187,14 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
                     cur.lastrowid,
                     "recorded",
                     f"{values['report_id']} ({values['kind']})",
+                    on=self.today_fn(),
                 )
                 return self.redirect(f"/hazards/{cur.lastrowid}")
         live = conn.execute(
-            "SELECT kind, COUNT(*) n, SUM(action_id IS NOT NULL) converted "
-            "FROM hazard_reports WHERE withdrawn=0 GROUP BY kind"
+            "SELECT h.kind, COUNT(*) n, "
+            "SUM(a.id IS NOT NULL AND a.status!='withdrawn') converted "
+            "FROM hazard_reports h LEFT JOIN actions a ON a.id=h.action_id "
+            "WHERE h.withdrawn=0 GROUP BY h.kind"
         ).fetchall()
         by_kind = {row["kind"]: row for row in live}
         near = by_kind["near_miss"]["n"] if "near_miss" in by_kind else 0
@@ -186,16 +209,19 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
             f"Median age of the {open_count} live open report(s): "
             f"{median_open_age_text(median_age)} day(s) since reported "
             "(the middle age, so one long-open report does not move "
-            "it the way a mean would; withdrawn and converted reports "
-            "are outside it, and no age is a deadline)."
+            "it the way a mean would; withdrawn reports and reports "
+            "carried by a live corrective action are outside it, "
+            "and no age is a deadline)."
             if median_age is not None
             else "Median age of the live open reports: undefined "
             "(no live open report; never 0)."
         )
         rows = ""
         for r in conn.execute(
-            "SELECT h.*, s.name site_name FROM hazard_reports h "
+            "SELECT h.*, s.name site_name, a.status action_status "
+            "FROM hazard_reports h "
             "JOIN sites s ON s.id=h.site_id "
+            "LEFT JOIN actions a ON a.id=h.action_id "
             "ORDER BY h.reported_date, h.id"
         ):
             action = (
@@ -203,6 +229,8 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
                 if r["action_id"]
                 else ""
             )
+            if r["withdrawn"] and r["withdraw_reason"]:
+                action += f" · {esc(r['withdraw_reason'])}"
             rows += (
                 f"<tr><td><a href='/hazards/{r['id']}'>"
                 f"{esc(r['report_id'])}</a></td>"
@@ -257,8 +285,10 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
         report_pk: str,
     ) -> Response:
         row = conn.execute(
-            "SELECT h.*, s.name site_name FROM hazard_reports h "
-            "JOIN sites s ON s.id=h.site_id WHERE h.id=?",
+            "SELECT h.*, s.name site_name, a.status action_status "
+            "FROM hazard_reports h "
+            "JOIN sites s ON s.id=h.site_id "
+            "LEFT JOIN actions a ON a.id=h.action_id WHERE h.id=?",
             (report_pk,),
         ).fetchone()
         if row is None:
@@ -290,7 +320,20 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
                 f"{esc(row['immediate_action'] or '—')}</p></div>"
             ),
         ]
-        if row["action_id"]:
+        parts.extend(
+            f"<p>{esc(c['event'].capitalize())} {esc(c['event_date'])}: "
+            f"{esc(c['detail'])}</p>"
+            for c in hazard_corrections(conn, row["id"])
+        )
+        if row["action_id"] and row["action_status"] == "withdrawn":
+            parts.append(
+                f"<p>Its <a href='/actions/{row['action_id']}'>"
+                f"corrective action #{row['action_id']}</a> was "
+                "withdrawn, so this report is open again until that "
+                "action is restored on its screen; no live action "
+                "carries the work.</p>"
+            )
+        elif row["action_id"]:
             parts.append(
                 f"<p>Converted to <a href='/actions/{row['action_id']}'>"
                 f"corrective action #{row['action_id']}</a>. The report "
@@ -306,6 +349,13 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
                 "<input name='owner' required>"
                 "<label>Due date</label>"
                 "<input type='date' name='due_date' required>"
+                "<label><input type='checkbox' "
+                "name='confirm_duplicate_action' value='1'> An "
+                "identical open action exists but this is "
+                "genuinely separate work</label>"
+                "<input name='duplicate_action_reason' "
+                "placeholder='Why it is separate work "
+                "(required only then)'>"
                 "<button>Convert</button></form>"
             )
         if row["withdrawn"]:
@@ -319,9 +369,11 @@ class HazardsMixin(HazardsActionsMixin, HazardsImportMixin):
                 f"<form method='post' action='/hazards/{row['id']}/edit' "
                 "class='card'><h2>Correct this report</h2>"
                 + self._hazard_form(conn, values, with_id=False)
-                + "<button>Save correction</button></form>"
+                + "<label>Reason for the correction</label>"
+                "<input name='reason' required>"
+                "<button>Save correction</button></form>"
             )
-            if not row["action_id"]:
+            if not row["action_id"] or row["action_status"] == "withdrawn":
                 parts.append(
                     f"<form method='post' action='/hazards/{row['id']}/withdraw' "
                     "class='card'><h2>Withdraw this report</h2>"

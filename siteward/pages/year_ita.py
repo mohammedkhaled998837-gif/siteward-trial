@@ -48,8 +48,11 @@ class YearItaMixin(PageMixin):
     def _year_site(self, conn: Connection, q: Fields) -> tuple[int, Row | None]:
         raise NotImplementedError
 
-    # YearFormsMixin provides this earlier in the SitewardApp MRO.
+    # YearFormsMixin provides these earlier in the SitewardApp MRO.
     def _summary_row(self, conn: Connection, site_id: int, year: int) -> Row | None:
+        raise NotImplementedError
+
+    def _imported_hours(self, conn: Connection, site: Row, year: int) -> object:
         raise NotImplementedError
 
     def ita_check(
@@ -177,7 +180,9 @@ class YearItaMixin(PageMixin):
             )
         cases = self.log_cases(conn, f"{year}-01-01", f"{year}-12-31", site)
         totals = summary_totals(cases)
-        stale = formlib.stale_certification_errors(summary, totals)
+        stale = formlib.stale_certification_errors(
+            summary, totals, self._imported_hours(conn, site, year)
+        )
         if stale:
             return self.html(
                 "ITA CSV not ready",

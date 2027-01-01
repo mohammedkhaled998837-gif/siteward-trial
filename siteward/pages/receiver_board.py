@@ -28,6 +28,7 @@ import io
 from datetime import datetime
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _receiver_share
 from .common import Connection, Fields, Files, Response, esc
@@ -66,10 +67,10 @@ class ReceiverBoardMixin(BoardCommonMixin):
             "ORDER BY c.checked_at, c.id"
         ):
             name = str(row["taken_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Receiver(name)
-                people[name] = person
+                people[identity_key(name)] = person
             at = str(row["checked_at"])
             if as_of is not None and at > as_of.strftime("%Y-%m-%dT%H:%M"):
                 person.after += 1
@@ -78,14 +79,14 @@ class ReceiverBoardMixin(BoardCommonMixin):
                 person.on_withdrawn += 1
                 continue
             person.live += 1
-            if name == str(row["contact_name"]):
+            if identity_key(name) == identity_key(str(row["contact_name"])):
                 person.as_contact += 1
             else:
                 person.for_another += 1
-            person.workers.add(str(row["employee_id"]))
-            person.sites.add(str(row["site_name"]))
+            person.workers.add(identity_key(str(row["employee_id"])))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.shifts.add(int(row["shift_id"]))
-            person.methods.add(str(row["method"]))
+            person.methods.add(identity_key(str(row["method"])))
             person.latest_worker = str(row["employee_id"])
             person.latest_at = at
         return list(people.values())

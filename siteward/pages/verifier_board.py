@@ -23,6 +23,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -62,10 +63,10 @@ class VerifierBoardMixin(BoardCommonMixin):
             "ORDER BY a.closed_date, a.id"
         ):
             name = str(row["verified_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Verifier(name)
-                people[name] = person
+                people[identity_key(name)] = person
             closed = str(row["closed_date"])[:10]
             if asof is not None and closed > asof.isoformat():
                 person.after += 1
@@ -76,8 +77,8 @@ class VerifierBoardMixin(BoardCommonMixin):
             person.verified += 1
             if closed <= str(row["due_date"])[:10]:
                 person.on_time += 1
-            person.sites.add(str(row["site_name"]))
-            person.owners.add(str(row["owner"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.owners.add(identity_key(str(row["owner"])))
             person.latest_title = str(row["title"])
             person.latest_date = closed
         return list(people.values())

@@ -26,6 +26,7 @@ import io
 from datetime import datetime
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -63,10 +64,10 @@ class LockReleaserBoardMixin(BoardCommonMixin):
             "ORDER BY released_at, id"
         ):
             name = str(row["released_by"] or "")
-            entry = releasers.get(name)
+            entry = releasers.get(identity_key(name))
             if entry is None:
                 entry = _Releaser(name)
-                releasers[name] = entry
+                releasers[identity_key(name)] = entry
             released = _moment(row["released_at"]) if row["released_at"] else None
             if released is None or released > as_of:
                 after += 1
@@ -75,10 +76,10 @@ class LockReleaserBoardMixin(BoardCommonMixin):
                 withdrawn += 1
                 continue
             entry.live += 1
-            entry.equipment.add(str(row["equipment"]))
+            entry.equipment.add(identity_key(str(row["equipment"])))
             entry.sites.add(int(row["site_id"]))
-            entry.owners.add(str(row["applied_by"]))
-            if name.strip().lower() == str(row["applied_by"]).strip().lower():
+            entry.owners.add(identity_key(str(row["applied_by"])))
+            if identity_key(name) == identity_key(str(row["applied_by"])):
                 entry.own += 1
             else:
                 entry.other += 1
@@ -124,11 +125,15 @@ class LockReleaserBoardMixin(BoardCommonMixin):
             "the register screens and the board moves.</p>"
         )
         if as_of is None:
-            recorded = conn.execute(
-                "SELECT released_by, COUNT(*) FROM loto_entries "
-                "WHERE released_by <> '' "
-                "GROUP BY released_by ORDER BY released_by"
-            ).fetchall()
+            counts: dict[str, tuple[str, int]] = {}
+            for (released_by,) in conn.execute(
+                "SELECT released_by FROM loto_entries "
+                "WHERE released_by <> '' ORDER BY released_at, id"
+            ):
+                key = identity_key(str(released_by))
+                first, count = counts.get(key, (str(released_by), 0))
+                counts[key] = (first, count + 1)
+            recorded = list(counts.values())
             rows = "".join(
                 f"<tr><td>{esc(name)}</td><td>{count} releases recorded</td></tr>"
                 for name, count in recorded

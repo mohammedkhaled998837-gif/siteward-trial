@@ -21,6 +21,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -58,10 +59,10 @@ class InspectorBoardMixin(BoardCommonMixin):
             "ORDER BY i.inspection_date, i.id"
         ):
             name = str(row["inspector"])
-            person = inspectors.get(name)
+            person = inspectors.get(identity_key(name))
             if person is None:
                 person = _Inspector(name)
-                inspectors[name] = person
+                inspectors[identity_key(name)] = person
             if asof is not None and str(row["inspection_date"]) > asof.isoformat():
                 person.after += 1
                 continue
@@ -73,8 +74,8 @@ class InspectorBoardMixin(BoardCommonMixin):
                 person.passed += 1
             else:
                 person.failed += 1
-            person.items.add(str(row["item_code"]))
-            person.sites.add(str(row["site_name"]))
+            person.items.add(identity_key(str(row["item_code"])))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.latest_date = str(row["inspection_date"])
             person.latest_item = str(row["item_code"])
             person.latest_result = str(row["result"])

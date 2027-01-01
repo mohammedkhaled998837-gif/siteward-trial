@@ -21,6 +21,7 @@ from .common import (
     Files,
     Response,
     Row,
+    duplicate_id_error,
     esc,
     interval_days_value,
 )
@@ -148,22 +149,36 @@ class VisitorInductionMixin(VisitorInductionActionsMixin):
             )
         site = None
         if site_id.isdigit():
-            site = conn.execute(
-                "SELECT id, name FROM sites WHERE id=?", (site_id,)
-            ).fetchone()
+            site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         if site is None:
             errors.append("site_id is not chosen; choose the site.")
         errors += self._induction_value_errors(values)
-        if (
-            induction_id
-            and conn.execute(
-                "SELECT 1 FROM visitor_inductions WHERE lower(induction_id)=lower(?)",
-                (induction_id,),
-            ).fetchone()
-        ):
-            errors.append(
-                f"induction ID {induction_id} is already recorded; nothing was stored."
+        if site is not None and values["induction_date"]:
+            life = self.lifecycle_error(
+                site, values["induction_date"], "visitor induction"
             )
+            if life:
+                errors.append(life)
+        if site is not None and self.valid_date(values["ack_date"]):
+            # The acknowledgement is given at the site too, so it
+            # cannot be dated before opening or after closure, as
+            # the induction itself cannot.
+            life = self.lifecycle_error(
+                site, values["ack_date"], "visitor induction acknowledgement"
+            )
+            if life:
+                errors.append(life)
+        duplicate = duplicate_id_error(
+            conn,
+            "visitor_inductions",
+            "induction_id",
+            induction_id,
+            "Induction ID",
+            "induction",
+            extra=" Nothing was stored.",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if site is not None and values["visitor_name"]:
             errors += self._induction_duplicate_errors(
                 conn, site["id"], values["visitor_name"]

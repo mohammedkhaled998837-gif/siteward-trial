@@ -46,7 +46,7 @@ class PriorityBoard3766Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 15)))
         for name in ("Site A3766", "Site B3766"):
             self.post_ok("/sites", {"name": name, **SITE})
 

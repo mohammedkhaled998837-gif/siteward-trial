@@ -13,6 +13,7 @@ import io
 import unicodedata
 from datetime import date
 
+from ..importing_common import identity_key
 from .boards_common import share
 from .common import Connection, Fields, PageMixin, Response, esc
 from .drills_actions import csv_cell
@@ -192,10 +193,12 @@ def entry_board_people(
         "ORDER BY e.entered_at, e.id"
     ):
         name = str(row[name_field])
-        person = people.get(name)
+        # One person respelled (case/spacing) is one board row,
+        # named as first entered; never two splitting the counts.
+        person = people.get(identity_key(name))
         if person is None:
             person = EntryBoardPerson(name, keys)
-            people[name] = person
+            people[identity_key(name)] = person
         day = str(row["entered_at"])[:10]
         if asof is not None and day > asof.isoformat():
             person.after += 1
@@ -221,9 +224,9 @@ def entry_board_people(
             if field is None:
                 for entrant in str(row["entrants"]).split(";"):
                     if entrant.strip():
-                        person.touched[key].add(entrant.strip())
+                        person.touched[key].add(identity_key(entrant))
             else:
-                person.touched[key].add(str(row[field]))
+                person.touched[key].add(identity_key(str(row[field])))
         person.latest_id = str(row["entry_id"])
         person.latest_state = state
         person.latest_date = day

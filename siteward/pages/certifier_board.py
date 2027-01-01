@@ -24,6 +24,7 @@ import re
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -70,10 +71,10 @@ class CertifierBoardMixin(BoardCommonMixin):
             if not name:
                 uncertified += 1
                 continue
-            entry = certifiers.get(name)
+            entry = certifiers.get(identity_key(name))
             if entry is None:
                 entry = _Certifier(name)
-                certifiers[name] = entry
+                certifiers[identity_key(name)] = entry
             when = str(row["certified_date"] or "")
             certified = date.fromisoformat(when) if _DATE.match(when) else None
             if certified is None or certified > asof:
@@ -83,7 +84,7 @@ class CertifierBoardMixin(BoardCommonMixin):
             entry.sites.add(int(row["site_id"]))
             entry.years.add(int(row["year"]))
             if str(row["certified_title"] or ""):
-                entry.titles.add(str(row["certified_title"]))
+                entry.titles.add(identity_key(str(row["certified_title"])))
             if entry.latest_on is None or certified > entry.latest_on:
                 entry.latest = row
                 entry.latest_site = site_names.get(int(row["site_id"]), "")
@@ -138,11 +139,16 @@ class CertifierBoardMixin(BoardCommonMixin):
             "300A screen and the board moves.</p>"
         )
         if asof is None:
-            recorded = conn.execute(
-                "SELECT certified_by, COUNT(*) FROM annual_summaries "
-                "WHERE certified_by <> '' "
-                "GROUP BY certified_by ORDER BY certified_by"
-            ).fetchall()
+            recorded_by_key: dict[str, tuple[str, int]] = {}
+            for row in conn.execute(
+                "SELECT certified_by FROM annual_summaries "
+                "WHERE certified_by <> '' ORDER BY certified_date, id"
+            ):
+                name = str(row["certified_by"])
+                key = identity_key(name)
+                first, count = recorded_by_key.get(key, (name, 0))
+                recorded_by_key[key] = (first, count + 1)
+            recorded = [recorded_by_key[key] for key in sorted(recorded_by_key)]
             stub_rows = "".join(
                 f"<tr><td>{esc(name)}</td><td>{count} summaries recorded</td></tr>"
                 for name, count in recorded

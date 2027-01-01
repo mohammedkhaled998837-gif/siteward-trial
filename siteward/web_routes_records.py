@@ -192,6 +192,7 @@ def records_routes(
         (r"^/training$", app.training, _TRAINING_PARAMS),
         (r"^/training/import$", app.training_import, None),
         (r"^/training/(\d+)/withdraw$", app.training_withdraw, None),
+        (r"^/training/(\d+)/correct-trainer$", app.training_correct_trainer, None),
         (r"^/permits$", app.permits, _PERMITS_PARAMS),
         (r"^/permit-board$", app.permit_board, _PERMITS_PARAMS),
         (r"^/permit-board\.csv$", app.permit_board_csv, _PERMITS_PARAMS),
@@ -208,6 +209,10 @@ def records_routes(
         (r"^/permits/import$", app.permits_import, None),
         (r"^/permits/(\d+)/close$", app.permit_close, None),
         (r"^/permits/(\d+)/cancel$", app.permit_cancel, None),
+        (r"^/permits/(\d+)/extend$", app.permit_extend, None),
+        (r"^/permits/(\d+)/correct-issuer$", app.permit_correct_issuer, None),
+        (r"^/permits/(\d+)/correct-location$", app.permit_correct_location, None),
+        (r"^/permits/(\d+)/correct-start$", app.permit_correct_start, None),
         (r"^/equipment$", app.equipment, None),
         (r"^/equipment-board$", app.equipment_board, _EQUIPMENT_BOARD_PARAMS),
         (
@@ -230,9 +235,24 @@ def records_routes(
         (r"^/equipment/(\d+)/inspect$", app.equipment_inspect, None),
         (r"^/equipment/(\d+)/assign$", app.equipment_assign, None),
         (r"^/equipment/(\d+)/return$", app.equipment_return, None),
+        (
+            r"^/equipment/(\d+)/correct-assignment$",
+            app.equipment_correct_assignment,
+            None,
+        ),
+        (
+            r"^/equipment/(\d+)/correct-return$",
+            app.equipment_correct_return,
+            None,
+        ),
         (r"^/equipment/(\d+)/correct$", app.equipment_correct, None),
         (r"^/equipment/(\d+)/retire$", app.equipment_retire, None),
         (r"^/equipment/(\d+)/restore$", app.equipment_restore, None),
+        (
+            r"^/equipment/inspection/(\d+)/correct-inspector$",
+            app.equipment_inspection_correct_inspector,
+            None,
+        ),
         (
             r"^/equipment/inspection/(\d+)/void$",
             app.equipment_inspection_void,
@@ -256,6 +276,11 @@ def records_routes(
         (
             r"^/ladders/inspection/(\d+)/restore$",
             app.ladder_inspection_restore,
+            None,
+        ),
+        (
+            r"^/ladders/inspection/(\d+)/correct-inspector$",
+            app.ladder_inspection_correct_inspector,
             None,
         ),
     ]

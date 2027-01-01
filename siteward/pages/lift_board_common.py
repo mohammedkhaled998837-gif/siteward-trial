@@ -8,6 +8,9 @@ at the date, critical and above-75-percent plans, pending
 checklist items, oldest past-planned plan, highest percent of
 chart, withdrawn and planned-after counted apart — is one
 implementation here, so the two boards cannot drift apart.
+An operator or crane typed respelled (case or spacing) is
+the same one and counts once under the first recorded
+spelling, on both boards and in the peer counts.
 """
 
 import csv
@@ -16,6 +19,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin, share
 from .common import Connection, Fields, Files, Response, esc
 from .drills_actions import csv_cell as _csv_cell
@@ -57,10 +61,10 @@ def lift_board_rows(
     day = asof.isoformat()
     for plan in rows:
         name = str(plan[group_column])
-        group = groups.get(name)
+        group = groups.get(identity_key(name))
         if group is None:
             group = LiftBoardGroup(name)
-            groups[name] = group
+            groups[identity_key(name)] = group
         if plan["planned_date"] > day:
             group.after += 1
             continue
@@ -80,7 +84,7 @@ def lift_board_rows(
             group.critical += 1
         if lift_ratio(plan) > Decimal(75):
             group.above += 1
-        group.peers.add(str(plan[peer_column]))
+        group.peers.add(identity_key(str(plan[peer_column])))
         group.sites.add(int(plan["site_id"]))
         pct = lift_percent(plan)
         if pct > group.highest_pct:

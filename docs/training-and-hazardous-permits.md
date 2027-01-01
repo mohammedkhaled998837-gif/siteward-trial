@@ -33,6 +33,13 @@ hazardous work are entered, imported, and kept current.
   newline inside the trigger event or evidence stays allowed.
   Topic and standard identity ignores case, invisible format
   characters and extra whitespace, so a renewal so spelled still supersedes.
+  On Today, training expiring today is named that morning in its
+  own card, and an expired-training line names any open permit the
+  worker is assigned to, until retraining supersedes the record.
+  An owner-review date is named the same way, as an owner review
+  due today or passed, never as an OSHA expiry. A recorded trigger
+  event is named on Today as retraining due, with the event and its
+  date, until retraining supersedes the record.
   Alerts as of a chosen date: expired, expiring within your chosen
   alert horizon (Settings — no default is assumed; until you choose,
   the screen asks), trigger-due, current. A typed as-of date that is
@@ -62,13 +69,19 @@ hazardous work are entered, imported, and kept current.
   (1926.1207) and signal person (1926.1428) are trigger-retraining
   duties with no calendar period in the cited section — claiming an
   OSHA expiry for them is refused at import; an owner review date is
-  labelled as the employer's, never as an OSHA expiry. Recording a
+  labelled as the employer's, never as an OSHA expiry, and once that
+  date has passed the record counts expired (the review is overdue)
+  rather than current again — on the date itself it reads expiring.
+  Recording a
   retraining for the same worker, topic and standard supersedes the
   old record: the old row stays visible marked "superseded by" the
   new record and no longer counts in the alerts, so a renewal clears
   the expired alert (sources: `docs/training-permits-
   subcontractors.md`). Withdrawing the renewal from the screen
-  restores the record it superseded. Withdrawing a record needs a
+  restores the record it superseded. A misspelled trainer or evaluator name is corrected on the
+  training screen with a written reason; the old name and reason
+  stay named on the record and its dates and state do not move.
+  Withdrawing a record needs a
   written reason and keeps it in history; withdrawing it again is
   refused naming the first reason. A withdraw reason over 10,000
   characters is refused by name and nothing is saved. A control
@@ -87,8 +100,23 @@ hazardous work are entered, imported, and kept current.
   already recorded, an attendee who is not on the expected roster
   is refused by name, and a blank topic, presenter or date is
   refused naming each empty field — nothing is filled in. A talk
-  can be corrected (topic, presenter, notes, attendance) with a
-  written reason, withdrawn with a reason, and restored — unless
+  can be corrected (date, topic, presenter, notes, attendance)
+  with a written reason — a corrected date stays inside the
+  site's life, is never in the future, and never lands before
+  a present worker's hire date — and the correction history on
+  the talk page and the attendance CSV names the old and new
+  date, topic, presenter and notes, so the first recording is
+  never silently replaced; a correction submitted with the
+  recorded date, topic, presenter, notes and attendance
+  unchanged is refused by name and writes no
+  history line —
+  withdrawn with a reason, and restored — unless the site has
+  since closed before the talk date, in which case restoring is
+  refused naming the site and its closure date, unless a worker
+  on the frozen roster was hired after the talk date or their
+  company's engagement has since ended before it, in which case
+  restoring is refused naming the worker and that date and the
+  talk stays withdrawn, or unless
   the same talk was recorded again while it was withdrawn, in
   which case restoring is refused naming the recorded talk, so
   the talk and its attendance are never counted twice; the
@@ -117,6 +145,9 @@ hazardous work are entered, imported, and kept current.
   counted apart, a presenter with no live talk by then is
   named, and board CSV (`/presenter-board.csv?asof=YYYY-MM-DD`)
   writes one row per presenter with the as-of date in every row.
+  A presenter recorded with different spacing or case is the
+  same presenter and stands in one row under the first spelling
+  recorded.
   The **Topic board** (`/topic-board?asof=YYYY-MM-DD`) reads
   the same register per topic as recorded at a date the manager
   enters: live talks, attendance present/expected with the
@@ -126,6 +157,8 @@ hazardous work are entered, imported, and kept current.
   by then is named, no topic quota or attendance-share target
   is assumed, and board CSV (`/topic-board.csv?asof=YYYY-MM-DD`)
   writes one row per topic with the as-of date in every row.
+  A topic recorded with different spacing or case is the same
+  topic and stands in one row under the first spelling recorded.
   The **Attendance board** (`/attendance-board?asof=YYYY-MM-DD`)
   reads the same register per worker at a date the manager
   enters: live talks each worker was expected at, present and
@@ -142,8 +175,44 @@ hazardous work are entered, imported, and kept current.
   circuits, <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.417>)
   and 1926.405(a)(2) (qualified persons,
   <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.405>),
-  and no OSHA validity period is claimed for the permit itself. Expired-unclosed
-  permits are flagged by name and never auto-closed. The
+  and no OSHA validity period is claimed for the permit itself. A permit
+  whose entered end falls today is named on Today before it
+  becomes expired-unclosed; expired-unclosed
+  permits are flagged by name and never auto-closed. An open
+  identical standing permit resubmitted under a new id, on
+  screen or by import, is refused naming the standing permit;
+  a closed or cancelled permit does not block recording it
+  again. A permit starting before its site opened or after it
+  closed is refused by name, on screen and by import, and
+  closing a site before a standing permit's start is refused
+  naming the permit. An open
+  permit can be extended on the permits screen to a later end
+  the issuer enters, with a written reason named in its
+  history; the morning list follows the new end. A permit
+  whose entered end has already passed is never extended —
+  that would retroactively cover the expired days — so the
+  extension is refused naming the permit, its old end and
+  today, and a new permit is issued referencing it; ending
+  today itself still extends. An extension
+  ending after the permit's site closed is refused naming the
+  site and its closure, like issuing there; ending on the
+  closure day itself stands. An extension
+  ending after the permit's company, or a named worker's
+  company, ended its engagement is refused naming that company
+  and its end date; ending on the engagement's last day itself
+  stands. An extension that would make the
+  permit identical to another standing permit is refused naming
+  that permit, as recording or correcting it that way is. A misspelled
+  issuer name or location is corrected on the same screen with
+  a written reason; the old value and reason stay named on the
+  permit, and its state and window do not move. A correction
+  that would make the permit identical to another standing
+  permit (same type, site, location, company, issuer, times,
+  workers and controls) is refused naming that permit, as
+  recording it that way is, so one permit is never counted
+  twice; a closed or cancelled permit does not block. The controls
+  entered on a permit are named on the permits screen, the
+  permit board and its CSV, never stored only. The
   **Permit board** (`/permit-board`) groups the same register
   for the day — active today, expired-unclosed, not yet
   started and finished — by the window the issuer entered on
@@ -152,7 +221,14 @@ hazardous work are entered, imported, and kept current.
   period of its own, and closing or cancelling on the permits
   screen moves the board. The board exports as CSV
   (`/permit-board.csv`), one row per permit with its board
-  state. The **Permit events board**
+  state and its correction history, so a corrected issuer or
+  location is never read as the first recording. A mistyped
+  start is corrected on the permits screen with a written
+  reason, old and new named in the correction history; the
+  corrected start must still meet the issue rules (before the
+  entered end, inside the site's life, not before a named
+  worker was hired, not after work recorded under the permit),
+  and a finished permit's start is never rewritten. The **Permit events board**
   (`/permit-events-board?asof=`) reads the finish events
   recorded when a permit is closed or cancelled, per event
   type at a date you enter: events dated by then, permits
@@ -187,7 +263,12 @@ hazardous work are entered, imported, and kept current.
   cited at 1926.251
   (<https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.251>), so another crane topic or an owner
   review date neither covers an expired certificate nor refuses a
-  lift under a current one. Closing needs the actual closed-at
+  lift under a current one. A certificate covers only from its
+  training date to its expiry: a lift dated before the operator was
+  trained, or in the gap between an old certificate's expiry and a
+  renewal's training date, is refused naming the recorded
+  certificate dates and the lift date, while a lift inside a
+  superseded certificate's own period still records. Closing needs the actual closed-at
   time and a written reason; a closed permit is never reopened —
   issue a new one referencing it. Any open permit can instead be
   cancelled from the screen with its actual cancelled-at time and a
@@ -221,6 +302,9 @@ hazardous work are entered, imported, and kept current.
   starting after its company's engagement ended is refused naming
   the company and both dates, on import and from the screen; one
   that started before the engagement ended can still be recorded.
+  Such a permit, still open after the engagement ended, stays
+  named on Today under "Ended companies with open permits" until
+  it is closed or cancelled, or the engagement is reopened.
   Permit
   times are site-local wall times: a date-time carrying a timezone
   offset is refused by name, never guessed. State and closed_at

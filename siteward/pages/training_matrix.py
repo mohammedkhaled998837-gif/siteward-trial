@@ -30,6 +30,34 @@ from .drills_actions import csv_cell
 identity_key = importing.identity_key
 
 
+def matrix_cell_expiry(record: Row, interval_days: int) -> date:
+    """A cell expires at the earlier of the manager-entered interval
+    and the record's own card/OSHA expiry date, so a worker whose
+    card has expired never reads current on the matrix while the
+    Training page names the same record expired. Owner-review and
+    trigger dates do not cap the cell, as on the Training page."""
+    card: date | None = None
+    if (
+        record["expiry_kind"] in ("card_expiry", "osha_calendar")
+        and record["expiry_or_review_date"]
+    ):
+        try:
+            card = date.fromisoformat(str(record["expiry_or_review_date"]))
+        except ValueError:
+            card = None
+    try:
+        interval_expiry = date.fromisoformat(str(record["training_date"])) + timedelta(
+            days=interval_days
+        )
+    except OverflowError:
+        if card is not None:
+            return card
+        raise
+    if card is not None and card < interval_expiry:
+        return card
+    return interval_expiry
+
+
 class TrainingMatrixMixin(PageMixin):
     def _matrix_cells(self, conn: Connection) -> tuple[list[Row], list[dict[str, str]]]:
         reqs = conn.execute(
@@ -59,6 +87,7 @@ class TrainingMatrixMixin(PageMixin):
                             "training_date": "",
                             "expiry": "",
                             "state": "missing",
+                            "correction_note": req["correction_note"],
                         }
                     )
                     continue
@@ -66,9 +95,8 @@ class TrainingMatrixMixin(PageMixin):
                 # refused past the calendar must still read here,
                 # on the page that corrects it.
                 try:
-                    expiry_text = (
-                        date.fromisoformat(rec["training_date"])
-                        + timedelta(days=int(req["interval_days"]))
+                    expiry_text = matrix_cell_expiry(
+                        rec, int(req["interval_days"])
                     ).isoformat()
                     state = "expired" if expiry_text < today.isoformat() else "current"
                 except OverflowError:
@@ -84,6 +112,7 @@ class TrainingMatrixMixin(PageMixin):
                         "training_date": rec["training_date"],
                         "expiry": expiry_text,
                         "state": state,
+                        "correction_note": req["correction_note"],
                     }
                 )
         return reqs, cells
@@ -221,7 +250,8 @@ class TrainingMatrixMixin(PageMixin):
             " 1926.21(b)(2) requires instruction but sets no universal"
             " refresher interval, and topic-specific periods stay on"
             " the <a href='/training'>Training</a> page. A cell's expiry"
-            " is the latest active training date plus your interval;"
+            " is the earlier of the latest active training date plus"
+            " your interval and that record's card/OSHA expiry date;"
             " no record is named missing, never counted current.</p>"
             "<div class='card'><h2>Required topic</h2>"
             "<form method='post' action='/training-matrix'>"
@@ -270,6 +300,20 @@ class TrainingMatrixMixin(PageMixin):
             errors.append(f"Requirement {r['requirement_id']} is withdrawn.")
         if action == "restore" and not r["withdrawn"]:
             errors.append(f"Requirement {r['requirement_id']} is not withdrawn.")
+        if action == "restore" and r["withdrawn"]:
+            # The same live-topic rule create/correct enforce: a
+            # withdrawn requirement restored beside its live
+            # replacement would count one worker x topic cell twice.
+            for other in conn.execute(
+                "SELECT requirement_id, topic FROM training_requirements"
+                " WHERE withdrawn=0 AND id<>?",
+                (pk,),
+            ).fetchall():
+                if identity_key(other["topic"]) == identity_key(r["topic"]):
+                    errors.append(
+                        f"Topic {r['topic']} already has a live"
+                        f" requirement ({other['requirement_id']})."
+                    )
         if action == "correct":
             values = {
                 "requirement_id": r["requirement_id"],
@@ -279,6 +323,18 @@ class TrainingMatrixMixin(PageMixin):
                 "decided_by": r["decided_by"],
             }
             errors += self._requirement_errors(conn, values, exclude_id=int(pk))
+            if (
+                not errors
+                and values["topic"] == r["topic"]
+                and values["basis"] == r["basis"]
+                # 0365 is the recorded 365, not a change.
+                and interval_days_value(values["interval_days"])
+                == int(r["interval_days"])
+            ):
+                errors.append(
+                    f"Requirement {r['requirement_id']} already "
+                    "stands with these values; nothing was changed."
+                )
             if r["withdrawn"]:
                 errors.append(
                     f"Requirement {r['requirement_id']} is withdrawn;"
@@ -293,9 +349,12 @@ class TrainingMatrixMixin(PageMixin):
             )
         if action == "correct":
             note = (
-                f"{r['topic']} {r['interval_days']}d -> {values['topic']}"
-                f" {values['interval_days']}d: {reason}"
+                f"{r['topic']} {r['interval_days']}d ({r['basis']})"
+                f" -> {values['topic']} {values['interval_days']}d"
+                f" ({values['basis']}): {reason}"
             )
+            if r["correction_note"]:
+                note = r["correction_note"] + "; " + note
             conn.execute(
                 "UPDATE training_requirements SET topic=?, interval_days=?,"
                 " basis=?, correction_note=? WHERE id=?",
@@ -307,18 +366,26 @@ class TrainingMatrixMixin(PageMixin):
                     pk,
                 ),
             )
-        elif action == "withdraw":
-            conn.execute(
-                "UPDATE training_requirements SET withdrawn=1,"
-                " withdraw_reason=? WHERE id=?",
-                (reason, pk),
+        elif action in ("withdraw", "restore"):
+            event = (
+                f"{'withdrawn' if action == 'withdraw' else 'restored'} "
+                f"{self.today_fn().isoformat()}: {reason}"
             )
-        else:
-            conn.execute(
-                "UPDATE training_requirements SET withdrawn=0,"
-                " withdraw_reason='' WHERE id=?",
-                (pk,),
+            note = (
+                r["correction_note"] + "; " + event if r["correction_note"] else event
             )
+            if action == "withdraw":
+                conn.execute(
+                    "UPDATE training_requirements SET withdrawn=1,"
+                    " withdraw_reason=?, correction_note=? WHERE id=?",
+                    (reason, note, pk),
+                )
+            else:
+                conn.execute(
+                    "UPDATE training_requirements SET withdrawn=0,"
+                    " withdraw_reason='', correction_note=? WHERE id=?",
+                    (note, pk),
+                )
         return self.redirect("/training-matrix")
 
     def training_matrix_csv(
@@ -337,6 +404,7 @@ class TrainingMatrixMixin(PageMixin):
                 "training_date",
                 "expiry",
                 "state",
+                "correction_note",
             ]
         )
         for c in cells:
@@ -352,6 +420,7 @@ class TrainingMatrixMixin(PageMixin):
                         "training_date",
                         "expiry",
                         "state",
+                        "correction_note",
                     )
                 ]
             )

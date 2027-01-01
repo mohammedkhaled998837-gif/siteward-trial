@@ -5,32 +5,26 @@ inherits this.
 
 import csv
 import io
+from datetime import datetime
 
+from ..importing_common import identity_key
 from .common import (
-    MOMENT_FMT,
     Connection,
     Fields,
     Files,
     Response,
     Row,
     esc,
-    moment,
     reason_actor_form,
 )
 from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
-
-_FMT = MOMENT_FMT
-_moment = moment
-
-
-def _status(entry: Row) -> str:
-    if entry["withdrawn"]:
-        return "withdrawn"
-    return "released" if entry["released_at"] else "still locked"
+from .loto_transfer_actions import _FMT as _FMT
+from .loto_transfer_actions import LotoTransferActionsMixin
+from .loto_transfer_actions import _moment as _moment
+from .loto_transfer_actions import _status as _status
 
 
-class LotoActionsMixin(ReasonErrorsMixin):
+class LotoActionsMixin(LotoTransferActionsMixin):
     # LotoMixin provides these; declared for the type checker.
     def _loto_entry(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
@@ -47,6 +41,8 @@ class LotoActionsMixin(ReasonErrorsMixin):
         isolation_point: str,
         applied_by: str,
         exclude_pk: object = 0,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> Row | None:
         raise NotImplementedError
 
@@ -71,9 +67,7 @@ class LotoActionsMixin(ReasonErrorsMixin):
                 f"released by {esc(entry['released_by'])} "
                 f"at {esc(entry['released_at'])}"
             )
-            if entry["released_by"].strip().lower() != (
-                entry["applied_by"].strip().lower()
-            ):
+            if identity_key(entry["released_by"]) != identity_key(entry["applied_by"]):
                 released += (
                     " — not the person who applied it; check your "
                     "energy-control procedure for who may remove it"
@@ -110,15 +104,38 @@ class LotoActionsMixin(ReasonErrorsMixin):
                 "<input name='released_at'>"
                 "<label>Released by</label><input name='released_by'>"
                 "<button>Release</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Transfer lock/tag at shift handover</h2>"
+                "<input type='hidden' name='form' value='transfer'>"
+                "<label>Transferred to</label>"
+                "<input name='transferred_to'>"
+                "<label>Transfer time (YYYY-MM-DD HH:MM)</label>"
+                "<input name='transferred_at'>"
+                "<label>Reason</label><input name='reason'>"
+                "<button>Transfer</button></form>"
                 + self._loto_form(
                     "withdraw", "Withdraw entry", ("reason", "actor", "event_date")
                 )
             )
         else:
-            body += self._loto_form(
-                "reopen", "Reopen release", ("reason", "actor", "event_date")
-            ) + self._loto_form(
-                "withdraw", "Withdraw entry", ("reason", "actor", "event_date")
+            body += (
+                "<form method='post' class='card'>"
+                "<h2>Correct released-by name</h2>"
+                "<input type='hidden' name='form' "
+                "value='correct_released_by'>"
+                "<label>Released by</label>"
+                f"<input name='released_by' "
+                f"value='{esc(entry['released_by'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Event date</label><input name='event_date'>"
+                "<button>Correct name</button></form>"
+                + self._loto_form(
+                    "reopen", "Reopen release", ("reason", "actor", "event_date")
+                )
+                + self._loto_form(
+                    "withdraw", "Withdraw entry", ("reason", "actor", "event_date")
+                )
             )
         return self.html(f"{entry['lock_id']} — lockout/tagout", body)
 
@@ -148,6 +165,10 @@ class LotoActionsMixin(ReasonErrorsMixin):
                     )
                 ],
             )
+        if form == "transfer":
+            return self._loto_transfer(conn, entry, f)
+        if form == "correct_released_by":
+            return self._loto_correct_released_by(conn, entry, f)
         if form == "release":
             return self._loto_release(conn, entry, f)
         if form == "reopen":
@@ -156,95 +177,51 @@ class LotoActionsMixin(ReasonErrorsMixin):
             return self._loto_withdraw(conn, entry, f)
         return self._loto_refusal(entry, [f"Unknown form '{form}'."])
 
-    def _loto_release(self, conn: Connection, entry: Row, f: Fields) -> Response:
-        released_text = f.get("released_at", "").strip()
-        released_by = f.get("released_by", "").strip()
-        errors = []
-        if entry["released_at"]:
-            errors.append(
-                f"{entry['lock_id']} was already released at "
-                f"{entry['released_at']} by {entry['released_by']}; "
-                "reopen the release with a reason before releasing again."
-            )
-        released = _moment(released_text) if released_text else None
-        if not released_text:
-            errors.append(
-                "released_at is empty; enter it — it is never filled in for you."
-            )
-        elif released is None:
-            errors.append(
-                f"released_at '{released_text}' is not a valid YYYY-MM-DD HH:MM moment."
-            )
-        if released is not None:
-            future = self.future_event_date_error(released_text[:10], "released_at")
-            if future:
-                errors.append(future)
-        applied = _moment(entry["applied_at"])
-        if released is not None and applied is not None and released < applied:
-            errors.append(
-                f"released_at {released_text} is before applied_at "
-                f"{entry['applied_at']}; check the release time."
-            )
-        if not released_by:
-            errors.append(
-                "released_by is empty; enter it — it is never filled in for you."
-            )
-        if errors:
-            return self._loto_refusal(entry, errors)
-        conn.execute(
-            "UPDATE loto_entries SET released_at=?, released_by=? WHERE id=?",
-            (released_text, released_by, entry["id"]),
-        )
-        return self.redirect(f"/loto/{entry['id']}")
+    def _loto_moment_life_error(
+        self, conn: Connection, entry: Row, moment_text: str, what: str
+    ) -> str:
+        # A handover and a release are happened moments at the
+        # site, like applying the lock: the same site-life rule
+        # as recording the entry applies, so neither is dated
+        # after the site closed (or before it opened).
+        if not moment_text or _moment(moment_text) is None:
+            return ""
+        site = conn.execute(
+            "SELECT * FROM sites WHERE id=?", (entry["site_id"],)
+        ).fetchone()
+        return self.lifecycle_error(site, moment_text[:10], what)
 
-    def _loto_reopen(self, conn: Connection, entry: Row, f: Fields) -> Response:
-        errors = self._reason_errors(f)
-        if not entry["released_at"]:
-            errors.append(
-                f"{entry['lock_id']} has not been released; there is "
-                "no release to reopen."
-            )
-        present = self._already_locked(
-            conn,
-            str(entry["site_id"]),
-            entry["equipment"],
-            entry["energy_source"],
-            entry["isolation_point"],
-            entry["applied_by"],
-            entry["id"],
-        )
-        if present is not None:
-            errors.append(
-                f"{present['applied_by']} already has {present['lock_id']} "
-                f"on {present['equipment']} at {present['isolation_point']}; "
-                "reopening this release would count one lock twice."
-            )
-        if errors:
-            return self._loto_refusal(entry, errors)
-        note = (
-            f"Release {entry['released_at']} by {entry['released_by']} "
-            f"reopened: {f['reason'].strip()} ({f['actor'].strip()}, "
-            f"{f['event_date'].strip()})"
-        )
-        conn.execute(
-            "UPDATE loto_entries SET released_at='', released_by='', "
-            "correction_note=CASE WHEN correction_note='' THEN ? "
-            "ELSE correction_note || ' ' || ? END WHERE id=?",
-            (note, note, entry["id"]),
-        )
-        return self.redirect(f"/loto/{entry['id']}")
+    @staticmethod
+    def _standing_transfer(entry: Row) -> datetime | None:
+        # The moment the current holder received the lock at the
+        # standing handover, or None when it was never transferred
+        # (or was transferred before the moment was recorded as a
+        # column: unknown, not a refusal).
+        try:
+            text = str(entry["transferred_at"] or "")
+        except IndexError:
+            return None
+        return _moment(text) if text else None
 
     def _loto_withdraw(self, conn: Connection, entry: Row, f: Fields) -> Response:
         errors = self._reason_errors(f)
         if errors:
             return self._loto_refusal(entry, errors)
+        note = (
+            f"Withdrawn: {f['reason'].strip()} ({f['actor'].strip()}, "
+            f"{f['event_date'].strip()})"
+        )
         conn.execute(
-            "UPDATE loto_entries SET withdrawn=1, withdraw_reason=? WHERE id=?",
+            "UPDATE loto_entries SET withdrawn=1, withdraw_reason=?, "
+            "correction_note=CASE WHEN correction_note='' THEN ? "
+            "ELSE correction_note || ' ' || ? END WHERE id=?",
             (
                 (
                     f"{f['reason'].strip()} ({f['actor'].strip()}, "
                     f"{f['event_date'].strip()})"
                 ),
+                note,
+                note,
                 entry["id"],
             ),
         )
@@ -254,28 +231,82 @@ class LotoActionsMixin(ReasonErrorsMixin):
         errors = self._reason_errors(f)
         if not entry["withdrawn"]:
             errors.append(f"Entry {entry['lock_id']} is not withdrawn.")
-        if not entry["released_at"]:
-            present = self._already_locked(
-                conn,
-                str(entry["site_id"]),
-                entry["equipment"],
-                entry["energy_source"],
-                entry["isolation_point"],
-                entry["applied_by"],
-                entry["id"],
+        # A released entry brings its whole interval back, so it
+        # is checked over [applied_at, released_at) too, not only
+        # while unreleased.
+        present = self._already_locked(
+            conn,
+            str(entry["site_id"]),
+            entry["equipment"],
+            entry["energy_source"],
+            entry["isolation_point"],
+            entry["applied_by"],
+            entry["id"],
+            start=_moment(entry["applied_at"]),
+            end=_moment(entry["released_at"]) if entry["released_at"] else None,
+        )
+        if present is not None:
+            errors.append(
+                f"{present['applied_by']} already has "
+                f"{present['lock_id']} on {present['equipment']} "
+                f"at {entry['isolation_point']} "
+                f"from {present['applied_at']} to "
+                f"{present['released_at'] or 'still locked'}; restoring "
+                "this entry would count one person with two locks "
+                "on the same point over the same minutes."
             )
-            if present is not None:
-                errors.append(
-                    f"{present['applied_by']} already has "
-                    f"{present['lock_id']} on {present['equipment']} "
-                    f"at {present['isolation_point']}; restoring "
-                    "this entry would count one lock twice."
-                )
+        # Restoring brings the entry back live at its site, so the
+        # same site-life rule as recording it applies: an entry
+        # applied after the site closed (withdrawn before closure,
+        # so closure was not blocked) stays withdrawn.
+        site = conn.execute(
+            "SELECT * FROM sites WHERE id=?", (entry["site_id"],)
+        ).fetchone()
+        problem = self.lifecycle_error(
+            site, str(entry["applied_at"])[:10], "lockout/tagout entry"
+        )
+        if problem:
+            errors.append(problem)
+        # A transferred entry also brings its handover moment
+        # back live, so a transfer dated after the site closed
+        # (the entry withdrawn before closure, so closure was
+        # not blocked) stays withdrawn too.
+        problem = self._loto_moment_life_error(
+            conn, entry, str(entry["transferred_at"] or ""), "lockout/tagout transfer"
+        )
+        if problem:
+            errors.append(problem)
+        # A released entry also brings its release moment back
+        # live, so a release dated after the site closed (the
+        # entry withdrawn before closure, so closure was not
+        # blocked) stays withdrawn too.
+        problem = self._loto_moment_life_error(
+            conn, entry, str(entry["released_at"] or ""), "lockout/tagout release"
+        )
+        if problem:
+            errors.append(problem)
+        # A transferred entry likewise brings its handover moment
+        # back live, so a transfer dated after the site closed
+        # stays withdrawn too.
+        problem = self._loto_moment_life_error(
+            conn,
+            entry,
+            str(entry["transferred_at"] or ""),
+            "lockout/tagout transfer",
+        )
+        if problem:
+            errors.append(problem)
         if errors:
             return self._loto_refusal(entry, errors)
+        note = (
+            f"Restored: {f['reason'].strip()} ({f['actor'].strip()}, "
+            f"{f['event_date'].strip()})"
+        )
         conn.execute(
-            "UPDATE loto_entries SET withdrawn=0, withdraw_reason='' WHERE id=?",
-            (entry["id"],),
+            "UPDATE loto_entries SET withdrawn=0, withdraw_reason='', "
+            "correction_note=CASE WHEN correction_note='' THEN ? "
+            "ELSE correction_note || ' ' || ? END WHERE id=?",
+            (note, note, entry["id"]),
         )
         return self.redirect(f"/loto/{entry['id']}")
 
@@ -300,6 +331,8 @@ class LotoActionsMixin(ReasonErrorsMixin):
                 "released_by",
                 "status",
                 "notes",
+                "correction_note",
+                "withdraw_reason",
             ]
         )
         for r in reversed(self._loto_rows(conn)):
@@ -320,6 +353,8 @@ class LotoActionsMixin(ReasonErrorsMixin):
                         r["released_by"],
                         _status(r),
                         r["notes"],
+                        r["correction_note"],
+                        r["withdraw_reason"],
                     )
                 ]
             )

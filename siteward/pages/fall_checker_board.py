@@ -23,6 +23,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _fall_checker_share
 from .common import Connection, Fields, Files, Response, esc
@@ -66,10 +67,10 @@ class FallCheckerBoardMixin(BoardCommonMixin):
             "ORDER BY c.checked_date, c.id"
         ):
             name = str(row["checked_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _FallChecker(name)
-                people[name] = person
+                people[identity_key(name)] = person
             checked = str(row["checked_date"])[:10]
             if asof is not None and checked > asof.isoformat():
                 person.after += 1
@@ -83,8 +84,8 @@ class FallCheckerBoardMixin(BoardCommonMixin):
             person.live += 1
             if str(row["result"]) == "ready":
                 person.ready += 1
-            person.areas.add(str(row["area_code"]))
-            person.sites.add(str(row["site_name"]))
+            person.areas.add(identity_key(str(row["area_code"])))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.latest_area = str(row["area_code"])
             person.latest_result = str(row["result"])
             person.latest_date = checked

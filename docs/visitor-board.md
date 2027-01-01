@@ -10,7 +10,8 @@ and who is overdue to leave.
   first (most minutes overdue, host to call), then on site
   (soonest expected departure first), departed, not yet
   entered and withdrawn, with a per-site summary (on site,
-  overdue, distinct hosts and companies) and the overdue share
+  overdue, distinct hosts and companies — a host or company
+  respelled with different spacing or case counts once) and the overdue share
   of those on site, undefined when nobody is on site. Overdue
   is measured against the expected departure entered for each
   visit, never a hidden clock or an assumed visit length, and

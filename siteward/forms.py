@@ -10,14 +10,16 @@ import io
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
 from typing import Any, cast
 
+from .forms_ita_cases import ITA_CASE_COLUMNS as ITA_CASE_COLUMNS
+from .forms_ita_cases import OUTCOME_CODE as OUTCOME_CODE
+from .forms_ita_cases import incident_description as incident_description
+from .forms_ita_cases import ita_cases_csv as ita_cases_csv
+from .forms_ita_cases import validate_cases_for_ita as validate_cases_for_ita
 from .forms_tables import figures_table, reconciliation_table
 from .ita_templates import (
-    OFFICIAL_300_301_HEADER,
     OFFICIAL_300A_HEADER,
-    check_300_301_header,
     check_300a_header,
 )
 from .rules import CASE_TYPES, Record, case_day_counts
@@ -26,17 +28,12 @@ from .rules import CASE_TYPES, Record, case_day_counts
 # these aliases state the shape this module relies on (a generated
 # header tuple in, the list of differences out).
 _check_300a_header = cast("Callable[[tuple[str, ...]], list[str]]", check_300a_header)
-_check_300_301_header = cast(
-    "Callable[[tuple[str, ...]], list[str]]", check_300_301_header
-)
 
 # Generated headers are OSHA's official template headers, taken from
 # ita_templates (retrieved from osha.gov; see that module for the URLs
 # and the ein/ein_number discrepancy). Never retype them here.
 ITA_300A_COLUMNS = OFFICIAL_300A_HEADER
-ITA_CASE_COLUMNS = OFFICIAL_300_301_HEADER
 
-OUTCOME_CODE = {"G": 1, "H": 2, "I": 3, "J": 4}
 
 __all__ = [
     "ARABIC_DIGITS",
@@ -126,11 +123,14 @@ def summary_totals(cases: Iterable[Record]) -> dict[str, int]:
 
 
 # The figures a 300A certification covers (1904.32): every column
-# total plus the entered average employees and total hours. Saving a
-# certification freezes these; any later case correction that moves
-# one marks the summary changed-since-certification (stale) until it
-# is re-certified, instead of silently changing under the old
-# certification.
+# total plus the entered average employees and total hours, and the
+# imported hours on the log the entered total was certified against.
+# Saving a certification freezes these; any later case or hours
+# correction that moves one marks the summary
+# changed-since-certification (stale) until it is re-certified,
+# instead of silently changing under the old certification. The
+# entered total may legitimately differ from imported hours, so the
+# two are frozen side by side, never forced equal.
 CERTIFIED_TOTAL_KEYS = (
     "G",
     "H",
@@ -149,15 +149,25 @@ CERTIFIED_TOTAL_KEYS = (
 CHANGE_REASON_LIMIT = 100  # ITA specifications: change_reason text, 100
 
 
+def _hours_text(value: object) -> str:
+    text = str(value or "").strip()
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
 def certified_snapshot(
     totals: Mapping[str, int],
     annual_average_employees: str,
     total_hours_worked: str,
+    imported_hours: object = None,
 ) -> str:
     """JSON of exactly what was certified, stored with the summary."""
     snap: dict[str, int | str] = {key: int(totals[key]) for key in CERTIFIED_TOTAL_KEYS}
     snap["annual_average_employees"] = str(annual_average_employees or "").strip()
     snap["total_hours_worked"] = str(total_hours_worked or "").strip()
+    if imported_hours is not None:
+        snap["imported_hours"] = _hours_text(imported_hours)
     return json.dumps(snap, sort_keys=True)
 
 
@@ -182,24 +192,45 @@ def certified_differences(
     totals: Mapping[str, int],
     annual_average_employees: str,
     total_hours_worked: str,
+    imported_hours: object = None,
 ) -> list[str]:
-    """'K: 7 -> 9' for every certified figure that has since moved."""
+    """'K: 7 -> 9' for every certified figure that has since moved.
+
+    Imported hours are compared only when the certification froze
+    them and the caller supplies the current figure, so summaries
+    certified before imported hours were frozen keep their old
+    behaviour instead of turning stale on a missing key.
+    """
     current = json.loads(
-        certified_snapshot(totals, annual_average_employees, total_hours_worked)
-    )
-    return [
-        f"{key}: {snapshot[key]} -> {current[key]}"
-        for key in (
-            *CERTIFIED_TOTAL_KEYS,
-            "annual_average_employees",
-            "total_hours_worked",
+        certified_snapshot(
+            totals, annual_average_employees, total_hours_worked, imported_hours
         )
-        if str(snapshot.get(key, "")) != str(current[key])
+    )
+    keys = [
+        *CERTIFIED_TOTAL_KEYS,
+        "annual_average_employees",
+        "total_hours_worked",
     ]
+    if "imported_hours" in snapshot and imported_hours is not None:
+        keys.append("imported_hours")
+    diffs = []
+    for key in keys:
+        before = snapshot.get(key, "")
+        after = current[key]
+        moved = (
+            _hours_text(before) != _hours_text(after)
+            if key == "imported_hours"
+            else str(before) != str(after)
+        )
+        if moved:
+            diffs.append(f"{key}: {before} -> {after}")
+    return diffs
 
 
 def stale_certification_errors(
-    summary: Record | None, totals: Mapping[str, int]
+    summary: Record | None,
+    totals: Mapping[str, int],
+    imported_hours: object = None,
 ) -> list[str]:
     """Why a certified summary must not be submitted as it stands.
 
@@ -227,6 +258,7 @@ def stale_certification_errors(
         totals,
         summary_field(summary, "annual_average_employees"),
         summary_field(summary, "total_hours_worked"),
+        imported_hours,
     )
     if not diffs:
         return []
@@ -383,123 +415,4 @@ def ita_300a_csv(
             "change_reason": summary_field(summary, "change_reason"),
         }
     )
-    return out.getvalue()
-
-
-def _mdy(iso: str) -> str:
-    return datetime.strptime(iso, "%Y-%m-%d").strftime("%m/%d/%Y")
-
-
-def _field(case: Record, name: str) -> str:
-    try:
-        value: str = case[name] or ""
-    except (KeyError, IndexError):
-        return ""
-    return value
-
-
-def incident_description(case: Record) -> str:
-    """ITA incident_description: injury/illness, body parts affected,
-    and the object/substance that directly injured or made the person
-    ill, briefly in this one field (ITA specifications, Dec 2026;
-    docs/sources.md, ITA CSV format). Same composition as
-    300 Log column (F)."""
-    parts = [
-        _field(case, "description").strip(),
-        _field(case, "body_part").strip(),
-        _field(case, "object_substance").strip(),
-    ]
-    return " — ".join(part for part in parts if part)
-
-
-def validate_cases_for_ita(cases: Iterable[Record]) -> list[str]:
-    errors = []
-    for c in cases:
-        label = c["case_number"] or f"case #{c['id']}"
-        for field_name, label_text in (
-            ("job_title", "job title"),
-            ("location", "incident location"),
-            ("description", "incident description"),
-            ("date_of_birth", "date of birth"),
-            ("hire_date", "date of hire"),
-            ("nar_before", "what the employee was doing before"),
-            ("nar_what_happened", "how the incident occurred"),
-            ("nar_injury", "what the injury or illness was"),
-        ):
-            if not (c[field_name] or "").strip():
-                errors.append(
-                    f"{label}: {label_text} is missing (required in the ITA case file)."
-                )
-        if c["death"] and not c["date_of_death"]:
-            errors.append(f"{label}: date of death is missing.")
-        if not _field(c, "body_part").strip():
-            errors.append(
-                f"{label}: body part affected is missing "
-                f"(required in incident_description in the ITA "
-                f"case file)."
-            )
-        if not _field(c, "object_substance").strip():
-            errors.append(
-                f"{label}: object/substance that directly "
-                f"injured or made the person ill is missing "
-                f"(required in incident_description in the ITA "
-                f"case file)."
-            )
-        if len(incident_description(c)) > 255:
-            errors.append(
-                f"{label}: incident_description (description + body part "
-                f"+ object/substance) is "
-                f"{len(incident_description(c))} characters; the ITA "
-                f"limit is 255. Shorten the description, body part or "
-                f"object/substance on the case — nothing is truncated "
-                f"for you."
-            )
-    return errors
-
-
-def ita_cases_csv(site: Record, year: int, cases: Iterable[Record]) -> str:
-    diffs = _check_300_301_header(ITA_CASE_COLUMNS)
-    if diffs:
-        raise ValueError(
-            "ITA 300/301 header differs from OSHA's official "
-            "template: " + "; ".join(diffs)
-        )
-    out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=ITA_CASE_COLUMNS, lineterminator="\r\n")
-    writer.writeheader()
-    for c in cases:
-        writer.writerow(
-            {
-                "establishment_name": site["name"],
-                "year_of_filing": year,
-                "case_number": c["case_number"],
-                "job_title": c["job_title"],
-                "date_of_incident": _mdy(c["incident_date"]),
-                "incident_location": c["location"],
-                "incident_description": incident_description(c),
-                "incident_outcome": OUTCOME_CODE.get(c["outcome"], 4),
-                "dafw_num_away": case_day_counts(
-                    c["outcome"], c["days_away"], c["restriction_days"]
-                )[0],
-                "djtr_num_tr": case_day_counts(
-                    c["outcome"], c["days_away"], c["restriction_days"]
-                )[1],
-                "type_of_incident": CASE_TYPES.get(
-                    c["case_type"], CASE_TYPES["injury"]
-                )[1],
-                "date_of_birth": _mdy(c["date_of_birth"]),
-                "date_of_hire": _mdy(c["hire_date"]),
-                "sex": c["sex"] if c["sex"] in ("M", "F") else "",
-                "treatment_facility_type": 1 if c["treated_in_er"] else 0,
-                "treatment_in_patient": 1 if c["inpatient"] else 0,
-                "time_started_work": c["time_began_work"],
-                "time_of_incident": c["incident_time"],
-                "time_unknown": "" if c["incident_time"] else 1,
-                "nar_before_incident": c["nar_before"],
-                "nar_what_happened": c["nar_what_happened"],
-                "nar_injury_illness": c["nar_injury"],
-                "nar_object_substance": c["object_substance"],
-                "date_of_death": _mdy(c["date_of_death"]) if c["date_of_death"] else "",
-            }
-        )
     return out.getvalue()

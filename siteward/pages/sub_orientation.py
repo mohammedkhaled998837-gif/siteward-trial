@@ -16,7 +16,16 @@ acknowledged.
 from typing import cast
 
 from .boards_common import share
-from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    recorded_site,
+)
 from .sub_orientation_actions import (
     SubOrientationActionsMixin,
     ack_status,
@@ -170,18 +179,27 @@ class SubOrientationMixin(SubOrientationActionsMixin):
             )
             if problem:
                 errors.append(problem)
-        if values["session_id"]:
-            existing = conn.execute(
-                "SELECT session_id FROM sub_orientation_sessions "
-                "WHERE lower(session_id)=lower(?)",
-                (values["session_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Session ID '{existing['session_id']}' is "
-                    "already recorded; the same session is not "
-                    "recorded twice."
-                )
+            ended_problem = self._ended_company_session_error(
+                conn, values["company_name"], values["session_date"]
+            )
+            if ended_problem:
+                errors.append(ended_problem)
+        duplicate = duplicate_id_error(
+            conn,
+            "sub_orientation_sessions",
+            "session_id",
+            values["session_id"],
+            "Session ID",
+            "session",
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if site is not None and values["session_date"]:
+            other = self._identical_live_session(conn, site["id"], values)
+            if other is not None and str(other["session_id"]).lower() != (
+                values["session_id"].lower()
+            ):
+                errors.append(self._duplicate_session_error(other))
         if errors or site is None:
             return self.html(
                 "Subcontractor orientation",
@@ -365,6 +383,8 @@ class SubOrientationMixin(SubOrientationActionsMixin):
                 f"<input name='presenter' value='{esc(session['presenter'])}'>"
                 "<label>Topics covered</label>"
                 f"<input name='topics' value='{esc(session['topics'])}'>"
+                "<label>Notes</label>"
+                f"<input name='notes' value='{esc(session['notes'])}'>"
                 "<label>Reason</label><input name='reason'>"
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label>"
@@ -383,26 +403,21 @@ class SubOrientationMixin(SubOrientationActionsMixin):
                 f"({session['withdraw_reason']}); restore it before "
                 "adding attendees."
             )
-        errors += self._attendee_errors(session, values)
-        if values["attendee_id"]:
-            existing = conn.execute(
-                "SELECT attendee_id FROM sub_orientation_attendees "
-                "WHERE lower(attendee_id)=lower(?)",
-                (values["attendee_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Attendee ID '{existing['attendee_id']}' is "
-                    "already recorded; the same attendee is not "
-                    "recorded twice."
-                )
+        errors += self._attendee_errors(conn, session, values)
+        duplicate = duplicate_id_error(
+            conn,
+            "sub_orientation_attendees",
+            "attendee_id",
+            values["attendee_id"],
+            "Attendee ID",
+            "attendee",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if values["person_name"]:
-            clash = conn.execute(
-                "SELECT attendee_id FROM sub_orientation_attendees "
-                "WHERE session_id=? AND lower(person_name)=lower(?) "
-                "AND withdrawn=0",
-                (session["id"], values["person_name"]),
-            ).fetchone()
+            clash = self._live_attendee_clash(
+                conn, session["id"], values["person_name"]
+            )
             if clash is not None:
                 errors.append(
                     f"{values['person_name']} is already on this "

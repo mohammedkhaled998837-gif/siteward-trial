@@ -11,10 +11,13 @@ paragraph (https://www.ecfr.gov/current/title-29/section-1926.404).
 The board is read at a date the manager enters; nothing is
 assumed or preselected. Per site it counts live items
 overdue, due today, and in date at the entered date (next
-due is the last standing test on or before that date, or the
-in-service date, plus the entered months), the not-overdue
+due is the earliest due date over the kinds the declared
+route requires, each from its latest standing test of that
+kind on or before that date, or the in-service date, plus
+the entered months), the not-overdue
 share in Decimal (undefined when the site has no live item),
-do-not-use items whose last standing test by then failed,
+do-not-use items with a standing failed test of any kind by
+then (a pass clears only fails of its own kind),
 never-tested items, items whose entered interval is over
 the (E) cap, the protection routes, and the oldest overdue
 item by name. Withdrawn items are counted apart, and items
@@ -44,7 +47,7 @@ from .boards_common import (
     site_board_table_row,
 )
 from .common import Connection, Fields, Files, Response, Row, esc
-from .gfci_actions import cap_flag, next_due
+from .gfci_actions import cap_flag, failed_tests, next_due
 
 
 class _Site(BoardSite):
@@ -89,7 +92,7 @@ class GfciBoardMixin(BoardCommonMixin):
             if cap_flag(row):
                 site.cap_flagged += 1
             item_tests = tests.get(int(row["id"]), [])
-            if item_tests and item_tests[-1]["result"] == "fail":
+            if failed_tests(item_tests):
                 site.do_not_use += 1
             if not item_tests:
                 site.never += 1

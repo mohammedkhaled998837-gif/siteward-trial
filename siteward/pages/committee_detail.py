@@ -76,15 +76,65 @@ class CommitteeDetailMixin(CommitteeActionsMixin):
                     "<input name='title' placeholder='Action title'>"
                     "<input name='owner' placeholder='Owner'>"
                     "<input name='due_date' placeholder='YYYY-MM-DD'>"
+                    "<label><input type='checkbox' "
+                    "name='confirm_duplicate_action' value='1'> An "
+                    "identical open action exists but this is "
+                    "genuinely separate work</label>"
+                    "<input name='duplicate_action_reason' "
+                    "placeholder='Why it is separate work "
+                    "(required only then)'>"
                     "<button>Convert to action</button></form>"
+                )
+            correct_owner = ""
+            if not m["withdrawn"]:
+                correct_owner = (
+                    "<form method='post'>"
+                    "<input type='hidden' name='form' "
+                    "value='correct_decision_text'>"
+                    f"<input type='hidden' name='decision_id' value='{d['id']}'>"
+                    f"<input name='decision' value='{esc(d['decision'])}'>"
+                    "<input name='reason' placeholder='Reason'>"
+                    "<button>Correct decision</button></form>"
+                    "<form method='post'>"
+                    "<input type='hidden' name='form' "
+                    "value='correct_decision_owner'>"
+                    f"<input type='hidden' name='decision_id' value='{d['id']}'>"
+                    f"<input name='owner' value='{esc(d['owner'])}'>"
+                    "<input name='reason' placeholder='Reason'>"
+                    "<button>Correct owner</button></form>"
+                    "<form method='post'>"
+                    "<input type='hidden' name='form' "
+                    "value='correct_decision_due'>"
+                    f"<input type='hidden' name='decision_id' value='{d['id']}'>"
+                    f"<input name='due_date' value='{esc(d['due_date'])}'>"
+                    "<input name='reason' placeholder='Reason'>"
+                    "<button>Correct due date</button></form>"
                 )
             body += (
                 f"<tr><td>{esc(d['decision'])}</td><td>{esc(d['owner'])}</td>"
                 f"<td>{esc(d['due_date'])}"
                 + (" <b class='overdue'>overdue</b>" if late else "")
-                + f"</td><td>{link}</td><td>{convert}</td></tr>"
+                + f"</td><td>{link}</td><td>{convert}{correct_owner}</td></tr>"
             )
         body += "</table>"
+        corrections = conn.execute(
+            "SELECT event_date, detail FROM audit_log WHERE "
+            "entity='committee_meeting' AND entity_id=? AND "
+            "event IN ('chair_corrected','decision_owner_corrected',"
+            "'withdrawn','restored',"
+            "'decision_text_corrected','decision_due_corrected') "
+            "ORDER BY event_date, id",
+            (str(m["id"]),),
+        ).fetchall()
+        if corrections:
+            body += (
+                "<div class='card'><h2>Corrections</h2>"
+                + "".join(
+                    f"<div>corrected {esc(e['event_date'])}: {esc(e['detail'])}</div>"
+                    for e in corrections
+                )
+                + "</div>"
+            )
         if not m["withdrawn"]:
             body += (
                 "<form method='post' class='card'><h2>Add attendee</h2>"
@@ -102,6 +152,13 @@ class CommitteeDetailMixin(CommitteeActionsMixin):
                 "<label>Owner</label><input name='owner'>"
                 "<label>Due date (YYYY-MM-DD)</label><input name='due_date'>"
                 "<button>Add decision</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct chair</h2>"
+                "<input type='hidden' name='form' value='correct_chair'>"
+                f"<label>Chair</label><input name='chair' "
+                f"value='{esc(m['chair'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<button>Correct chair</button></form>"
                 + withdraw_restore_form("withdraw", "Withdraw meeting")
             )
         else:
@@ -129,4 +186,12 @@ class CommitteeDetailMixin(CommitteeActionsMixin):
             return self._committee_decision(conn, m, f)
         if form == "convert":
             return self._committee_convert(conn, m, f)
+        if form == "correct_chair":
+            return self._committee_correct_chair(conn, m, f)
+        if form == "correct_decision_owner":
+            return self._committee_correct_decision_owner(conn, m, f)
+        if form == "correct_decision_text":
+            return self._committee_correct_decision_text(conn, m, f)
+        if form == "correct_decision_due":
+            return self._committee_correct_decision_due(conn, m, f)
         return self._committee_refusal(m, [f"Unknown form '{form}'."])

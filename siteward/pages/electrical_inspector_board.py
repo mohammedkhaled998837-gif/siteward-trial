@@ -26,6 +26,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _electrical_inspector_share
 from .common import Connection, Fields, Files, Response, esc
@@ -71,10 +72,10 @@ class ElectricalInspectorBoardMixin(BoardCommonMixin):
             "ORDER BY i.inspected_date, i.id"
         ):
             name = str(row["inspector"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _ElectricalInspector(name)
-                people[name] = person
+                people[identity_key(name)] = person
             inspected = str(row["inspected_date"])[:10]
             if asof is not None and inspected > asof.isoformat():
                 person.after += 1
@@ -88,8 +89,8 @@ class ElectricalInspectorBoardMixin(BoardCommonMixin):
             person.live += 1
             if str(row["result"]) == "pass":
                 person.passed += 1
-            person.installations.add(str(row["installation_code"]))
-            person.sites.add(str(row["site_name"]))
+            person.installations.add(identity_key(str(row["installation_code"])))
+            person.sites.add(identity_key(str(row["site_name"])))
             person.latest_installation = str(row["installation_code"])
             person.latest_result = str(row["result"])
             person.latest_date = inspected

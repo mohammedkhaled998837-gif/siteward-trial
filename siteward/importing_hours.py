@@ -1,9 +1,8 @@
 """Hours CSV import parsing and validation."""
 
 import contextlib
-import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import cast
@@ -18,103 +17,26 @@ from .importing_common import (
     identity_key,
     parse_date,
 )
+from .importing_hours_checks import (
+    HOURS_SITE_REQUIRED,
+    HOURS_WORKER_REQUIRED,
+    WorkerPeriod,
+    connected_periods,
+    parse_plain_hours,
+    site_hours_max,
+    worker_hours_violation,
+)
 
-# One worker's hours in one period: (start, end, hours).
-WorkerPeriod = tuple[date, date, Decimal]
-
-HOURS_WORKER_REQUIRED = [
-    "employee_id",
-    "site",
-    "period_start",
-    "period_end",
-    "hours_worked",
+__all__ = [
+    "HOURS_SITE_REQUIRED",
+    "HOURS_WORKER_REQUIRED",
+    "WorkerPeriod",
+    "connected_periods",
+    "parse_hours",
+    "parse_plain_hours",
+    "site_hours_max",
+    "worker_hours_violation",
 ]
-HOURS_SITE_REQUIRED = ["site", "period_start", "period_end", "hours_worked"]
-
-
-_PLAIN_HOURS = re.compile(r"\d+(\.\d*)?|\.\d+")
-
-
-def parse_plain_hours(raw: str | None) -> Decimal | None:
-    """Hours as one plain number, or None.
-
-    The one format the hours import and the hours edit both read:
-    digits with an optional decimal point. Arabic-Indic digits are
-    digits; str(Decimal(...)) stores them canonical. Exponent
-    ('1e2'), underscore ('1_0'), sign ('+40'), 'NaN'/'Infinity' and
-    superscript forms are not plain: Decimal reads some of them as
-    numbers that do not look like the hours they store, so both
-    paths refuse them by name instead of guessing.
-    """
-    text = (raw or "").strip()
-    if not _PLAIN_HOURS.fullmatch(text):
-        return None
-    return Decimal(text)
-
-
-def site_hours_max(start: date, end: date) -> Decimal:
-    """Most hours one site could work in a period: 24 hours a day
-    for 1,000,000 workers. A site total above this is a typing or
-    exponent mistake (1e400 once poisoned every rate to 0.00), not
-    a real total; it is refused by name, never stored."""
-    return Decimal(((end - start).days + 1) * 24 * 1_000_000)
-
-
-def worker_hours_violation(
-    periods: Sequence[WorkerPeriod],
-) -> tuple[date, date, Decimal, Decimal] | None:
-    """First impossible window in one worker's periods, or None.
-
-    periods: [(start, end, hours)] across every site. Split work is
-    real (40 hours at each of two sites in one period), but one
-    worker cannot work more than 24 hours a day in total: 600 + 600
-    in a 28-day period (672 hours) inflated the rate denominator and
-    understated every rate. For each candidate window
-    the hours that must fall inside it (a row's hours minus what
-    could fall outside the window) may not exceed the window's
-    hours. Returns (window_start, window_end, required, capacity)
-    for the worst window.
-    """
-    if len(periods) == 1:
-        start, end, hours = periods[0]
-        capacity = Decimal(((end - start).days + 1) * 24)
-        if hours > capacity:
-            return start, end, hours, capacity
-        return None
-    worst: tuple[date, date, Decimal, Decimal] | None = None
-    for a in sorted({s for s, _e, _h in periods}):
-        for b in sorted({e for _s, e, _h in periods}):
-            if b < a:
-                continue
-            required = Decimal(0)
-            for s, e, h in periods:
-                inside = (min(e, b) - max(s, a)).days + 1
-                outside = (e - s).days + 1 - max(inside, 0)
-                required += max(Decimal(0), h - 24 * outside)
-            capacity = Decimal(((b - a).days + 1) * 24)
-            if required > capacity and (
-                worst is None or required - capacity > worst[2] - worst[3]
-            ):
-                worst = (a, b, required, capacity)
-    return worst
-
-
-def connected_periods(
-    periods: Sequence[WorkerPeriod], focus: WorkerPeriod
-) -> list[WorkerPeriod]:
-    """Periods chained to focus by overlapping periods (the only
-    ones that can share an impossible window with it)."""
-    chosen = [focus]
-    rest = list(periods)
-    changed = True
-    while changed:
-        changed = False
-        for period in list(rest):
-            if any(period[0] <= c[1] and c[0] <= period[1] for c in chosen):
-                chosen.append(period)
-                rest.remove(period)
-                changed = True
-    return chosen
 
 
 def parse_hours(
@@ -426,7 +348,6 @@ def parse_hours(
                     f"{start} to {end} are already imported."
                 )
             else:
-                seen[row_key] = line
                 bucket = periods_by_key.setdefault((emp_key, site_key), [])
                 for s2, e2end in bucket:
                     if not (end_iso < s2 or start_iso > e2end):
@@ -481,7 +402,17 @@ def parse_hours(
                             "worker); correct the split between sites "
                             "— nothing was imported from this file."
                         )
-                bucket.append((start_iso, end_iso))
+                # Only a row that itself stands is remembered for
+                # later overlap and duplicate checks: a refused row
+                # was never recorded, so its period must not block a
+                # later valid row that overlaps only the refused
+                # one, and a corrected row for the same period (an
+                # 800-hour January row refused over the 744-hour cap,
+                # then the same period at 160) must not be refused
+                # as a duplicate of a row that never stood.
+                if not row_errors:
+                    seen[row_key] = line
+                    bucket.append((start_iso, end_iso))
         if row_errors:
             errors.extend(row_errors)
         else:

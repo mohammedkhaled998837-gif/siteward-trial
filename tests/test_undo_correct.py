@@ -177,12 +177,12 @@ class UndoCorrectTests(unittest.TestCase):
             [("Missing guardrail at stair core",)],
         )
         self.c.post("/observations/1/close", {"closure_note": "Guardrail installed"})
-        self.c.post("/observations/1/reopen")
+        self.c.post("/observations/1/reopen", {"reason": "guard removed"})
         self.assertEqual(self.sql("SELECT status FROM observations"), [("open",)])
         self.c.post("/photos/1/delete")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM photos"), [(0,)])
         self.c.post("/observations/1/withdraw", {"reason": "duplicate"})
-        self.c.post("/observations/1/restore")
+        self.c.post("/observations/1/restore", {"reason": "sheet confirmed"})
         self.assertEqual(self.sql("SELECT withdrawn FROM observations"), [(0,)])
         self.c.post(
             "/inspections/1/edit",
@@ -198,7 +198,7 @@ class UndoCorrectTests(unittest.TestCase):
             self.sql("SELECT inspector FROM inspections"), [("Sara Nasser",)]
         )
         self.c.post("/inspections/1/withdraw", {"reason": "wrong site"})
-        self.c.post("/inspections/1/restore")
+        self.c.post("/inspections/1/restore", {"reason": "round confirmed"})
         self.assertEqual(self.sql("SELECT withdrawn FROM inspections"), [(0,)])
 
     def test_action_close_reopen_reassign_withdraw(self):

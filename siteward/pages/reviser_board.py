@@ -17,7 +17,9 @@ latest live revision named, and the oldest still open
 revision named with its waiting days. Revisions on withdrawn
 analyses and revisions after the entered date are counted
 apart and enter no live count; a reviser with no live
-revision by then is named. Revising, reviewing, signing,
+revision by then is named. A reviser typed respelled (case
+or spacing) is the same reviser and counts once under the
+first recorded spelling. Revising, reviewing, signing,
 withdrawing, or restoring an analysis on the JHA screens
 moves the board.
 """
@@ -27,6 +29,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -73,10 +76,10 @@ class ReviserBoardMixin(BoardCommonMixin):
             "ORDER BY h.event_date, h.id"
         ):
             name = str(row["actor"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Reviser(name)
-                people[name] = person
+                people[identity_key(name)] = person
             revised = str(row["event_date"])[:10]
             if asof is not None and revised > asof.isoformat():
                 person.after += 1
@@ -93,8 +96,8 @@ class ReviserBoardMixin(BoardCommonMixin):
                 if not person.oldest_open_date:
                     person.oldest_open_jha = str(row["jha_id"])
                     person.oldest_open_date = revised
-            person.sites.add(str(row["site_name"]))
-            person.analyses.add(str(row["jha_id"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.analyses.add(identity_key(str(row["jha_id"])))
             person.latest_jha = str(row["jha_id"])
             person.latest_site = str(row["site_name"])
             person.latest_date = revised

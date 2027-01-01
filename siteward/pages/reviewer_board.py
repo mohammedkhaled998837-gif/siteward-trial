@@ -26,6 +26,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -72,10 +73,7 @@ class ReviewerBoardMixin(BoardCommonMixin):
             "ORDER BY h.event_date, h.id"
         ):
             name = str(row["actor"])
-            person = people.get(name)
-            if person is None:
-                person = _Reviewer(name)
-                people[name] = person
+            person = people.setdefault(identity_key(name), _Reviewer(name))
             reviewed = str(row["event_date"])[:10]
             if asof is not None and reviewed > asof.isoformat():
                 person.after += 1
@@ -92,8 +90,8 @@ class ReviewerBoardMixin(BoardCommonMixin):
                 if not person.oldest_open_date:
                     person.oldest_open_jha = str(row["jha_id"])
                     person.oldest_open_date = reviewed
-            person.sites.add(str(row["site_name"]))
-            person.analyses.add(str(row["jha_id"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.analyses.add(identity_key(str(row["jha_id"])))
             person.latest_jha = str(row["jha_id"])
             person.latest_site = str(row["site_name"])
             person.latest_date = reviewed

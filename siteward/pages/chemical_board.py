@@ -18,6 +18,7 @@ import csv
 import io
 from decimal import Decimal
 
+from ..importing_common import identity_key
 from .boards_common import decimal_text, exact_decimal_sum
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 from .drills_actions import csv_cell
@@ -30,6 +31,7 @@ class _Place:
         self.rows: list[Row] = []
         self.missing: list[str] = []
         self.totals: dict[str, Decimal] = {}
+        self.unit_names: dict[str, str] = {}
         self.no_quantity = 0
 
     def add(self, row: Row) -> None:
@@ -39,8 +41,11 @@ class _Place:
         quantity = str(row["quantity"] or "").strip()
         unit = str(row["unit"] or "").strip()
         if quantity and unit:
-            self.totals[unit] = exact_decimal_sum(
-                (self.totals.get(unit, Decimal(0)), Decimal(quantity))
+            # A respelled unit is the same unit: one total, shown
+            # under the first spelling recorded.
+            name = self.unit_names.setdefault(identity_key(unit), unit)
+            self.totals[name] = exact_decimal_sum(
+                (self.totals.get(name, Decimal(0)), Decimal(quantity))
             )
         else:
             self.no_quantity += 1
@@ -61,8 +66,12 @@ class ChemicalBoardMixin(PageMixin):
                 removed += 1
                 continue
             present += 1
-            key = (str(row["site_name"]), str(row["work_area"]))
-            places.setdefault(key, _Place(*key)).add(row)
+            # A respelled site or storage place is the same place:
+            # one row, shown under the first spelling recorded.
+            site = str(row["site_name"])
+            area = str(row["work_area"])
+            key = (identity_key(site), identity_key(area))
+            places.setdefault(key, _Place(site, area)).add(row)
         return list(places.values()), present, removed
 
     def chemical_board(

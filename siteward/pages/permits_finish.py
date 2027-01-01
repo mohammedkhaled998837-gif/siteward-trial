@@ -5,12 +5,13 @@ the close/cancel finish flow lives here. PermitsMixin inherits
 this mixin, so the close and cancel routes are unchanged.
 """
 
-from collections.abc import Callable
-from datetime import datetime, timedelta
+from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 from .. import importing, store
-from .common import Connection, Fields, Files, PageMixin, Response, Row
+from .common import Connection, Fields, Files, Response, Row
+from .permits_finish_flow import PermitsFinishFlowMixin
 
 # Typed view of a helper not annotated in its own module yet;
 # the signature is the one the helper implements.
@@ -20,12 +21,24 @@ permit_datetime = cast(
 )
 
 
-class PermitsFinishMixin(PageMixin):
+class PermitsFinishMixin(PermitsFinishFlowMixin):
     if TYPE_CHECKING:
         # Provided by CorrectRecordsMixin earlier in the app MRO.
         @staticmethod
         def _control_char(
             label: str, value: str, long_text: bool = False
+        ) -> str | None: ...
+
+        # Provided by PermitsImportMixin in the combined app.
+        def _crane_expiry(
+            self, conn: Connection
+        ) -> dict[str, list[tuple[str, str]]]: ...
+
+        def _duplicate_permit_error(
+            self,
+            conn: Connection,
+            candidate: dict[str, str],
+            earlier: Iterable[dict[str, str]] | None = None,
         ) -> str | None: ...
 
     def permit_close(
@@ -50,193 +63,202 @@ class PermitsFinishMixin(PageMixin):
     ) -> Response:
         return self._permit_finish(conn, f, permit_pk, "cancel")
 
-    def _permit_finish(
-        self, conn: Connection, f: Fields, permit_pk: str, verb: str
+    def permit_correct_issuer(
+        self,
+        conn: Connection,
+        method: str,
+        q: Fields,
+        f: Fields,
+        files: Files,
+        permit_pk: str,
     ) -> Response:
-        """Close or cancel an open permit, with reason + actual time.
+        """Correct a misspelled issuer name, state and window standing."""
+        return self._permit_correct(conn, f, permit_pk, "issued_by", "issuer")
 
-        Cancelling is its own screen verb for every permit type: the
-        record is retained in state cancelled (confined-space:
-        cancelled_retained, 1926.1205(e)(1)/(f)), never deleted and
-        never recorded as a plain close.
-        """
+    def permit_correct_location(
+        self,
+        conn: Connection,
+        method: str,
+        q: Fields,
+        f: Fields,
+        files: Files,
+        permit_pk: str,
+    ) -> Response:
+        """Correct a misspelled location, state and window standing."""
+        return self._permit_correct(conn, f, permit_pk, "location", "location")
+
+    def permit_correct_start(
+        self,
+        conn: Connection,
+        method: str,
+        q: Fields,
+        f: Fields,
+        files: Files,
+        permit_pk: str,
+    ) -> Response:
+        """Correct a mistyped start, state and end standing."""
+        return self._permit_correct(conn, f, permit_pk, "starts_at", "start")
+
+    def _permit_correct(
+        self, conn: Connection, f: Fields, permit_pk: str, field: str, label: str
+    ) -> Response:
         p: Row | None = conn.execute(
             "SELECT * FROM permits WHERE id=?", (int(permit_pk),)
         ).fetchone()
+        value = f.get(field, "").strip()
         reason = f.get("reason", "").strip()
-        at_field = "closed_at" if verb == "close" else "cancelled_at"
-        closed_at = f.get(at_field, "").strip()
         errors: list[str] = []
         if p is None:
             errors.append("Permit not found.")
-        elif p["state"] not in ("issued", "open", "suspended"):
-            errors.append(
-                f"{p['permit_id']} is already {p['state']}; "
-                "a closed permit is never reopened — issue "
-                "a new permit referencing it."
-            )
-        if not reason:
-            errors.append(f"A written {verb} reason is required.")
-        elif len(reason) > 10000:
-            # The same close-note limit issue/import enforce: the
-            # reason is stored as the close note on a permit that
-            # is never reopened, so an over-limit paste would be
-            # preserved whole with no screen correction.
-            errors.append(
-                f"The {verb} reason is too long: {len(reason)} "
-                "characters; the limit is 10000, so nothing was "
-                "saved."
-            )
-        elif control := self._control_char(
-            f"The {verb} reason", f.get("reason", ""), True
-        ):
-            # As typed, not stripped: strip() would hide a
-            # trailing VT/FF/NEL, and a closed permit is never
-            # reopened to correct its close note.
+        if not value:
+            errors.append(f"{field} is empty; nothing was saved.")
+        elif p is not None and value == p[field]:
+            errors.append(f"{field} is already {value}; nothing was saved.")
+        elif control := self._control_char(field, f.get(field, "")):
             errors.append(control)
-        closed_dt: datetime | None = None
-        if not closed_at:
-            errors.append(f"Enter the actual {at_field} date-time.")
-        else:
-            # A timezone offset is named, never compared against
-            # the naive stored times (that used to error);
-            # permit times are site-local.
-            closed_dt = permit_datetime(closed_at, at_field, errors.append)
-        horizon = store.future_horizon_days(conn)
-        if (
-            closed_dt is not None
-            and horizon is not None
-            and (closed_dt.date() - self.today_fn()).days > horizon
-        ):
-            # The actual finish time is a recorded date, refused
-            # far ahead only past a horizon the user chose in
-            # Settings; not an OSHA closure deadline.
-            errors.append(
-                f"{at_field} {closed_at} is more than {horizon} "
-                "days ahead of today, the future-date horizon "
-                "you chose in Settings — that is a likely wrong "
-                "year for the actual finish time, so nothing "
-                "was saved."
-            )
-        if not errors and verb == "close" and p is not None:
-            # Closing before the permit starts is a wrong time,
-            # named with both times; cancelling before the start
-            # stays legitimate (rain called the work off).
-            def ignore(_msg: str) -> None:
-                return None
-
-            starts_dt = permit_datetime(p["starts_at"], "starts_at", ignore)
-            if starts_dt is None:
-                # Stored before offsets were refused: compare the
-                # entered wall time, never crash on it.
-                from datetime import datetime as _dt
-
-                try:
-                    starts_dt = _dt.fromisoformat(p["starts_at"]).replace(tzinfo=None)
-                except ValueError:
-                    starts_dt = None
-            if (
-                starts_dt is not None
-                and closed_dt is not None
-                and closed_dt < starts_dt
-            ):
-                errors.append(
-                    f"closed_at {closed_at} is before starts_at "
-                    f"{p['starts_at']} — a permit cannot close "
-                    "before it starts; nothing was saved."
+        if not reason:
+            errors.append("reason is empty; nothing was saved.")
+        if field == "starts_at" and p is not None and value and value != p[field]:
+            errors.extend(self._permit_start_errors(conn, p, value))
+        if p is not None and value and value != p[field]:
+            # The same identity rule as recording a permit: a
+            # correction must not make this standing permit
+            # identical to another standing one, or one permit
+            # would count twice in the open count. A closed or
+            # cancelled permit does not block, matching the
+            # recording door.
+            candidate = {
+                k: str(p[k] or "")
+                for k in (
+                    "permit_id",
+                    "type",
+                    "site",
+                    "location",
+                    "company_id",
+                    "issued_by",
+                    "starts_at",
+                    "ends_at",
+                    "state",
+                    "workers",
+                    "controls",
                 )
-        if (
-            not errors
-            and verb == "close"
-            and p is not None
-            and p["type"] == "hot_work"
-            and p["work_ended_at"]
-        ):
-            minutes = store.get_setting(conn, "hot_work_fire_watch_minutes")
-            if not minutes.isdigit():
-                errors.append(
-                    "Hot-work fire-watch period is not set — choose "
-                    "it in Settings; closure never assumes a period."
-                )
-            else:
-                from datetime import datetime as _dt
-
-                try:
-                    # Stored before offsets were refused: the
-                    # entered wall time is the evidence.
-                    work_ended = _dt.fromisoformat(p["work_ended_at"]).replace(
-                        tzinfo=None
-                    )
-                except ValueError:
-                    work_ended = None
-                    errors.append(
-                        f"work_ended_at '{p['work_ended_at']}' "
-                        "recorded on this permit is not an ISO "
-                        "date-time, so the fire watch cannot be "
-                        "checked; nothing was saved."
-                    )
-                if work_ended is not None and closed_dt is not None:
-                    watch_end = work_ended + timedelta(minutes=int(minutes))
-                    if closed_dt < watch_end:
-                        errors.append(
-                            f"Fire watch ends "
-                            f"{watch_end.isoformat()}; closing at "
-                            f"{closed_at} is before the fire watch "
-                            "is complete."
-                        )
-        if not errors and verb == "close" and p is not None and p["type"] == "hot_work":
-            # A standing fire-watch log that nobody signed off
-            # blocks closure by name, rechecked here at the final
-            # step: the watch the manager logged must be complete,
-            # not merely past its minutes.
-            watch = conn.execute(
-                "SELECT * FROM fire_watches WHERE permit_pk=? "
-                "AND withdrawn=0 AND completed_at=''",
-                (p["id"],),
-            ).fetchone()
-            if watch is not None:
-                from datetime import datetime as _dt
-
-                try:
-                    until = _dt.strptime(
-                        watch["work_ended_at"], "%Y-%m-%d %H:%M"
-                    ) + timedelta(minutes=int(watch["watch_minutes"]))
-                    until_text = until.strftime("%Y-%m-%d %H:%M")
-                except OverflowError:
-                    until_text = "after 9999-12-31 23:59"
-                except ValueError:
-                    until_text = watch["work_ended_at"]
-                errors.append(
-                    f"Fire watch log for {p['permit_id']} stands "
-                    f"incomplete: watcher {watch['watcher']} watches "
-                    f"until {until_text} and nobody signed the watch "
-                    "off; sign it off on the fire watch page before "
-                    "closing the permit."
-                )
-        if errors:
+            }
+            candidate[field] = value
+            duplicate = self._duplicate_permit_error(conn, candidate)
+            if duplicate:
+                errors.append(duplicate)
+        if errors or p is None:
             return self.html(
                 "Permits",
                 self.errors_block(errors) + "<p><a href='/permits'>Permits</a></p>",
             )
-        assert p is not None  # the errors return above covers a missing permit
-        # Confined-space completion/cancellation is a cancellation
-        # retained a year (1926.1205(e)(1)/(f)), not a plain close.
-        if p["type"] == "confined_space":
-            state = "cancelled_retained"
-        elif verb == "cancel":
-            state = "cancelled"
-        else:
-            state = "closed"
+        note = f"{label} {p[field]} -> {value}: {reason}"
+        kept = f"{p['correction_note']}; {note}" if p["correction_note"] else note
         conn.execute(
-            "UPDATE permits SET state=?, closed_at=?, close_note=? "
-            "WHERE id=? AND state IN ('issued','open','suspended')",
-            (state, closed_at, reason, p["id"]),
-        )
-        conn.execute(
-            "INSERT INTO permit_events(permit_id,event,at,note) VALUES(?,?,?,?)",
-            (p["id"], state, closed_at, reason),
+            f"UPDATE permits SET {field}=?, correction_note=? WHERE id=?",
+            (value, kept, p["id"]),
         )
         store.audit(
-            conn, "permit", p["permit_id"], state, f"closed_at: {closed_at} — {reason}"
+            conn,
+            "permit",
+            p["permit_id"],
+            f"{label} corrected",
+            note,
+            on=self.today_fn(),
         )
         return self.redirect("/permits")
+
+    def _permit_start_errors(self, conn: Connection, p: Row, value: str) -> list[str]:
+        """The issue rules a corrected start must still meet.
+
+        The start is the authorization window's opening evidence,
+        so correcting the typing never widens it past what issuing
+        would have allowed: a standing permit only, a real moment
+        before the entered end, inside the site's life, not before
+        a named worker was hired, and not after work recorded
+        under the permit (its own work-ended time, a confined
+        entry, a fire watch) already happened.
+        """
+        errors: list[str] = []
+        if p["state"] not in ("issued", "open", "suspended", "draft"):
+            errors.append(
+                f"{p['permit_id']} is already {p['state']}; a finished "
+                "permit's start is never rewritten — issue a new "
+                "permit referencing it. Nothing was saved."
+            )
+
+        def ignore(_msg: str) -> None:
+            return None
+
+        starts = permit_datetime(value, "starts_at", errors.append)
+        if starts is None:
+            return errors
+        ends = permit_datetime(str(p["ends_at"]), "ends_at", ignore)
+        if ends is not None and starts >= ends:
+            errors.append(
+                f"starts_at {value} is not before ends_at "
+                f"{p['ends_at']} — a permit cannot start at or after "
+                "it ends; nothing was saved."
+            )
+        site = conn.execute(
+            "SELECT opened_date, closed_date FROM sites WHERE name=?",
+            (p["site"],),
+        ).fetchone()
+        day = starts.date().isoformat()
+        if site is not None and site["opened_date"] and day < site["opened_date"]:
+            errors.append(
+                f"starts_at {value} is before site '{p['site']}' "
+                f"opened {site['opened_date']}; nothing was saved."
+            )
+        if site is not None and site["closed_date"] and day > site["closed_date"]:
+            errors.append(
+                f"starts_at {value} is after site '{p['site']}' "
+                f"closed {site['closed_date']}; nothing was saved."
+            )
+        hire_by_key = {
+            importing.identity_key(str(r["employee_id"])): (
+                str(r["employee_id"]),
+                str(r["hire_date"]),
+            )
+            for r in conn.execute(
+                "SELECT employee_id, hire_date FROM workers WHERE hire_date<>''"
+            )
+        }
+        for worker in str(p["workers"] or "").split(";"):
+            found = hire_by_key.get(importing.identity_key(worker))
+            if found is not None and day < found[1]:
+                errors.append(
+                    f"worker {found[0]} was hired {found[1]}; "
+                    f"starts_at {value} is before they were hired, "
+                    "so nothing was saved."
+                )
+        recorded = [
+            (str(p["work_ended_at"] or ""), "its recorded work_ended_at"),
+        ]
+        recorded += [
+            (str(r["entered_at"]), f"confined entry {r['entry_id']} entered_at")
+            for r in conn.execute(
+                "SELECT entry_id, entered_at FROM confined_entries "
+                "WHERE permit_pk=? AND withdrawn=0",
+                (p["id"],),
+            )
+        ]
+        recorded += [
+            (str(r["work_ended_at"]), "a fire watch work_ended_at")
+            for r in conn.execute(
+                "SELECT work_ended_at FROM fire_watches "
+                "WHERE permit_pk=? AND withdrawn=0",
+                (p["id"],),
+            )
+        ]
+        for text, what in recorded:
+            if not text:
+                continue
+            moment = permit_datetime(text.replace(" ", "T"), "starts_at", ignore)
+            if moment is not None and starts > moment:
+                errors.append(
+                    f"starts_at {value} is after {what} {text}; work "
+                    "recorded under this permit cannot predate its "
+                    "start, so nothing was saved."
+                )
+        return errors

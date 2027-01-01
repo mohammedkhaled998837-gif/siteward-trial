@@ -53,7 +53,11 @@ confidential list of case numbers and names (1904.29(b)(7)–(9),
 the 301 keeps the employee-name field the form itself asks for and is
 flagged as a privacy-concern case, with access limited under 1904.35. If facts change, edit the case
 and the decision is re-walked; the log is kept current during the
-5-year retention period (1904.33). A recorded case date past
+5-year retention period (1904.33). Case numbers run per
+establishment per year, so a case corrected onto another
+establishment's log, or into another year's log, takes that log's
+next free number (old -> new in the audit trail) instead of
+duplicating a number already standing there. A recorded case date past
 your chosen future-date horizon — incident, learned, date of
 death, or 301 completed — is refused naming every such date, and
 nothing is
@@ -64,10 +68,21 @@ employee address, physician, treatment facility, the 301
 narratives, the completed-by name, title or phone, or the
 separate-case reason is likewise refused naming the field and the
 character code, and nothing is saved; tab, and newline in the
-long-text fields, are ordinary text.
+long-text fields, are ordinary text. Sex on the case is M, F, or
+blank if unknown, as the ITA case file takes it; any other letter
+is refused by name and nothing is saved.
 
 **Severe events are reported separately from recording** (1904.39,
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.39>):
 a work-related fatality within 8 hours; in-patient hospitalization,
 amputation, or loss of an eye within 24 hours. The case screen flags
-these with the reporting routes.
+these with the reporting routes. A fatality is flagged only when the
+death occurs within 30 days of the incident; a death after that is
+still recorded as a (G) case, with no 8-hour flag, and a case decided
+not work-related or withdrawn as entered in error is not flagged. The
+reporting window runs from finding out about the severe event, so at
+site closure a death weeks after the incident was learned of still
+needs a named reporting owner on the day of the death and the day
+after (only dates are known, not hours). A death after the 30-day
+window does not move that anchor: a separate 24-hour duty still
+runs from the date the incident was learned of.

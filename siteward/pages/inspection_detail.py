@@ -177,6 +177,19 @@ class InspectionDetailMixin(InspectionDetailPostMixin):
         class='card'><h2>Submit round for review</h2>
         <label>Submitted by</label><input name='submitted_by' required>
         <button>Submit round</button></form>"""
+        if insp["submitted_by"]:
+            body += f"""
+        <div class='card'><p>Submitted by {esc(insp["submitted_by"])}
+        on {esc(insp["submitted_date"])}</p>
+        <form method='post'
+        action='/inspections/{insp["id"]}/correct-submitter'>
+        <h2>Correct submitter name</h2>
+        <label>Submitted by</label>
+        <input name='submitted_by' required
+        value='{esc(insp["submitted_by"])}'>
+        <label>Reason for the correction</label>
+        <input name='reason' required>
+        <button>Save correction</button></form></div>"""
         if insp["review_status"] == "submitted":
             body += f"""
         <form method='post' action='/inspections/{insp["id"]}/return'
@@ -284,6 +297,7 @@ class InspectionDetailMixin(InspectionDetailPostMixin):
             else:
                 body += f"""
             <form method='post' action='/observations/{o["id"]}/reopen'>
+            <label>Reopen reason</label><input name='reason'>
             <button>Reopen observation</button></form>"""
             body += f"""
             <details><summary>Correct / withdraw observation</summary>
@@ -303,11 +317,35 @@ class InspectionDetailMixin(InspectionDetailPostMixin):
                 '<form method="post" action="/observations/'
                 + str(o["id"])
                 + '/restore">'
+                "<label>Restore reason</label><input name='reason'>"
                 "<button>Restore observation</button></form>"
                 if o["withdrawn"]
                 else ""
             }
             </details></div>"""
+        history = conn.execute(
+            "SELECT entity, entity_id, event, detail, event_date "
+            "FROM audit_log WHERE event IN ('withdrawn', 'restored') "
+            "AND ((entity='inspection' AND entity_id=?) "
+            "OR (entity='observation' AND entity_id IN "
+            "(SELECT CAST(id AS TEXT) FROM observations "
+            "WHERE inspection_id=?))) ORDER BY id",
+            (str(insp["id"]), inspection_id),
+        ).fetchall()
+        if history:
+            body += "<div class='card'><h2>Withdraw / restore history</h2><ul>"
+            for event in history:
+                label = (
+                    "Inspection"
+                    if event["entity"] == "inspection"
+                    else f"Observation #{event['entity_id']}"
+                )
+                detail = f": {esc(event['detail'])}" if event["detail"] else ""
+                body += (
+                    f"<li>{label} {esc(event['event'])} "
+                    f"{esc(event['event_date'])}{detail}</li>"
+                )
+            body += "</ul></div>"
         if self.round_read_only(insp):
             body += (
                 "<div class='warn'><b>Preserved version:</b> "
@@ -337,6 +375,7 @@ class InspectionDetailMixin(InspectionDetailPostMixin):
             body += (
                 f"<form method='post' "
                 f"action='/inspections/{insp['id']}/restore'>"
+                "<label>Restore reason</label><input name='reason'>"
                 "<button>Restore inspection</button></form>"
             )
         else:

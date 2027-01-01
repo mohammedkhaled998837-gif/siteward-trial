@@ -23,8 +23,10 @@ interval longer than the (E)(4) cap is flagged. For
 GFCI items the paragraph sets no test interval, so the
 entered interval is the site program's own. A fail
 names the defect and the item is do-not-use until a
-later pass. Next due is the last standing test (or the
-in-service date) plus the entered months.
+later pass of the same kind. Next due is the earliest
+due date over the kinds the declared route requires,
+each from its latest standing test of that kind (or
+the in-service date) plus the entered months.
 """
 
 from typing import cast
@@ -290,16 +292,46 @@ class GfciMixin(GfciDetailMixin):
                 f"in_service_date '{values['in_service_date']}' is "
                 "not a valid YYYY-MM-DD date."
             )
+        elif future := self.future_event_date_error(
+            values["in_service_date"], "in_service_date"
+        ):
+            errors.append(future)
         errors += self._interval_months_errors(values["test_interval_months"])
         if values["site_id"]:
             site_error = site_id_error(conn, values["site_id"])
             if site_error:
                 errors.append(site_error)
+            elif values["site_id"].isdigit() and self.valid_date(
+                values["in_service_date"]
+            ):
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (int(values["site_id"]),)
+                ).fetchone()
+                problem = self.lifecycle_error(
+                    site, values["in_service_date"], "GFCI item"
+                )
+                if problem:
+                    errors.append(problem)
         duplicate = duplicate_id_error(
             conn, "gfci_items", "item_id", values["item_id"], "Item ID", "item"
         )
         if duplicate:
             errors.append(duplicate)
+        if not errors:
+            identical = self._gfci_duplicate_error(
+                conn,
+                site_id=int(values["site_id"]),
+                location=values["location"],
+                description=values["description"],
+                protection_kind=values["protection_kind"],
+                fixed_not_exposed=1 if values["fixed_not_exposed"] == "yes" else 0,
+                competent_person=values["competent_person"],
+                in_service_date=values["in_service_date"],
+                interval_months=written_whole_value(values["test_interval_months"]),
+                notes=values["notes"],
+            )
+            if identical:
+                errors.append(identical)
         if errors:
             return self.html(
                 "GFCI / assured grounding tests",

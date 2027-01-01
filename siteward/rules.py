@@ -7,8 +7,7 @@ Rules: United States — OSHA 29 CFR Part 1904.
 - Incidence rate formula: cases x 200,000 / hours worked (BLS).
 """
 
-import sqlite3
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -28,10 +27,20 @@ from .rules_criteria import SPECIAL_CRITERIA as SPECIAL_CRITERIA
 from .rules_criteria import SUBPART_C as SUBPART_C
 from .rules_criteria import SUBPART_D as SUBPART_D
 from .rules_criteria import WORK_RELATED_EXCEPTIONS as WORK_RELATED_EXCEPTIONS
+from .rules_plan import EXPIRY_KINDS as EXPIRY_KINDS
+from .rules_plan import NO_PERIOD_STANDARDS as NO_PERIOD_STANDARDS
+from .rules_plan import PERMIT_STATES as PERMIT_STATES
+from .rules_plan import PERMIT_TYPES as PERMIT_TYPES
+from .rules_plan import PLAN_FLOORS as PLAN_FLOORS
+from .rules_plan import PLAN_SOURCES as PLAN_SOURCES
+from .rules_plan import Record as Record
+from .rules_plan import permit_state as permit_state
+from .rules_plan import plan_dates as plan_dates
+from .rules_plan import plan_summary as plan_summary
+from .rules_plan import training_state as training_state
 
 # A stored record as callers hand it over: a database row, or a plain
 # mapping with the same keys (tests and JSON payloads).
-Record = sqlite3.Row | Mapping[str, Any]
 
 
 @dataclass
@@ -137,6 +146,78 @@ def decide(
         ],
         outcome,
     )
+
+
+def severe_event_hours(case: Record) -> int | None:
+    """1904.39 reporting window in hours for one case, or None.
+
+    A work-related fatality is reported within 8 hours, but only
+    when the death occurs within 30 days of the incident; an
+    in-patient hospitalization, amputation, or loss of an eye is
+    reported within 24 hours. A case decided not work-related, or
+    withdrawn as entered in error, carries no reporting duty, so
+    no surface may flag it. An undecided case still flags: the
+    facts match until decided otherwise. Recording is separate:
+    a death on day 31 is still a recordable (G) case.
+    """
+
+    def field(name: str) -> Any:
+        try:
+            return case[name]
+        except (KeyError, IndexError):
+            return None
+
+    if field("withdrawn"):
+        return None
+    if field("decided") and field("work_related") == 0:
+        return None
+    if field("death"):
+        try:
+            gap = (
+                date.fromisoformat(str(field("date_of_death")))
+                - date.fromisoformat(str(field("incident_date")))
+            ).days
+        except ValueError:
+            gap = 0
+        if gap <= 30:
+            return 8
+    if field("inpatient") or field("amputation") or field("loss_of_eye"):
+        return 24
+    return None
+
+
+def severe_event_anchor(case: Record) -> date | None:
+    """Date the 1904.39 reporting window runs from, or None.
+
+    The window runs from finding out about the severe event. For
+    a reportable death that is the death itself when it falls
+    after the incident was learned of: a worker injured on the
+    1st, learned of on the 2nd, who dies on the 20th starts the
+    8-hour duty on the 20th, not the 2nd. A death after the
+    30-day fatality window starts no duty of its own, so it must
+    not move the anchor of a separate 24-hour hospitalization,
+    amputation, or loss-of-eye duty, which anchors on the date
+    learned. No duty, no anchor. Only dates are stored, never
+    hours.
+    """
+
+    def field(name: str) -> Any:
+        try:
+            return case[name]
+        except (KeyError, IndexError):
+            return None
+
+    hours = severe_event_hours(case)
+    if hours is None:
+        return None
+    names = ("learned_date", "date_of_death") if hours == 8 else ("learned_date",)
+    anchors = []
+    for name in names:
+        try:
+            anchors.append(date.fromisoformat(str(field(name))))
+        except ValueError:
+            continue
+    return max(anchors) if anchors else None
 
 
 def counted_days(days: int | None) -> int:
@@ -283,115 +364,6 @@ def reconciliation_lines(
 
 
 # Inspection plan: cited floors by item type, not basis label.
-PLAN_FLOORS = {
-    "excavation": ("1926.651(k)(1)", ("daily", "each_shift")),
-    "scaffold": ("1926.451(f)(3)", ("each_shift",)),
-    "crane": ("1926.1412(d)/(e)", ("each_shift", "monthly", "crane")),
-}
-PLAN_SOURCES = {
-    "excavation": "https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.651",
-    "scaffold": "https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.451",
-    "crane": "https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.1412",
-    "general": "https://www.ecfr.gov/current/title-29/section-1926.20",
-}
-
-
-def plan_dates(item: Record, start: date, end: date) -> list[tuple[date, str]]:
-    """[(due_date, shift)] for one plan item inside [start, end]."""
-    from calendar import monthrange as _monthrange
-    from datetime import date as _date
-    from datetime import timedelta as _td
-
-    def monthly_due(day: date, anchor: date) -> bool:
-        # A monthly anchor on the 31st falls due on the last day
-        # of a shorter month, never skipped: monthly means every
-        # month, February included.
-        return day.day == min(anchor.day, _monthrange(day.year, day.month)[1])
-
-    lo = max(start, _date.fromisoformat(item["active_from"]))
-    hi = min(end, _date.fromisoformat(item["active_to"]))
-    if lo > hi:
-        return []
-    kind, cal = item["frequency_kind"], item["calendar"]
-    shifts = int(item["shifts_per_day"] or 1)
-    out: list[tuple[date, str]] = []
-    day = lo
-    while day <= hi:
-        working = day.weekday() < 5
-        due = False
-        if kind == "weekly":
-            due = day.weekday() == int(item["weekday"])
-            if cal == "working" and not working:
-                due = False
-        elif kind in ("daily", "each_shift", "crane"):
-            due = working if cal == "working" else True
-        elif kind == "every_n":
-            anchor = _date.fromisoformat(item["anchor_date"])
-            due = (
-                day >= anchor and (day - anchor).days % int(item["interval_days"]) == 0
-            )
-        elif kind == "monthly":
-            anchor = _date.fromisoformat(item["anchor_date"])
-            due = monthly_due(day, anchor)
-        if due:
-            if kind in ("each_shift", "crane"):
-                out += [(day, str(s + 1)) for s in range(shifts)]
-            else:
-                out.append((day, ""))
-            if kind == "crane":
-                anchor = _date.fromisoformat(item["anchor_date"])
-                if monthly_due(day, anchor):
-                    out.append((day, "monthly"))
-        day += _td(days=1)
-    return out
-
-
-def plan_summary(rows: Sequence[Record], as_of: str) -> dict[str, int | str]:
-    """Counts + identity; late always against original due_date."""
-    c = dict(
-        planned=len(rows),
-        cancelled=0,
-        on_time=0,
-        late=0,
-        missed=0,
-        overdue=0,
-        not_yet=0,
-        event=0,
-    )
-    for r in rows:
-        if r["trigger"]:
-            c["event"] += 1
-        if r["status"] == "cancelled":
-            c["cancelled"] += 1
-        elif r["status"] == "completed":
-            if r["completed_date"] > r["due_date"]:
-                c["late"] += 1
-            else:
-                c["on_time"] += 1
-        elif r["status"] == "missed":
-            c["missed"] += 1
-        elif r["due_date"] < as_of:
-            c["overdue"] += 1
-        else:
-            c["not_yet"] += 1
-    c["denominator"] = c["planned"] - c["cancelled"]
-    c["completed"] = c["on_time"] + c["late"]
-
-    def pct(n: int) -> str:
-        if not c["denominator"]:
-            return "not computed (denominator 0)"
-        from decimal import ROUND_HALF_UP, Decimal
-
-        v = (Decimal(n) * 100 / c["denominator"]).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
-        return f"{n}/{c['denominator']} = {v:.2f}%"
-
-    return {
-        **c,
-        "completion": pct(c["completed"]),
-        "on_time_pct": pct(c["on_time"]),
-    }
 
 
 # Training + hazardous permits (docs/training-permits-
@@ -400,62 +372,3 @@ def plan_summary(rows: Sequence[Record], as_of: str) -> dict[str, int | str]:
 # osha_calendar expiry claimed for these is refused, never relabelled
 # silently. Fall 1926.503, scaffold 1926.454, confined 1926.1207,
 # signal 1926.1428 are trigger-retraining duties.
-NO_PERIOD_STANDARDS = (
-    "1926.503",
-    "1926.454",
-    "1926.1207",
-    "1926.1428",
-    "1926.405",
-    "1926.50",
-)
-EXPIRY_KINDS = ("osha_calendar", "card_expiry", "owner_review", "trigger")
-PERMIT_TYPES = ("hot_work", "confined_space", "electrical", "lifting")
-PERMIT_STATES = (
-    "draft",
-    "issued",
-    "open",
-    "suspended",
-    "closed",
-    "cancelled",
-    "cancelled_retained",
-    "terminated",
-)
-
-
-def training_state(record: Record, asof: date, horizon_days: int | None) -> str:
-    """expired > trigger-due > expiring > current, in that precedence.
-
-    horizon_days None means the manager has not chosen one: expiring
-    is then unknowable and reported as 'expiring?' by the caller.
-    Expiring includes today and the horizon end date.
-    """
-    expiry = record["expiry_or_review_date"] or ""
-    if (
-        record["expiry_kind"] in ("osha_calendar", "card_expiry")
-        and expiry
-        and expiry < asof.isoformat()
-    ):
-        return "expired"
-    if record["trigger_date"]:
-        return "trigger-due"
-    # Day difference, not asof + horizon: a horizon past the
-    # last showable date still means every later expiry is
-    # expiring, and building that end date would overflow.
-    if (
-        expiry
-        and horizon_days is not None
-        and 0 <= (date.fromisoformat(expiry) - asof).days <= horizon_days
-    ):
-        return "expiring"
-    return "current"
-
-
-def permit_state(permit: Record, asof: date) -> str:
-    """Expired-unclosed is derived, never stored by a timer."""
-    state: str = permit["state"]
-    if (
-        state in ("issued", "open", "suspended")
-        and permit["ends_at"][:10] < asof.isoformat()
-    ):
-        return "expired-unclosed"
-    return state

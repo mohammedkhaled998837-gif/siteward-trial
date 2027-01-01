@@ -28,6 +28,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -74,10 +75,10 @@ class ConductorBoardMixin(BoardCommonMixin):
             "ORDER BY d.drill_date, d.id"
         ):
             name = str(row["conducted_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Conductor(name)
-                people[name] = person
+                people[identity_key(name)] = person
             if asof is not None and str(row["drill_date"]) > asof.isoformat():
                 person.after += 1
                 continue
@@ -87,7 +88,7 @@ class ConductorBoardMixin(BoardCommonMixin):
             person.live += 1
             person.expected += int(row["expected_headcount"])
             person.accounted += int(row["accounted_headcount"])
-            person.sites.add(str(row["site_name"]))
+            person.sites.add(identity_key(str(row["site_name"])))
             found, converted = findings.get(int(row["id"]), (0, 0))
             person.findings += found
             person.converted += converted

@@ -17,11 +17,25 @@ from datetime import datetime, timedelta
 from typing import cast
 
 from .. import store
-from .common import Connection, Fields, Files, Response, Row, esc, written_whole_value
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    before_hire_worker_error,
+    ended_company_worker_error,
+    esc,
+    written_whole_value,
+)
 from .common import fmt_moment as _fmt
 from .common import parse_moment as _parse_moment
 from .drills_actions import csv_cell as _csv_safe
-from .lone_worker_detail import LoneWorkerDetailMixin
+from .lone_worker_detail import (
+    LoneWorkerDetailMixin,
+    never_due_interval_error,
+    overlapping_lone_shift,
+)
 
 __all__ = ["LoneWorkersMixin", "_csv_safe", "_fmt", "_parse_moment"]
 
@@ -33,6 +47,59 @@ _GUIDANCE = (
     "interval, contact and what happens on a missed check-in are "
     "yours to agree and enter here."
 )
+
+
+def lone_slots(
+    conn: Connection, shift: Row, as_of: datetime
+) -> list[tuple[datetime, str, str]]:
+    """(due, status, met-by) per expected slot as of a moment."""
+    start = _parse_moment(f"{shift['work_date']}T{shift['start_time']}")
+    end = _parse_moment(f"{shift['work_date']}T{shift['end_time']}")
+    assert start is not None and end is not None
+    returned = _parse_moment(shift["returned_at"]) if shift["returned_at"] else None
+    checkins = [
+        _parse_moment(r["checked_at"])
+        for r in conn.execute(
+            "SELECT checked_at FROM lone_worker_checkins "
+            "WHERE shift_id=? ORDER BY checked_at",
+            (shift["id"],),
+        )
+    ]
+    slots: list[tuple[datetime, str, str]] = []
+    interval = int(shift["interval_minutes"])
+    if interval <= 0 or interval > (end - start).total_seconds() // 60:
+        # A shift stored before the interval was checked by
+        # value can carry an interval whose first due time is
+        # past the shift end (or past the calendar): it has no
+        # expected slots, and adding it would overflow instead
+        # of reading the record. A non-positive interval would
+        # never advance the due time.
+        return slots
+    previous = start
+    due = start + timedelta(minutes=interval)
+    while due <= end:
+        if returned is not None and due > returned:
+            break
+        met_by = ""
+        for moment in checkins:
+            if moment is not None and moment > as_of:
+                continue
+            if moment is not None and previous < moment <= due:
+                met_by = _fmt(moment)
+                break
+            if previous == start and moment == start:
+                met_by = _fmt(moment)
+                break
+        if met_by:
+            status = "met"
+        elif due <= as_of:
+            status = "missed"
+        else:
+            status = "not yet due"
+        slots.append((due, status, met_by))
+        previous = due
+        due = due + timedelta(minutes=interval)
+    return slots
 
 
 class LoneWorkersMixin(LoneWorkerDetailMixin):
@@ -49,54 +116,7 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
     def _slots(
         self, conn: Connection, shift: Row, as_of: datetime
     ) -> list[tuple[datetime, str, str]]:
-        """(due, status, met-by) per expected slot as of a moment."""
-        start = _parse_moment(f"{shift['work_date']}T{shift['start_time']}")
-        end = _parse_moment(f"{shift['work_date']}T{shift['end_time']}")
-        assert start is not None and end is not None
-        returned = _parse_moment(shift["returned_at"]) if shift["returned_at"] else None
-        checkins = [
-            _parse_moment(r["checked_at"])
-            for r in conn.execute(
-                "SELECT checked_at FROM lone_worker_checkins "
-                "WHERE shift_id=? ORDER BY checked_at",
-                (shift["id"],),
-            )
-        ]
-        slots: list[tuple[datetime, str, str]] = []
-        interval = int(shift["interval_minutes"])
-        if interval <= 0 or interval > (end - start).total_seconds() // 60:
-            # A shift stored before the interval was checked by
-            # value can carry an interval whose first due time is
-            # past the shift end (or past the calendar): it has no
-            # expected slots, and adding it would overflow instead
-            # of reading the record. A non-positive interval would
-            # never advance the due time.
-            return slots
-        previous = start
-        due = start + timedelta(minutes=interval)
-        while due <= end:
-            if returned is not None and due > returned:
-                break
-            met_by = ""
-            for moment in checkins:
-                if moment is not None and moment > as_of:
-                    continue
-                if moment is not None and previous < moment <= due:
-                    met_by = _fmt(moment)
-                    break
-                if previous == start and moment == start:
-                    met_by = _fmt(moment)
-                    break
-            if met_by:
-                status = "met"
-            elif due <= as_of:
-                status = "missed"
-            else:
-                status = "not yet due"
-            slots.append((due, status, met_by))
-            previous = due
-            due = due + timedelta(minutes=interval)
-        return slots
+        return lone_slots(conn, shift, as_of)
 
     @staticmethod
     def _lone_counts(slots: list[tuple[datetime, str, str]]) -> tuple[int, int, int]:
@@ -315,6 +335,13 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
             errors.append(
                 "The end time must be after the start time; nothing was saved."
             )
+        # Read the times by value: 08:00:00 is the same start as
+        # 08:00, so the duplicate check below and the stored
+        # shift both see one spelling.
+        if start is not None:
+            start_time = start.strftime("%H:%M")
+        if end is not None:
+            end_time = end.strftime("%H:%M")
         raw_interval = f.get("interval_minutes", "").strip()
         # Read the interval by value, like the other written
         # counts: decimal digits in any script, leading zeros are
@@ -338,6 +365,10 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
                     "past any date that can be shown; enter the "
                     "interval you agreed. Nothing was saved."
                 )
+        if interval > 0 and start is not None and end is not None and end > start:
+            problem = never_due_interval_error(start, end, interval)
+            if problem:
+                errors.append(problem)
         contact = f.get("contact_name", "").strip()
         location = f.get("location", "").strip()
         task = f.get("task", "").strip()
@@ -362,16 +393,35 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
             problem = self.lifecycle_error(site, work_date, "lone shift")
             if problem:
                 errors.append(problem)
-        if worker is not None and self.valid_date(work_date) and start is not None:
-            dup = conn.execute(
-                "SELECT id FROM lone_worker_shifts WHERE worker_id=? "
-                "AND work_date=? AND start_time=? AND withdrawn=0",
-                (worker["id"], work_date, start_time),
-            ).fetchone()
+        if worker is not None and self.valid_date(work_date):
+            ended = ended_company_worker_error(
+                conn, worker, work_date, f"a lone shift dated {work_date}"
+            )
+            if ended:
+                errors.append(ended)
+            # Nor alone before they were hired: correcting the
+            # hire date past a standing lone shift is refused, so
+            # scheduling one before the hire date must refuse too.
+            before_hire = before_hire_worker_error(worker, work_date, "A lone shift")
+            if before_hire:
+                errors.append(before_hire)
+        if (
+            worker is not None
+            and self.valid_date(work_date)
+            and start is not None
+            and end is not None
+            and end > start
+        ):
+            dup = overlapping_lone_shift(
+                conn, worker["id"], work_date, start_time, end_time
+            )
             if dup is not None:
                 errors.append(
-                    f"{worker['full_name']} is already scheduled alone "
-                    f"on {work_date} at {start_time} (#{dup['id']}); "
+                    f"This shift {start_time}-{end_time} overlaps "
+                    f"{worker['full_name']}'s live lone shift "
+                    f"#{dup['id']} {dup['start_time']}-{dup['end_time']} "
+                    f"on {work_date}; one worker is not alone in two "
+                    "places at once; already scheduled alone, and "
                     "the same shift is not scheduled twice. "
                     "Nothing was saved."
                 )
@@ -405,5 +455,6 @@ class LoneWorkersMixin(LoneWorkerDetailMixin):
             "scheduled",
             f"{work_date} {start_time}-{end_time} {worker['full_name']} "
             f"every {interval} minutes to {contact}",
+            on=self.today_fn(),
         )
         return self.redirect(f"/lone-workers/{shift_id}")

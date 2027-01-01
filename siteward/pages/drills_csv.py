@@ -127,6 +127,7 @@ class DrillsCsvMixin(PageMixin):
                 "action_title",
                 "action_status",
                 "median_evacuation_seconds",
+                "correction_note",
             ]
         )
         # The median is over every live drill in the register,
@@ -164,7 +165,12 @@ class DrillsCsvMixin(PageMixin):
             ]
             finds = self._finding_rows(conn, d["id"])
             if not finds:
-                writer.writerow([csv_cell(v) for v in base + [""] * 6 + [median_text]])
+                writer.writerow(
+                    [
+                        csv_cell(v)
+                        for v in base + [""] * 6 + [median_text, d["correction_note"]]
+                    ]
+                )
             for x in finds:
                 writer.writerow(
                     [
@@ -180,6 +186,7 @@ class DrillsCsvMixin(PageMixin):
                             x["action_title"] or "",
                             x["action_status"] or "",
                             median_text,
+                            d["correction_note"],
                         ]
                     ]
                 )

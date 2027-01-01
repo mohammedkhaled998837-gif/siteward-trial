@@ -91,14 +91,15 @@ class IncidentDetailMixin(PageMixin):
         else:
             banner = "<div class='ok'><b>Not recordable.</b></div>"
         severe = ""
-        if i["death"]:
+        severe_hours = rules.severe_event_hours(i)
+        if severe_hours == 8:
             severe = (
                 "<div class='err'><b>Report to OSHA within 8 hours</b> "
                 "of finding out about a work-related fatality "
                 "(1904.39): nearest Area Office, 1-800-321-6742, or "
                 "OSHA's online reporting application.</div>"
             )
-        elif i["inpatient"] or i["amputation"] or i["loss_of_eye"]:
+        elif severe_hours == 24:
             severe = (
                 "<div class='err'><b>Report to OSHA within 24 hours</b> "
                 "(1904.39): in-patient hospitalization, amputation, "
@@ -134,6 +135,23 @@ class IncidentDetailMixin(PageMixin):
                 else ""
             )
         )
+        # Counted days are the log's K/L counts, from the one
+        # shared rule every log/report surface reads: the 180 cap
+        # applies to the combination, and a (G)/(J) case's stored
+        # days never enter K/L. Capping each column alone here
+        # showed 100 + 100 counted beside a log line of 100 + 80.
+        counted_away, counted_restricted = rules.case_day_counts(
+            i["outcome"], i["days_away"], i["restriction_days"]
+        )
+
+        def entered_note(entered: int, counted: int) -> str:
+            if entered == counted:
+                return ""
+            return (
+                f" (entered {entered}; counted as on the log, "
+                "where counting stops at 180 combined)"
+            )
+
         body += f"""
         <div class='card'>{reasons}
         <p class='small'>Rule set: United States — OSHA 29 CFR 1904
@@ -147,14 +165,11 @@ class IncidentDetailMixin(PageMixin):
         <tr><th>Location</th><td>{esc(i["location"])}</td>
         <th>Type</th><td>{esc(rules.CASE_TYPES.get(i["case_type"], ("",))[0])}</td></tr>
         <tr><th>Description</th><td colspan='3'>{esc(i["description"])}</td></tr>
-        <tr><th>Days away (counted)</th><td>{rules.counted_days(i["days_away"])}
-        {
-            "(entered " + str(i["days_away"]) + ", counting stops at 180)"
-            if i["days_away"] > 180
-            else ""
+        <tr><th>Days away (counted)</th><td>{counted_away}{
+            entered_note(i["days_away"], counted_away)
         }</td>
-        <th>Restriction days (counted)</th><td>{
-            rules.counted_days(i["restriction_days"])
+        <th>Restriction days (counted)</th><td>{counted_restricted}{
+            entered_note(i["restriction_days"], counted_restricted)
         }</td></tr>
         </table>
         <p>{
@@ -179,6 +194,26 @@ class IncidentDetailMixin(PageMixin):
         <label>Withdraw this case (entered in error) — reason</label>
         <input name='reason' required>
         <button>Withdraw case</button></form>"""
+        # The cycle stays in history: restoring clears the standing
+        # reason, never the record that the case was withdrawn and
+        # why, so a restored case does not read as never withdrawn.
+        events = conn.execute(
+            "SELECT event, event_date, detail FROM audit_log WHERE "
+            "entity='incident' AND entity_id=? AND "
+            "event IN ('withdrawn','restored') ORDER BY id",
+            (str(i["id"]),),
+        ).fetchall()
+        if events:
+            body += (
+                "<div class='card'><h2>Withdraw and restore history</h2>"
+                + "".join(
+                    f"<div>{esc(e['event'])} {esc(e['event_date'])}"
+                    + (f": {esc(e['detail'])}" if e["detail"] else "")
+                    + "</div>"
+                    for e in events
+                )
+                + "</div>"
+            )
         return self.html("Case", body)
 
     def incident_301(

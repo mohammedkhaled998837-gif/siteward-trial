@@ -5,11 +5,11 @@ the detail page lives here. GfciMixin inherits this mixin, so the
 real _gfci_refusal below overrides the stub in gfci_actions.py.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .app_helpers import withdraw_restore_form
 from .common import Connection, Fields, Files, Response, Row, esc
-from .gfci_actions import GfciActionsMixin, cap_flag, item_flags, last_test
+from .gfci_actions import GfciActionsMixin, cap_flag, item_flags
 
 KIND_LABELS = {
     "gfci": "GFCI (1926.404(b)(1)(ii))",
@@ -51,7 +51,7 @@ class GfciDetailMixin(GfciActionsMixin):
             flag = f" <b class='overdue'>overdue by {flags['overdue_days']} days</b>"
         cap = cap_flag(item)
         cap_html = f"<br><b class='overdue'>{esc(cap)}</b>" if cap else ""
-        last = last_test(tests)
+        failed = cast("list[Row]", flags["failed"])
         body = (
             f"<h1>{esc(item['item_id'])} — GFCI / assured grounding</h1>"
             f"<p>Site: {esc(item['site_name'])} · "
@@ -68,8 +68,12 @@ class GfciDetailMixin(GfciActionsMixin):
             f"Status: <b>{status}</b>"
             + (f" ({esc(item['withdraw_reason'])})" if status == "withdrawn" else "")
             + (
-                f" — defect: {esc(last['defect'])}"
-                if status == "do not use" and last is not None
+                " — defect: "
+                + "; ".join(
+                    f"{esc(t['test_kind'])} {esc(t['tested_date'])}: {esc(t['defect'])}"
+                    for t in failed
+                )
+                if status == "do not use" and failed
                 else ""
             )
             + "</p>"
@@ -138,6 +142,12 @@ class GfciDetailMixin(GfciActionsMixin):
                 f"<input name='location' value='{esc(item['location'])}'>"
                 "<label>Description</label>"
                 f"<input name='description' value='{esc(item['description'])}'>"
+                "<label>Competent person</label>"
+                "<input name='competent_person' "
+                f"value='{esc(item['competent_person'])}'>"
+                "<label>In-service date (YYYY-MM-DD)</label>"
+                "<input name='in_service_date' "
+                f"value='{esc(item['in_service_date'])}'>"
                 "<label>Test interval in months</label>"
                 "<input name='test_interval_months' "
                 f"value='{item['test_interval_months']}'>"

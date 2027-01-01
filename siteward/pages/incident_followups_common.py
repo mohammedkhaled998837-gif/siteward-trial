@@ -15,7 +15,29 @@ is undefined, never zero.
 from datetime import date
 from decimal import Decimal
 
-from .common import Row, median_value
+from ..importing_common import identity_key
+from .common import Connection, Row, median_value
+
+
+def live_followup_item_id(
+    conn: Connection, incident_id: int, item: str, exclude_id: int = 0
+) -> str | None:
+    """Follow-up ID of the live item with this identity, if any.
+
+    Case, spacing and invisible-format variants of the item text
+    are the same item, never a second live follow-up splitting
+    the count; a withdrawn item does not block.
+    """
+    wanted = identity_key(item)
+    rows = conn.execute(
+        "SELECT id, followup_id, item FROM incident_followups "
+        "WHERE incident_id=? AND withdrawn=0 AND id<>?",
+        (incident_id, exclude_id),
+    ).fetchall()
+    for row in rows:
+        if identity_key(row["item"]) == wanted:
+            return str(row["followup_id"])
+    return None
 
 
 def incident_label(r: Row) -> str:
@@ -64,6 +86,23 @@ def done_date_error(done_date: str, incident_date: str, today: date) -> str | No
     if done_date < incident_date:
         return (
             f"done_date {done_date} is before the incident "
+            f"{incident_date}; there was nothing to follow up yet. "
+            "Nothing was saved."
+        )
+    return None
+
+
+def due_date_error(due_date: str, incident_date: str) -> str | None:
+    """Refusal for a due date before its incident, or None.
+
+    The follow-up exists because of the incident, so it cannot
+    fall due before the incident happened; that would make the
+    item overdue for work that did not exist yet. A due date in
+    the past but after the incident stands as entered.
+    """
+    if due_date < incident_date:
+        return (
+            f"due_date {due_date} is before the incident "
             f"{incident_date}; there was nothing to follow up yet. "
             "Nothing was saved."
         )

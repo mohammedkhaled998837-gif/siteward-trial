@@ -23,6 +23,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
@@ -161,8 +162,8 @@ class VisitorBoardMixin(BoardCommonMixin):
                 site["on"] = cast(int, site["on"]) + 1
                 if state == "overdue on site":
                     site["overdue"] = cast(int, site["overdue"]) + 1
-                cast(set[str], site["hosts"]).add(r["host"].strip().lower())
-                cast(set[str], site["companies"]).add(r["company"].strip().lower())
+                cast(set[str], site["hosts"]).add(identity_key(str(r["host"])))
+                cast(set[str], site["companies"]).add(identity_key(str(r["company"])))
         grouped["overdue on site"].sort(key=lambda r: -minutes_overdue(r, asof))
         on_site = counts["overdue on site"] + counts["on site"]
         site_rows = "".join(

@@ -24,6 +24,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -61,10 +62,10 @@ class HostBoardMixin(BoardCommonMixin):
             "ORDER BY v.entry_at, v.id"
         ):
             name = str(row["host"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Host(name)
-                people[name] = person
+                people[identity_key(name)] = person
             entered = str(row["entry_at"])[:10]
             if asof is not None and entered > asof.isoformat():
                 person.after += 1
@@ -77,7 +78,7 @@ class HostBoardMixin(BoardCommonMixin):
                 person.visitors += 1
             else:
                 person.contractors += 1
-            person.sites.add(str(row["site_name"]))
+            person.sites.add(identity_key(str(row["site_name"])))
             departed = str(row["departed_at"] or "")[:10]
             if departed and (asof is None or departed <= asof.isoformat()):
                 person.departed += 1

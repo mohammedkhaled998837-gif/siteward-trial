@@ -25,6 +25,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _exit_recorder_share
 from .common import Connection, Fields, Files, Response, esc
@@ -64,10 +65,12 @@ class ExitRecorderBoardMixin(BoardCommonMixin):
             "ORDER BY e.exited_at, e.id"
         ):
             name = str(row["exited_by"])
-            person = people.get(name)
+            # A recorder respelled (case or spacing) is the same
+            # person; the first recorded spelling stays the name.
+            person = people.get(identity_key(name))
             if person is None:
                 person = _ExitRecorder(name)
-                people[name] = person
+                people[identity_key(name)] = person
             day = str(row["exited_at"])[:10]
             if asof is not None and day > asof.isoformat():
                 person.after += 1
@@ -80,13 +83,13 @@ class ExitRecorderBoardMixin(BoardCommonMixin):
                 person.within += 1
             else:
                 person.after_end += 1
-            person.spaces.add(str(row["space"]))
-            person.sites.add(str(row["permit_site"]))
-            person.attendants.add(str(row["attendant"]))
-            person.supervisors.add(str(row["entry_supervisor"]))
+            person.spaces.add(identity_key(str(row["space"])))
+            person.sites.add(identity_key(str(row["permit_site"])))
+            person.attendants.add(identity_key(str(row["attendant"])))
+            person.supervisors.add(identity_key(str(row["entry_supervisor"])))
             for entrant in str(row["entrants"]).split(";"):
                 if entrant.strip():
-                    person.entrants.add(entrant.strip())
+                    person.entrants.add(identity_key(entrant))
             person.latest_id = str(row["entry_id"])
             person.latest_date = day
         return list(people.values())

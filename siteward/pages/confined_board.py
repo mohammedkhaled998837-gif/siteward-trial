@@ -24,7 +24,9 @@ import csv
 import io
 from datetime import date
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .confined_actions import correction_history
 from .drills_actions import csv_cell
 
 GROUPS = ("inside now", "open past permit end", "closed", "withdrawn")
@@ -98,10 +100,10 @@ class ConfinedBoardMixin(PageMixin):
             counts[state] += 1
             if state in ("inside now", "open past permit end"):
                 people_inside_names.update(
-                    name.strip().lower() for name in _entrant_names(e)
+                    identity_key(name) for name in _entrant_names(e)
                 )
-                attendants.add(e["attendant"].strip().lower())
-                spaces.add(e["space"].strip().lower())
+                attendants.add(identity_key(e["attendant"]))
+                spaces.add(identity_key(e["space"]))
             sections[state] += (
                 f"<tr><td><a href='/confined-entries/{e['id']}'>"
                 f"{esc(e['entry_id'])}</a></td>"
@@ -182,11 +184,12 @@ class ConfinedBoardMixin(PageMixin):
                 "board_state",
                 "board_note",
                 "asof",
+                "correction_note",
             ]
         )
         counted_inside: set[str] = set()
         for e in self._confined_board_rows(conn):
-            names = [name.strip().lower() for name in _entrant_names(e)]
+            names = [identity_key(name) for name in _entrant_names(e)]
             if board_state(e, asof) in ("inside now", "open past permit end"):
                 entrant_count = len(set(names) - counted_inside)
                 counted_inside.update(names)
@@ -210,6 +213,7 @@ class ConfinedBoardMixin(PageMixin):
                         board_state(e, asof),
                         board_note(e, asof),
                         asof.isoformat(),
+                        correction_history(conn, e),
                     )
                 ]
             )

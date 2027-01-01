@@ -20,11 +20,42 @@ is recorded against the threshold in your site plan.
   affected; a precautionary stop that did not reach its threshold
   is named threshold not met, not hidden. A stop still in effect
   is named still stopped and adds no minutes until resumed from
-  the screen. The same stop ID twice, a blank threshold, an
+  the screen. A stop from before today that was never resumed is
+  also named on Today the next morning, with its work, site,
+  stopped time, decider and workers affected, until a resume is
+  recorded; a stop from today stays on the register only. The same stop resubmitted under a new ID — same
+  site, condition, work stopped and stopped time as a live
+  stop — is refused naming the recorded stop, so its minutes
+  and worker-minutes are never counted twice; a withdrawn stop
+  no longer blocks re-recording, and restoring it beside the
+  live stop that replaced it is refused naming that stop. The same stop ID twice, a blank threshold, an
   unchosen comparison and resuming before stopping are refused by
-  name. Correcting measured/threshold/resumed keeps old → new
-  with a reason; withdraw/restore need a reason and a withdrawn
-  stop leaves the totals until restored. Stops export as CSV
+  name. A stop already resumed cannot be resumed again from a
+  stale screen; the refusal names the recorded resumed time, and
+  changing it goes through the correction form with a reason.
+  Work resumed before its site opened or after it closed is
+  refused naming the site and the opening or closure date, at
+  recording, resuming, correcting the resume and restoring.
+  Restoring a stop that began before its site opened or after
+  it closed is likewise refused naming the site and that date,
+  even when work never resumed; the stop stays withdrawn.
+  Correcting measured/threshold/stopped/resumed keeps old → new
+  with a reason — a mistyped stopped time is corrected on the
+  stop screen and the duration moves with it, still inside the
+  site's life, never after the resume or into an identical live
+  stop — and resending the values already recorded is
+  refused by name with nothing stored, named on the list, the
+  detail and the CSV
+  `correction_note` column, and a decider-name typo is corrected
+  the same way from the stop screen, old name and reason named,
+  with the measured value, threshold and times standing; like
+  every correction here it is dated on or before today, never
+  after it;
+  withdraw/restore need a reason and a withdrawn
+  stop leaves the totals until restored; both events stay named
+  with reason and actor in the correction history on the detail
+  and in the CSV, so a restored stop never reads as if it was
+  never withdrawn. Stops export as CSV
   (`/weather-stops.csv`) with threshold met, duration and
   worker-minutes per row. The **Weather board**
   (`/weather-board?asof=YYYY-MM-DD HH:MM`) reads weather stops
@@ -52,5 +83,7 @@ is recorded against the threshold in your site plan.
   counted apart, deciders with no live stop are named, and
   the board CSV (`/decider-board.csv?asof=YYYY-MM-DD HH:MM`)
   writes one row per decider with the as-of moment in every
-  row. No threshold, decider quota, or share target is
+  row. A decider typed with different case or spacing is the
+  same decider and counts once, under the spelling first
+  recorded. No threshold, decider quota, or share target is
   assumed.

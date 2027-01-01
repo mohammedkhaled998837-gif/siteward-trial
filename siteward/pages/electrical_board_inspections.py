@@ -10,7 +10,7 @@ from .board_equipment_common import (
     equipment_inspect_form,
     equipment_inspection_correct_form,
 )
-from .common import Connection, Fields, Response, Row
+from .common import Connection, Fields, Response, Row, duplicate_id_error
 
 INSPECT_FIELDS = ("inspected_date", "inspector", "result", "defect", "notes")
 
@@ -39,7 +39,7 @@ class ElectricalBoardInspectionsMixin(EquipmentBoardCommonMixin):
         values: dict[str, str],
         exclude_pk: object = None,
     ) -> list[str]:
-        return self._equipment_inspect_errors(
+        errors = self._equipment_inspect_errors(
             conn,
             record,
             values,
@@ -48,6 +48,16 @@ class ElectricalBoardInspectionsMixin(EquipmentBoardCommonMixin):
             subject="installation",
             exclude_pk=exclude_pk,
         )
+        if self.valid_date(values["inspected_date"]):
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["inspected_date"], "electrical inspection"
+            )
+            if problem:
+                errors.append(problem)
+        return errors
 
     @staticmethod
     def _electrical_inspect_form() -> str:
@@ -70,11 +80,17 @@ class ElectricalBoardInspectionsMixin(EquipmentBoardCommonMixin):
             errors.append(
                 "inspection_id is empty; enter it — it is never filled in for you."
             )
-        elif conn.execute(
-            "SELECT 1 FROM electrical_inspections WHERE lower(inspection_id)=lower(?)",
-            (inspection_id,),
-        ).fetchone():
-            errors.append(f"inspection ID {inspection_id} is already recorded.")
+        else:
+            duplicate = duplicate_id_error(
+                conn,
+                "electrical_inspections",
+                "inspection_id",
+                inspection_id,
+                "Inspection ID",
+                "inspection",
+            )
+            if duplicate:
+                errors.append(duplicate)
         errors += self._electrical_inspect_errors(conn, record, values)
         if errors:
             return self._electrical_refusal(record, errors)
@@ -114,6 +130,16 @@ class ElectricalBoardInspectionsMixin(EquipmentBoardCommonMixin):
             errors.append("this inspection is already withdrawn.")
         if form == "restore_inspection" and not row["withdrawn"]:
             errors.append("this inspection is not withdrawn.")
+        if form == "restore_inspection" and record["withdrawn"]:
+            # A live inspection must not stand on a withdrawn
+            # installation: recording one there is refused, so
+            # restoring one is too, until it is restored itself.
+            errors.append(
+                f"installation {record['installation_id']} is withdrawn "
+                f"({record['withdraw_reason']}); restore it before "
+                "restoring an inspection on it, so no live inspection "
+                "stands on a withdrawn installation. Nothing was saved."
+            )
         values = {k: f.get(k, "").strip() for k in INSPECT_FIELDS}
         if form == "correct_inspection":
             if row["withdrawn"]:
@@ -132,11 +158,16 @@ class ElectricalBoardInspectionsMixin(EquipmentBoardCommonMixin):
                 for k in INSPECT_FIELDS
                 if str(row[k]) != values[k]
             )
+            if not changes:
+                message = (
+                    f"Inspection {row['inspection_id']} already stands "
+                    "with these values; nothing was changed."
+                )
+                return self._electrical_refusal(record, [message])
             note = self._electrical_note(
                 row["correction_note"],
                 f"Corrected {f['event_date'].strip()} by "
-                f"{f['actor'].strip()}: {f['reason'].strip()}"
-                + (f" ({changes})" if changes else " (no field changed)"),
+                f"{f['actor'].strip()}: {f['reason'].strip()} ({changes})",
             )
             conn.execute(
                 "UPDATE electrical_inspections SET inspected_date=?, "

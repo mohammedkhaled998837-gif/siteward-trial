@@ -26,6 +26,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -68,10 +69,11 @@ class MusterPointBoardMixin(BoardCommonMixin):
             "ORDER BY d.drill_date, d.id, m.id"
         ):
             name = str(row["muster_point"])
-            point = points.get(name)
+            key = identity_key(name)
+            point = points.get(key)
             if point is None:
                 point = _Point(name)
-                points[name] = point
+                points[key] = point
             if asof is not None and str(row["drill_date"]) > asof.isoformat():
                 point.after += 1
                 continue
@@ -85,7 +87,7 @@ class MusterPointBoardMixin(BoardCommonMixin):
             if str(row["status"]) == "accounted":
                 point.accounted += 1
             point.drills.add(int(row["drill_id"]))
-            point.sites.add(str(row["site_name"]))
+            point.sites.add(identity_key(str(row["site_name"])))
             point.latest_drill_id = str(row["drill_code"])
             point.latest_drill_date = str(row["drill_date"])
         return list(points.values())

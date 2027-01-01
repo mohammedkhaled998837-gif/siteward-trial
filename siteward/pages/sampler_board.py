@@ -31,6 +31,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -66,16 +67,18 @@ class SamplerBoardMixin(BoardCommonMixin):
     ) -> list[_Sampler]:
         samplers: dict[str, _Sampler] = {}
         for row in conn.execute(
-            "SELECT e.*, s.name AS site_name "
+            "SELECT e.*, s.name AS site_name, "
+            "a.created_date AS converted_on "
             "FROM exposure_samples e "
             "JOIN sites s ON s.id=e.site_id "
+            "LEFT JOIN actions a ON a.id=e.action_id "
             "ORDER BY e.sampled_date, e.id"
         ):
             name = str(row["sampled_by"])
-            sampler = samplers.get(name)
+            sampler = samplers.get(identity_key(name))
             if sampler is None:
                 sampler = _Sampler(name)
-                samplers[name] = sampler
+                samplers[identity_key(name)] = sampler
             if asof is not None and str(row["sampled_date"]) > asof.isoformat():
                 sampler.after += 1
                 continue
@@ -86,14 +89,17 @@ class SamplerBoardMixin(BoardCommonMixin):
             status = _status(row)
             if status == "over limit":
                 sampler.over += 1
-                if not row["action_id"]:
+                converted_on = str(row["converted_on"] or "")
+                if not converted_on or (
+                    asof is not None and converted_on > asof.isoformat()
+                ):
                     sampler.over_without += 1
             elif status == "at limit":
                 sampler.at += 1
             else:
                 sampler.under += 1
-            sampler.agents.add(str(row["agent"]))
-            sampler.sites.add(str(row["site_name"]))
+            sampler.agents.add(identity_key(str(row["agent"])))
+            sampler.sites.add(identity_key(str(row["site_name"])))
             pct = _percent(row)
             if pct > sampler.highest_pct:
                 sampler.highest_pct = pct

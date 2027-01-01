@@ -29,6 +29,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, esc
 from .drills_actions import csv_cell
 from .equipment import equipment_state
@@ -53,14 +54,14 @@ class EquipmentBoardMixin(PageMixin):
     ) -> list[_Site]:
         sites: dict[str, _Site] = {}
         for row in conn.execute("SELECT name FROM sites ORDER BY name, id"):
-            sites[str(row["name"])] = _Site(str(row["name"]))
+            sites.setdefault(identity_key(str(row["name"])), _Site(str(row["name"])))
         inspections, assigned = equipment_inspections_and_assigned(conn, asof)
         rows = conn.execute(
             "SELECT * FROM equipment_items ORDER BY site, item_id, id"
         ).fetchall()
         for row in rows:
             name = str(row["site"])
-            site = sites.setdefault(name, _Site(name))
+            site = sites.setdefault(identity_key(name), _Site(name))
             if row["retired_reason"]:
                 site.retired += 1
                 continue

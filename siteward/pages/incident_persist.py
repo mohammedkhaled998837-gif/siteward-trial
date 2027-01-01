@@ -143,8 +143,48 @@ class IncidentPersistMixin(IncidentDuplicateMixin):
         if incident_id:
             # The edit form checked the case exists before saving.
             assert existing is not None
+            # field_changes only looks keys up in old, which a Row
+            # supports the same way a mapping does.
+            field_edits = field_changes(
+                cast("Mapping[str, Any]", existing),
+                values,
+                [k for k in values if k != "decision_reasons"],
+            )
+            if (
+                not field_edits
+                and duplicate is None
+                and not (values.get("recordable") and not existing["case_number"])
+            ):
+                label = existing["case_number"] or f"#{incident_id}"
+                return None, [
+                    (
+                        f"Case {label} already stands with these "
+                        "values; no field changed, so nothing was "
+                        "saved."
+                    )
+                ]
             case_number = existing["case_number"]
             if values.get("recordable") and not case_number:
+                case_number = store.next_case_number(
+                    conn,
+                    cast(int, values["site_id"]),
+                    int(cast(str, values["incident_date"])[:4]),
+                )
+            elif case_number and (
+                cast(int, values["site_id"]) != existing["site_id"]
+                or cast(str, values["incident_date"])[:4]
+                != str(existing["incident_date"])[:4]
+            ):
+                # Case numbers run per establishment per year, so a
+                # case corrected onto another establishment's log,
+                # or into another year's log, takes that log's
+                # next free number: keeping the old one would put
+                # two cases under one number on the destination
+                # log (or a prior year's number on this year's),
+                # and column (A) would no longer identify one
+                # case. The row still stands at the old site/year
+                # here, so it never counts itself. If the next
+                # free number is the old one, it stands.
                 case_number = store.next_case_number(
                     conn,
                     cast(int, values["site_id"]),
@@ -167,14 +207,19 @@ class IncidentPersistMixin(IncidentDuplicateMixin):
                 + " -> "
                 + decision_label(values["decided"], values["recordable"])
             ]
-            # field_changes only looks keys up in old, which a Row
-            # supports the same way a mapping does.
-            changes += field_changes(
-                cast("Mapping[str, Any]", existing),
-                values,
-                [k for k in values if k != "decision_reasons"],
+            changes += field_edits
+            if case_number != existing["case_number"]:
+                changes.append(
+                    f"case number {existing['case_number']} -> {case_number}"
+                )
+            store.audit(
+                conn,
+                "incident",
+                incident_id,
+                "edited",
+                "; ".join(changes),
+                on=self.today_fn(),
             )
-            store.audit(conn, "incident", incident_id, "edited", "; ".join(changes))
             if duplicate is not None:
                 store.audit(
                     conn,
@@ -185,6 +230,7 @@ class IncidentPersistMixin(IncidentDuplicateMixin):
                     f"{duplicate['case_number'] or duplicate['id']} "
                     f"on worker, date and description; kept as "
                     f"separate because: {reason}",
+                    on=self.today_fn(),
                 )
             return incident_id, []
         case_number = ""
@@ -209,5 +255,6 @@ class IncidentPersistMixin(IncidentDuplicateMixin):
                 f"{duplicate['case_number'] or duplicate['id']} "
                 f"on worker, date and description; recorded as "
                 f"separate because: {reason}",
+                on=self.today_fn(),
             )
         return cur.lastrowid, []

@@ -16,12 +16,23 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc, written_id_value
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    written_id_value,
+)
 from .incident_followups_actions import IncidentFollowupsActionsMixin
 from .incident_followups_common import (
     completion_days,
     done_date_error,
+    due_date_error,
     incident_label,
+    live_followup_item_id,
     median_completion_days,
     median_completion_text,
 )
@@ -207,36 +218,42 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
         incident_number = written_id_value(v["incident_id"])
         if incident_number is not None:
             incident = conn.execute(
-                "SELECT id, incident_date FROM incidents WHERE id=?",
+                "SELECT id, incident_date, case_number, withdrawn, "
+                "withdraw_reason FROM incidents WHERE id=?",
                 (incident_number,),
             ).fetchone()
         if v["incident_id"] and incident is None:
             errors.append(
                 f"incident_id '{v['incident_id']}' is not a recorded incident."
             )
-        if v["followup_id"]:
-            existing = conn.execute(
-                "SELECT followup_id FROM incident_followups "
-                "WHERE lower(followup_id)=lower(?)",
-                (v["followup_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Follow-up ID '{existing['followup_id']}' is already "
-                    "recorded; the same item is not recorded twice."
-                )
+        if incident is not None and incident["withdrawn"]:
+            errors.append(
+                f"Incident {incident['case_number'] or incident['id']} is "
+                f"withdrawn ({incident['withdraw_reason']}); restore it "
+                "before adding follow-up work — nothing was stored."
+            )
+        duplicate = duplicate_id_error(
+            conn,
+            "incident_followups",
+            "followup_id",
+            v["followup_id"],
+            "Follow-up ID",
+            "item",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if incident is not None and v["item"]:
-            dup = conn.execute(
-                "SELECT followup_id FROM incident_followups WHERE incident_id=? "
-                "AND lower(item)=lower(?) AND withdrawn=0",
-                (incident["id"], v["item"]),
-            ).fetchone()
-            if dup is not None:
+            dup_id = live_followup_item_id(conn, incident["id"], v["item"])
+            if dup_id is not None:
                 errors.append(
                     f"Item '{v['item']}' is already a live follow-up "
-                    f"({dup['followup_id']}) on this incident; it is not "
+                    f"({dup_id}) on this incident; it is not "
                     "counted twice."
                 )
+        if incident is not None and v["due_date"] and self.valid_date(v["due_date"]):
+            refusal = due_date_error(v["due_date"], incident["incident_date"])
+            if refusal:
+                errors.append(refusal)
         if (
             incident is not None
             and v["status"] == "done"
@@ -248,6 +265,11 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
             )
             if refusal:
                 errors.append(refusal)
+            problem = self._followup_done_life_error(
+                conn, incident["id"], v["done_date"]
+            )
+            if problem:
+                errors.append(problem)
         if errors:
             return self.html(
                 "Incident follow-ups",
@@ -294,6 +316,11 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
             f"<p>Incident: {esc(incident_label(r))}<br>"
             f"Owner {esc(r['owner'])} · due {esc(r['due_date'])} · "
             f"status <b>{esc(r['status'])}</b> · {esc(self._due_state(r))}"
+            + (
+                f"<br>Done by {esc(r['done_by'])} on {esc(r['done_date'])}"
+                if r["status"] == "done"
+                else ""
+            )
             + (f"<br>Evidence: {esc(r['evidence_note'])}" if r["evidence_note"] else "")
             + "</p>"
             f"<p>{esc(r['notes'])}</p>"
@@ -344,6 +371,12 @@ class IncidentFollowupsMixin(IncidentFollowupsActionsMixin):
                 f"<input name='owner' value='{esc(r['owner'])}'>"
                 "<label>Due date (YYYY-MM-DD)</label>"
                 f"<input name='due_date' value='{esc(r['due_date'])}'>"
+                + (
+                    "<label>Done by</label>"
+                    f"<input name='done_by' value='{esc(r['done_by'])}'>"
+                    if r["status"] == "done"
+                    else ""
+                )
                 + reason_fields
                 + "<button>Correct</button></form>"
                 "<form method='post' class='card'><h2>Withdraw item</h2>"

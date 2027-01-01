@@ -28,6 +28,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _facility_share
 from .common import Connection, Fields, Files, Response, esc
@@ -59,10 +60,11 @@ class TreatmentFacilityBoardMixin(BoardCommonMixin):
         facilities: dict[str, _Facility] = {}
         for row in conn.execute("SELECT * FROM incidents ORDER BY incident_date, id"):
             name = str(row["treatment_facility"] or "")
-            facility = facilities.get(name)
+            key = identity_key(name)
+            facility = facilities.get(key)
             if facility is None:
                 facility = _Facility(name)
-                facilities[name] = facility
+                facilities[key] = facility
             if asof is not None and row["incident_date"] > asof.isoformat():
                 facility.after += 1
                 continue
@@ -79,7 +81,7 @@ class TreatmentFacilityBoardMixin(BoardCommonMixin):
             if not row["treated_in_er"] and not row["inpatient"]:
                 facility.neither += 1
             facility.sites.add(int(row["site_id"]))
-            facility.case_types.add(str(row["case_type"] or ""))
+            facility.case_types.add(identity_key(str(row["case_type"] or "")))
             facility.latest_case = str(row["case_number"] or "")
             facility.latest_date = str(row["incident_date"])
         return list(facilities.values())

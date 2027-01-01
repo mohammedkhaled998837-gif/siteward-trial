@@ -42,7 +42,7 @@ class FollowupBoard3630Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 15)))
         for name in ("Site A3630", "Site B3630", "Site C3630", "=D3630"):
             self.post_ok("/sites", {"name": name, **SITE})
         conn = sqlite3.connect(self.db)

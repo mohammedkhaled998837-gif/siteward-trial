@@ -6,6 +6,7 @@ HeatPlanMixin inherits this.
 import csv
 import io
 
+from ..importing_common import identity_key
 from .common import Connection, Fields, Files, Response, Row, esc
 from .drills_actions import csv_cell
 from .person_board_common import ReasonErrorsMixin
@@ -88,13 +89,20 @@ class HeatPlanActionsMixin(ReasonErrorsMixin):
         values: dict[str, str],
         exclude_pk: object = None,
     ) -> list[str]:
-        row = conn.execute(
-            "SELECT check_id FROM heat_plan_checks "
+        rows = conn.execute(
+            "SELECT check_id, shift FROM heat_plan_checks "
             "WHERE site_id=? AND check_date=? "
-            "AND lower(shift)=lower(?) AND withdrawn=0 "
-            "AND id IS NOT ?",
-            (site_id, values["check_date"], values["shift"], exclude_pk),
-        ).fetchone()
+            "AND withdrawn=0 AND id IS NOT ?",
+            (site_id, values["check_date"], exclude_pk),
+        ).fetchall()
+        row = next(
+            (
+                r
+                for r in rows
+                if identity_key(str(r[1])) == identity_key(values["shift"])
+            ),
+            None,
+        )
         if row:
             return [
                 (
@@ -224,21 +232,40 @@ class HeatPlanActionsMixin(ReasonErrorsMixin):
         values = self._heat_plan_values(f)
         errors = self._reason_errors(f)
         errors += self._heat_plan_value_errors(values)
+        if values["check_date"] != record["check_date"] and self.valid_date(
+            values["check_date"]
+        ):
+            # Moving the check rechecks the site's life: a date
+            # before opening back-fills a period before the site
+            # existed. An edit leaving the date unchanged at a
+            # since-closed site still works.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["check_date"], "heat-plan check"
+            )
+            if problem:
+                errors.append(problem)
         errors += self._heat_plan_duplicate_errors(
             conn, record["site_id"], values, record["id"]
         )
-        if errors:
-            return self._heat_plan_refusal(record, errors)
         changes = "; ".join(
             f"{k} {record[k]} -> {values[k]}"
             for k in FIELDS
-            if str(record[k]) != values[k]
+            if str(record[k] or "") != values[k]
         )
+        if not changes:
+            errors.append(
+                f"{record['check_id']} already stands with these values; "
+                "nothing was changed."
+            )
+        if errors:
+            return self._heat_plan_refusal(record, errors)
         note = self._heat_plan_note(
             record["correction_note"],
             f"Corrected {f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}"
-            + (f" ({changes})" if changes else " (no field changed)"),
+            f"{f['actor'].strip()}: {f['reason'].strip()} ({changes})",
         )
         conn.execute(
             "UPDATE heat_plan_checks SET check_date=?, shift=?, "
@@ -276,6 +303,18 @@ class HeatPlanActionsMixin(ReasonErrorsMixin):
             errors += self._heat_plan_duplicate_errors(
                 conn, record["site_id"], values, record["id"]
             )
+            # Restoring brings the check back live at its site, so
+            # the same site-life rule as recording it applies: a
+            # check dated after the site closed (withdrawn before
+            # closure, so closure was not blocked) stays withdrawn.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (record["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, str(record["check_date"]), "heat-plan check"
+            )
+            if problem:
+                errors.append(problem)
         if errors:
             return self._heat_plan_refusal(record, errors)
         note = self._heat_plan_note(
@@ -319,6 +358,7 @@ class HeatPlanActionsMixin(ReasonErrorsMixin):
                 "status",
                 "corrective_action",
                 "notes",
+                "correction_note",
             ]
         )
         for r in self._heat_plan_rows(conn):
@@ -336,6 +376,7 @@ class HeatPlanActionsMixin(ReasonErrorsMixin):
                     check_status(r),
                     csv_cell(r["corrective_action"]),
                     csv_cell(r["notes"]),
+                    csv_cell(r["correction_note"]),
                 ]
             )
         return self.download("heat-plan.csv", out.getvalue())

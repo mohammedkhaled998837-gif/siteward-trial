@@ -27,6 +27,7 @@ from .common import (
     Files,
     Response,
     Row,
+    duplicate_id_error,
     esc,
     interval_days_value,
     recorded_site,
@@ -34,6 +35,7 @@ from .common import (
 from .emergency_card_actions import (
     EmergencyCardActionsMixin,
     card_status,
+    contact_clash,
     contact_status,
     next_review,
 )
@@ -175,16 +177,11 @@ class EmergencyCardMixin(EmergencyCardActionsMixin):
             )
             if problem:
                 errors.append(problem)
-        if values["card_id"]:
-            existing = conn.execute(
-                "SELECT card_id FROM emergency_cards WHERE lower(card_id)=lower(?)",
-                (values["card_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Card ID '{existing['card_id']}' is already "
-                    "recorded; the same card is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn, "emergency_cards", "card_id", values["card_id"], "Card ID", "card"
+        )
+        if duplicate:
+            errors.append(duplicate)
         if site is not None:
             live = conn.execute(
                 "SELECT card_id FROM emergency_cards WHERE site_id=? AND withdrawn=0",
@@ -357,6 +354,8 @@ class EmergencyCardMixin(EmergencyCardActionsMixin):
                 "<label>Review interval in days</label>"
                 f"<input name='review_interval_days' "
                 f"value='{card['review_interval_days']}'>"
+                "<label>Notes</label>"
+                f"<input name='notes' value='{esc(card['notes'])}'>"
                 "<label>Reason</label><input name='reason'>"
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
@@ -380,25 +379,20 @@ class EmergencyCardMixin(EmergencyCardActionsMixin):
             for k in ("contact_id", "person_name", "role", "phone")
             if not values[k]
         ]
-        if values["contact_id"]:
-            existing = conn.execute(
-                "SELECT contact_id FROM emergency_contacts "
-                "WHERE lower(contact_id)=lower(?)",
-                (values["contact_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Contact ID '{existing['contact_id']}' is "
-                    "already recorded; the same contact is not "
-                    "recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn,
+            "emergency_contacts",
+            "contact_id",
+            values["contact_id"],
+            "Contact ID",
+            "contact",
+        )
+        if duplicate:
+            errors.append(duplicate)
         if values["person_name"] and values["role"]:
-            clash = conn.execute(
-                "SELECT contact_id FROM emergency_contacts WHERE card_id=? "
-                "AND lower(person_name)=lower(?) AND lower(role)=lower(?) "
-                "AND withdrawn=0",
-                (card["id"], values["person_name"], values["role"]),
-            ).fetchone()
+            clash = contact_clash(
+                conn, card["id"], values["person_name"], values["role"]
+            )
             if clash is not None:
                 errors.append(
                     f"{values['person_name']} ({values['role']}) is "

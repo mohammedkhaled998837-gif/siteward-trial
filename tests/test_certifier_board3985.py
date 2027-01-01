@@ -53,7 +53,7 @@ class CertifierBoard3985Tests(unittest.TestCase):
             },
         )
         for name in ("Site A3985", "Site B3985"):
-            self.post_ok("/sites", {"name": name, **SITE})
+            self.post_ok("/sites", {"name": name, **SITE, "opened_date": "2025-01-01"})
         self.certify(1, 2026, MONA, "President", "2027-01-15")
         self.certify(2, 2026, MONA, "President", "2027-01-20")
         self.certify(1, 2027, MONA, "President", "2028-03-01")

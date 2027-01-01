@@ -21,6 +21,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -77,7 +78,10 @@ class CustodyBoardMixin(BoardCommonMixin):
                 person.returned += 1
                 continue
             person.held += 1
-            person.held_sites.add(str(row["item_site"]))
+            # One site respelled with different case or spacing
+            # on a held item is the same held-item site, never
+            # two splitting the worker's held items.
+            person.held_sites.add(identity_key(str(row["item_site"])))
             if asof is not None:
                 days = (asof - date.fromisoformat(assigned)).days
                 if days > person.longest_days:

@@ -10,6 +10,10 @@ Siteward prepares from the cases recorded during the year.
   the same information are allowed, and computer records are allowed if
   equivalent forms can be produced. Forms:
   <https://www.osha.gov/recordkeeping/forms>
+  Correcting a worker's name spelling on the worker screen carries
+  onto that worker's current cases, so the current log and Form 301
+  name them correctly; an already-issued report copy stays frozen
+  with the name it was issued under.
 - **Form 300A Summary**: column totals (zeros if no cases), annual
   average employees and total hours entered by you (worksheet in the
   forms package: pay-period average rounded up; actual hours rounded
@@ -38,7 +42,11 @@ Siteward prepares from the cases recorded during the year.
   or the ITA file; a tab and clean Arabic text record whole. A
   typed `form` value on the 300A screen that is not the clear form
   is refused by name and certifies and clears nothing, never
-  silently treated as the certification form.
+  silently treated as the certification form. A summary for a year
+  the establishment did not operate — opened after that year ended
+  or closed before it began — is refused naming the year and the
+  opened or closed date, draft and certification alike, so a
+  wrong-year entry freezes no figures for a ghost year.
   The **Year board** (`/year-board?year=YYYY`) reads the same
   summaries per site for the year you enter — certified with
   certifier and date, draft, or missing, the certified share
@@ -59,7 +67,9 @@ Siteward prepares from the cases recorded during the year.
   with no certifier count apart, no date is assumed, and the
   board CSV (`/certifier-board.csv`) writes one row per
   certifier with the as-of date in every row and
-  formula-leading cells escaped.
+  formula-leading cells escaped. A certifier typed with
+  different case or spacing is the same certifier and counts
+  once, under the spelling first recorded.
 - **ITA CSV files**: the 300A summary CSV and the 300/301 case-detail
   CSV follow OSHA's ITA CSV Upload Requirements (last update
   December 2026),

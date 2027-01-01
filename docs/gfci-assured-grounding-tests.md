@@ -32,22 +32,69 @@ assured-grounding tests for cord sets and receptacles.
   interval is your site program's own. Each test is recorded
   with its kind, trigger and an explicit pass or fail: a fail
   names the defect and the item is do-not-use until a later
-  pass, and a pass cannot name a defect. The next test due
-  date is the last standing test (or the in-service date for
-  an item never tested) plus the entered months; overdue,
+  pass of the same kind — a pass of another kind (for example
+  correct attachment after a failed continuity test) does not
+  clear the fail, on the register, the board, Today, or the
+  CSV — and a pass cannot name a defect. The next test due
+  date is the earliest due date over the kinds the declared
+  route requires — continuity and correct attachment for
+  assured grounding, the trip test for a GFCI — each from its
+  latest standing test of that kind (or the in-service date
+  for a kind never recorded) plus the entered months, so a
+  later test of one kind never pushes the other kind's due
+  date out; overdue,
   do-not-use and never-tested items are counted and named in
   their lists, and one due today is marked due today, not
-  overdue. The same item ID twice is refused by name. Test
-  withdraw/restore, item correction (old -> new interval
-  kept on the record) and item withdraw/restore all need a
-  reason from the screen. Export (`/gfci.csv`) writes one row
+  overdue, and stays named on Today until a pass is recorded.
+  An assured-grounding item with a required kind never recorded
+  stays named on Today from its in-service date until that kind
+  is recorded, because those tests are due before first use; a
+  GFCI item is named by its entered interval alone.
+  The same item ID twice is refused by name, including the ID
+  respelled with different case or spacing, the identical
+  live item under a new ID is refused naming the standing
+  item (a withdrawn item does not block re-recording it, and
+  correcting or restoring into an identical live item is
+  refused the same way), and the identical
+  standing test resubmitted is refused naming the standing
+  test; a withdrawn test does not block re-recording, and
+  restoring that withdrawn test beside its identical standing
+  copy is refused naming the standing test, so one trip test
+  never counts twice. A withdrawn test is not restored onto
+  its withdrawn item, refused naming the item, so no live test
+  stands on a withdrawn item to revive when the item is
+  restored (withdrawing a test stays allowed). An item
+  entering service or a test dated before its site opened or
+  after it closed is refused naming the site and the date, and
+  closing a site cannot strand a recorded test; restoring a
+  withdrawn item or test dated outside its site's life is
+  refused the same way and it stays withdrawn; restoring an
+  item whose standing test is dated outside its site's life
+  is refused the same way, so the test does not revive with
+  the item. Test
+  withdraw/restore, item correction (old -> new location,
+  description, competent person, in-service date and interval
+  kept on the
+  record and in the CSV correction_note, earlier corrections
+  not erased) and item
+  withdraw/restore all need a
+  reason from the screen, and each withdraw/restore event
+  stays named with its reason, actor, and date in the item
+  history and CSV correction_note after a restore. A
+  correction resubmitted with the recorded values unchanged
+  is refused by name and writes no
+  history. A corrected in-service date is refused blank, in
+  the future, outside the site's life, or after the earliest
+  standing test, naming that test, so no test stands before
+  the item entered service. Export (`/gfci.csv`) writes one row
   per item with last test, next due date, status, overdue
   days and any interval-cap flag.
   The **GFCI board** (`/gfci-board?asof=YYYY-MM-DD`) reads
   the same register per site at the date you enter: live
   items overdue, due today, and in date, the not-overdue
   share (undefined for a site with no live item), do-not-use
-  items whose last standing test by then failed, never-tested
+  items with a standing failed test of any kind by then,
+  never-tested
   and interval-cap-flagged items, the protection routes, and
   the oldest overdue item by name; withdrawn items are apart
   and items in service after the date and tests after it
@@ -63,7 +110,9 @@ assured-grounding tests for cord sets and receptacles.
   or pass-rate target is assumed. Board CSV
   (`/tester-board.csv?asof=YYYY-MM-DD`) writes one row per
   tester with the date in every row and formula-leading cells
-  escaped.
+  escaped. A tester respelled with different case or spacing
+  is the same tester and keeps one row under the first
+  spelling recorded.
   The **Training board**
   (`/training-board?asof=YYYY-MM-DD&horizon_days=N`) reads the
   training register per site (the worker's site) at the date
@@ -79,9 +128,11 @@ assured-grounding tests for cord sets and receptacles.
   one row per site with the date and horizon in every row and
   formula-leading cells escaped.
   The **Trainer board** (`/trainer-board?asof=YYYY-MM-DD&horizon_days=N`)
-  reads the same training register per trainer as recorded (a
-  blank trainer named not recorded, never merged into a
-  person) at the date and alert horizon you enter: live
+  reads the same training register per trainer (a trainer
+  typed respelled, case or spacing, is the same trainer and
+  counts once under the first recorded spelling; a blank
+  trainer named not recorded, never merged into a person)
+  at the date and alert horizon you enter: live
   records expired, trigger-due, expiring, and current by each
   record's entered expiry/review or trigger date (1926.21(b)(2)
   sets no general validity period and no trainer quota), the
@@ -116,7 +167,14 @@ assured-grounding tests for cord sets and receptacles.
   facility with no live case), sites and case types, and the
   latest live case by case number only, with no facility
   quota or ER-share target assumed; withdrawn cases and
-  cases dated after the date are apart. Board CSV
+  cases dated after the date are apart. One facility
+  respelled (case or spacing) is one row, under the first
+  spelling recorded. Board CSV
   (`/treatment-facility-board.csv?asof=YYYY-MM-DD`) writes one
   row per facility with the date in every row and
   formula-leading cells escaped.
+
+Recording the same live test again (same date, tester, kind,
+trigger, result, defect and notes) is refused naming the item,
+so one check is never counted twice; a withdrawn test does not
+block recording it again.

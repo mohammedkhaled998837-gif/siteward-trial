@@ -14,7 +14,9 @@ sites, owners and priorities covered, total late days, and
 the latest live closure named. A withdrawn finding or walk
 and a closure dated after the entered date count apart in
 that precedence and enter no live count; a closer with no
-live closure by then is named. Closing or reopening a finding
+live closure by then is named. A closer typed respelled
+(case or spacing) is the same closer and counts once under
+the first recorded spelling. Closing or reopening a finding
 on the safety-walk screens moves the board.
 """
 
@@ -23,6 +25,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .common import Connection, Fields, Files, Response, esc
@@ -69,10 +72,10 @@ class FindingCloserBoardMixin(BoardCommonMixin):
             "ORDER BY f.closed_date, f.id"
         ):
             name = str(row["closed_by"])
-            person = people.get(name)
+            person = people.get(identity_key(name))
             if person is None:
                 person = _Closer(name)
-                people[name] = person
+                people[identity_key(name)] = person
             if row["f_wd"] or row["w_wd"]:
                 person.withdrawn += 1
                 continue
@@ -88,9 +91,9 @@ class FindingCloserBoardMixin(BoardCommonMixin):
                 person.late_days += (
                     date.fromisoformat(done) - date.fromisoformat(due)
                 ).days
-            person.sites.add(str(row["site_name"]))
-            person.owners.add(str(row["owner"]))
-            person.priorities.add(str(row["priority"]))
+            person.sites.add(identity_key(str(row["site_name"])))
+            person.owners.add(identity_key(str(row["owner"])))
+            person.priorities.add(identity_key(str(row["priority"])))
             person.latest_id = str(row["finding_id"])
             person.latest_date = done
             person.latest_due = due

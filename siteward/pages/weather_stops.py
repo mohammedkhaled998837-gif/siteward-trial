@@ -23,6 +23,7 @@ from .common import (
     Files,
     Response,
     Row,
+    duplicate_id_error,
     esc,
     recorded_site,
     written_whole_value,
@@ -32,6 +33,7 @@ from .weather_stops_common import (
     COMPARISONS,
     NUMBER,
     duration_minutes,
+    identical_live_weather_stop,
     threshold_met,
     when,
 )
@@ -151,7 +153,10 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
                 f"<td>{esc(r['stopped_at'])} → {resumed}</td>"
                 f"<td>{duration}</td>"
             )
-            rows_html += f"<td>{r['workers_affected']}</td><td>{status}</td></tr>"
+            rows_html += (
+                f"<td>{r['workers_affected']}</td><td>{status}</td>"
+                f"<td>{esc(r['correction_note'] or '')}</td></tr>"
+            )
         body = (
             "<h1>Weather stoppages</h1>"
             "<p>Work stopped for weather, the value as measured, "
@@ -195,7 +200,9 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
             "<table><tr><th>Stop</th><th>Site</th><th>Condition</th>"
             "<th>Measured vs threshold</th><th>Work stopped</th>"
             "<th>Stopped → resumed</th><th>Duration</th>"
-            "<th>Workers</th><th>Status</th></tr>" + rows_html + "</table>"
+            "<th>Workers</th><th>Status</th><th>Correction</th></tr>"
+            + rows_html
+            + "</table>"
         )
         return self.html("Weather stoppages", body)
 
@@ -243,15 +250,32 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
             )
             if problem:
                 errors.append(problem)
-        if values["stop_id"]:
-            existing = conn.execute(
-                "SELECT stop_id FROM weather_stops WHERE lower(stop_id)=lower(?)",
-                (values["stop_id"],),
-            ).fetchone()
-            if existing is not None:
+        if site is not None and _when(values["resumed_at"]) is not None:
+            problem = self.lifecycle_error(
+                site, values["resumed_at"][:10], "weather resume"
+            )
+            if problem:
+                errors.append(problem)
+        duplicate = duplicate_id_error(
+            conn, "weather_stops", "stop_id", values["stop_id"], "Stop ID", "stop"
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if site is not None and values["stopped_at"]:
+            twin = identical_live_weather_stop(
+                conn,
+                int(site["id"]),
+                values["stopped_at"],
+                values["condition"],
+                values["work_stopped"],
+            )
+            if twin is not None:
                 errors.append(
-                    f"Stop ID '{existing['stop_id']}' is already "
-                    "recorded; the same stop is not recorded twice."
+                    f"{values['condition']} stopping "
+                    f"{values['work_stopped']} at "
+                    f"{values['stopped_at']} is already recorded "
+                    f"as {twin}; the same stop is "
+                    "not recorded twice, so nothing was saved."
                 )
         if errors or site is None:
             return self.html(
@@ -331,18 +355,29 @@ class WeatherStopsMixin(WeatherStopsActionsMixin):
                 )
             body += (
                 "<form method='post' class='card'>"
-                "<h2>Correct measured/threshold/resumed</h2>"
+                "<h2>Correct measured/threshold/stopped/resumed</h2>"
                 "<input type='hidden' name='form' value='correct'>"
                 "<label>Measured value</label>"
                 f"<input name='measured_value' value='{esc(r['measured_value'])}'>"
                 "<label>Threshold value</label>"
                 f"<input name='threshold_value' value='{esc(r['threshold_value'])}'>"
+                "<label>Stopped at (YYYY-MM-DD HH:MM)</label>"
+                f"<input name='stopped_at' value='{esc(r['stopped_at'])}'>"
                 "<label>Resumed at</label>"
                 f"<input name='resumed_at' value='{esc(r['resumed_at'])}'>"
                 "<label>Reason</label><input name='reason'>"
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
                 "<button>Correct</button></form>"
+                "<form method='post' class='card'>"
+                "<h2>Correct decided by</h2>"
+                "<input type='hidden' name='form' value='correct_decider'>"
+                "<label>Decided by</label>"
+                f"<input name='decided_by' value='{esc(r['decided_by'])}'>"
+                "<label>Reason</label><input name='reason'>"
+                "<label>Actor</label><input name='actor'>"
+                "<label>Date (YYYY-MM-DD)</label><input name='event_date'>"
+                "<button>Correct decided by</button></form>"
                 "<form method='post' class='card'><h2>Withdraw stop</h2>"
                 "<input type='hidden' name='form' value='withdraw'>"
                 "<label>Reason</label><input name='reason'>"

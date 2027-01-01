@@ -26,11 +26,22 @@ https://www.ecfr.gov/current/title-29/section-1926.652).
 from typing import cast
 
 from .app_helpers import withdraw_restore_form
-from .common import Connection, Fields, Files, Response, Row, esc, site_id_error
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    site_id_error,
+)
 from .excavations_actions import (
     SYSTEMS,
     ExcavationsActionsMixin,
     depth_errors,
+    duplicate_excavation_error,
+    duplicate_live_excavation,
     excavation_flags,
     last_inspection,
     system_errors,
@@ -248,22 +259,50 @@ class ExcavationsMixin(ExcavationsActionsMixin):
             errors.append(
                 f"opened_date '{values['opened_date']}' is not a valid YYYY-MM-DD date."
             )
+        future = self.future_event_date_error(values["opened_date"], "opened_date")
+        if future:
+            # An excavation is opened on a day that happened:
+            # dated after today (one day late is the usual typo)
+            # it reads never inspected while the not-inspected-
+            # today chase stays muted, and no inspection dated
+            # today can be recorded against it.
+            errors.append(future)
         if values["site_id"]:
             site_error = site_id_error(conn, values["site_id"])
             if site_error:
                 errors.append(site_error)
-        if values["excavation_id"]:
-            existing = conn.execute(
-                "SELECT excavation_id FROM excavations "
-                "WHERE lower(excavation_id)=lower(?)",
-                (values["excavation_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Excavation ID '{existing['excavation_id']}' is "
-                    "already recorded; the same excavation is not "
-                    "recorded twice."
+            elif values["site_id"].isdigit() and self.valid_date(values["opened_date"]):
+                site = conn.execute(
+                    "SELECT * FROM sites WHERE id=?", (int(values["site_id"]),)
+                ).fetchone()
+                problem = self.lifecycle_error(
+                    site, values["opened_date"], "excavation"
                 )
+                if problem:
+                    errors.append(problem)
+        duplicate = duplicate_id_error(
+            conn,
+            "excavations",
+            "excavation_id",
+            values["excavation_id"],
+            "Excavation ID",
+            "excavation",
+        )
+        if duplicate:
+            errors.append(duplicate)
+        if not errors:
+            other = duplicate_live_excavation(
+                conn,
+                site_id=int(values["site_id"]),
+                location=values["location"],
+                depth_feet=values["depth_feet"],
+                protective_system=values["protective_system"],
+                system_detail=values["system_detail"],
+                opened_date=values["opened_date"],
+                notes=values["notes"],
+            )
+            if other is not None:
+                errors.append(duplicate_excavation_error(other))
         if errors:
             return self.html(
                 "Excavations",
@@ -362,6 +401,11 @@ class ExcavationsMixin(ExcavationsActionsMixin):
                     if inspection["withdraw_reason"]
                     else ""
                 )
+                + (
+                    f" ({esc(inspection['correction_note'])})"
+                    if inspection["correction_note"]
+                    else ""
+                )
                 + "</li>"
             )
         body += "</ul>"
@@ -391,6 +435,9 @@ class ExcavationsMixin(ExcavationsActionsMixin):
                 "<label>System detail</label>"
                 f"<input name='system_detail' "
                 f"value='{esc(excavation['system_detail'])}'>"
+                "<label>Opened date (YYYY-MM-DD)</label>"
+                f"<input name='opened_date' "
+                f"value='{esc(excavation['opened_date'])}'>"
                 "<label>Reason</label><input name='reason'>"
                 "<label>Actor</label><input name='actor'>"
                 "<label>Date (YYYY-MM-DD)</label>"
@@ -401,6 +448,21 @@ class ExcavationsMixin(ExcavationsActionsMixin):
         else:
             body += withdraw_restore_form("restore", "Restore excavation")
         for inspection in inspections:
+            if not inspection["withdrawn"] and not excavation["withdrawn"]:
+                body += (
+                    "<form method='post' class='card'>"
+                    "<h2>Correct competent person "
+                    f"{esc(inspection['inspected_date'])}</h2>"
+                    "<input type='hidden' name='form' "
+                    "value='correct_inspection_competent'>"
+                    "<input type='hidden' name='inspection_id' "
+                    f"value='{inspection['id']}'>"
+                    "<label>Competent person</label>"
+                    "<input name='competent_person' "
+                    f"value='{esc(inspection['competent_person'])}'>"
+                    "<label>Reason</label><input name='reason'>"
+                    "<button>Correct competent person</button></form>"
+                )
             form = (
                 "restore_inspection"
                 if inspection["withdrawn"]

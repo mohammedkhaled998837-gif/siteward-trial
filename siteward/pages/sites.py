@@ -252,8 +252,25 @@ class SitesMixin(SitesFormMixin):
             )
         if site_id:
             old_site = conn.execute(
-                "SELECT opened_date FROM sites WHERE id=?", (site_id,)
+                "SELECT opened_date, closed_date FROM sites WHERE id=?",
+                (site_id,),
             ).fetchone()
+            if (
+                old_site
+                and old_site["closed_date"]
+                and opened > old_site["closed_date"]
+            ):
+                # Closing before opening is refused at closure;
+                # correcting the opening afterwards must not
+                # leave the site closed before it opened.
+                return (
+                    f"Opening date {opened} is after this site "
+                    f"closed {old_site['closed_date']}; an "
+                    "establishment cannot close before it opens. "
+                    "Reopen the site first or keep an opening "
+                    "date on or before the closure. "
+                    "Nothing was saved."
+                )
             if old_site and opened != (old_site["opened_date"] or ""):
                 # No record can predate opening, so moving the
                 # opening later must not strand records already
@@ -287,10 +304,12 @@ class SitesMixin(SitesFormMixin):
                 [*values, site_id],
             )
             if old and old["name"] != values[0]:
-                # Permits and shared-log references name the site
-                # as text; they follow the rename (identity
-                # variants included) instead of naming a site
-                # that no longer exists.
+                # Permits, equipment items and shared-log
+                # references name the site as text; they follow
+                # the rename (identity variants included) instead
+                # of naming a site that no longer exists, which
+                # would also drop the item out of every site-life
+                # check that looks its site up by name.
                 for permit in conn.execute("SELECT id, site FROM permits").fetchall():
                     if importing.identity_key(permit["site"]) == importing.identity_key(
                         old["name"]
@@ -298,6 +317,16 @@ class SitesMixin(SitesFormMixin):
                         conn.execute(
                             "UPDATE permits SET site=? WHERE id=?",
                             (values[0], permit["id"]),
+                        )
+                for item in conn.execute(
+                    "SELECT id, site FROM equipment_items"
+                ).fetchall():
+                    if importing.identity_key(item["site"]) == importing.identity_key(
+                        old["name"]
+                    ):
+                        conn.execute(
+                            "UPDATE equipment_items SET site=? WHERE id=?",
+                            (values[0], item["id"]),
                         )
                 for other in conn.execute(
                     "SELECT id, shared_log_with FROM sites WHERE shared_log_with<>''"
@@ -382,18 +411,44 @@ class SitesMixin(SitesFormMixin):
                     for k in before
                     if k != "id" and before[k] != after[k]
                 ]
-                store.audit(
-                    conn,
-                    "site",
-                    site_id,
-                    "edited",
-                    "; ".join(changes) or "no fields changed",
-                )
-                return self.redirect("/sites")
+                if not changes:
+                    # A resubmitted edit form (second window,
+                    # double submit) is not a correction: refuse
+                    # by name instead of writing a false
+                    # "edited / no fields changed" history line.
+                    error = (
+                        f"Site '{after['name']}' already stands "
+                        "with these values; nothing was changed."
+                    )
+                else:
+                    store.audit(
+                        conn,
+                        "site",
+                        site_id,
+                        "edited",
+                        "; ".join(changes),
+                        on=self.today_fn(),
+                    )
+                    return self.redirect("/sites")
             site = conn.execute("SELECT * FROM sites WHERE id=?", (site_id,)).fetchone()
         body = f"<h1>{esc(site['name'])}</h1>"
         if error:
             body += self.errors_block([error])
+        edits = conn.execute(
+            "SELECT event_date, detail FROM audit_log WHERE "
+            "entity='site' AND entity_id=? AND event='edited' "
+            "ORDER BY event_date, id",
+            (site_id,),
+        ).fetchall()
+        if edits:
+            body += (
+                "<div class='card'><h2>Corrections</h2>"
+                + "".join(
+                    f"<div>corrected {esc(e['event_date'])}: {esc(e['detail'])}</div>"
+                    for e in edits
+                )
+                + "</div>"
+            )
         if site["closed_date"]:
             body += (
                 f"<div class='warn'><b>Closed "

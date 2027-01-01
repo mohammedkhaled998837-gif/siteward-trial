@@ -9,7 +9,8 @@ Job_Hazard_Analysis_Worksheet.pdf). No source sets a review
 period, so the review-due date stays the one the manager entered
 for each analysis and the board is read at a date the manager
 enters; nothing is assumed or preselected. Per site the board
-names the live analyses by status (draft, reviewed, signed), the
+names the live analyses by status (reviewed, signed; a draft
+is named apart and enters no live count), the
 ones past their entered review-due date and due that day, the
 oldest overdue by name with its days, the job steps on live
 analyses, and the signed share in Decimal (undefined when the
@@ -50,7 +51,7 @@ class _Site:
 
     @property
     def live(self) -> int:
-        return self.draft + self.reviewed + self.signed
+        return self.reviewed + self.signed
 
 
 class JhaBoardMixin(BoardCommonMixin):

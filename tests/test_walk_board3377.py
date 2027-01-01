@@ -57,7 +57,7 @@ class WalkBoard3377Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 1)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 5)))
         for name in ("=Site A3377", "Site B3377", "Site C3377"):
             self.post_ok("/sites", {"name": name, **SITE})
 

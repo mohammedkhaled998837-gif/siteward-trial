@@ -60,7 +60,10 @@ The near-miss rate beside TRIR/DART is live near-miss reports reported
 in the period × 200,000 ÷ hours worked, on the month-end screen and
 the report CSV (`near_misses`, `near_miss_rate`); hazard reports and
 withdrawn reports are excluded, a near miss never enters TRIR or
-DART, and at zero recorded hours the rate is undefined, never 0, with
+DART, and a report withdrawn because the event was upgraded to a
+recordable case names that reason on the reports list, so the event
+is counted once as the case and not again as a near miss. At zero
+recorded hours the rate is undefined, never 0, with
 the count still shown. No near-miss band or target is built in. The same report
 also shows rolling 12-month TRIR and DART rate over the 12 months
 ending at the period end (for example a period ending 2027-04-30

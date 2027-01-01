@@ -4,19 +4,18 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from .. import forms as formlib
-from .. import store
+from .action_detail_post import ActionDetailPostMixin
 from .common import (
     Connection,
     Fields,
     Files,
-    PageMixin,
     Response,
     Row,
     esc,
 )
 
 
-class ActionDetailMixin(PageMixin):
+class ActionDetailMixin(ActionDetailPostMixin):
     if TYPE_CHECKING:
         # Provided by InspectionsMixin in the combined app.
         @staticmethod
@@ -44,7 +43,12 @@ class ActionDetailMixin(PageMixin):
         if action is None:
             return self.html("Not found", "<h1>Action not found</h1>", "404 Not Found")
         error = ""
-        if method == "POST" and f.get("form") not in ("close", "reopen"):
+        if method == "POST" and f.get("form") not in (
+            "close",
+            "reopen",
+            "correct_verified_by",
+            "correct_evidence_note",
+        ):
             # Every POST to this page names its form; an unknown or
             # missing value must not fall through to a silent page
             # render that looks like a submission.
@@ -59,147 +63,28 @@ class ActionDetailMixin(PageMixin):
                 self.errors_block(
                     [
                         (
-                            f"{named}; this page closes (close) or reopens "
-                            "(reopen) the action, and nothing was saved."
+                            f"{named}; this page closes (close), reopens "
+                            "(reopen), corrects the verifier "
+                            "(correct_verified_by) or corrects the "
+                            "evidence note (correct_evidence_note), "
+                            "and nothing was saved."
                         )
                     ]
                 ),
                 "400 Bad Request",
             )
-        if method == "POST" and f.get("form") == "close":
-            note = f.get("evidence_note", "").strip()
-            verified = f.get("verified_by", "").strip()
-            errors = []
-            evidence = files.get("evidence")
-            if evidence is not None and not evidence[2]:
-                errors.append(
-                    f"Evidence file '{evidence[0]}' is empty "
-                    "(0 bytes), so it proves nothing. Attach the "
-                    "original photo/document or remove the empty "
-                    "file; nothing was saved."
-                )
-            elif not note and evidence is None:
-                errors.append(
-                    "Evidence is required: attach a photo/document "
-                    "or describe the evidence."
-                )
-            if not verified:
-                errors.append("Who verified the fix is required.")
-            for label, value, limit in (
-                ("Closing note / evidence description", note, 10000),
-                ("Verified by", verified, 300),
-            ):
-                problem = self._too_long(label, value, limit)
-                if problem:
-                    errors.append(problem)
-            for label, value, long_text in (
-                # Raw values: strip removes whitespace control
-                # characters (VT/FF/NEL), hiding them from the guard.
-                (
-                    "Closing note / evidence description",
-                    f.get("evidence_note", ""),
-                    True,
-                ),
-                ("Verified by", f.get("verified_by", ""), False),
-            ):
-                problem = self._control_char(label, value, long_text)
-                if problem:
-                    errors.append(problem)
-            if action["status"] == "closed":
-                errors.append(
-                    f"This action is already closed "
-                    f"({action['closed_date']}, verified by "
-                    f"{action['verified_by']}); the recorded evidence "
-                    "was not overwritten. Reopen it with a reason "
-                    "first if the fix was rejected."
-                )
-            elif action["status"] != "open":
-                errors.append(
-                    f"This action is {action['status']}, not open, "
-                    "so it cannot be closed."
-                )
-            if errors:
-                error = self.errors_block(errors)
-            else:
-                cur = conn.execute(
-                    "UPDATE actions SET status='closed', closed_date=?, "
-                    "evidence_note=?, verified_by=? WHERE id=? "
-                    "AND status='open'",
-                    (self.today_fn().isoformat(), note, verified, action_id),
-                )
-                if cur.rowcount != 1:
-                    return self.html(
-                        "Action",
-                        self.errors_block(
-                            [
-                                (
-                                    "This action was already closed by "
-                                    "another submission; the recorded "
-                                    "evidence was not overwritten."
-                                )
-                            ]
-                        ),
-                    )
-                if "evidence" in files:
-                    filename, ctype, data = files["evidence"]
-                    conn.execute(
-                        "INSERT INTO photos(action_id,kind,filename,"
-                        "content_type,data) VALUES(?,?,?,?,?)",
-                        (action_id, "evidence", filename, ctype, data),
-                    )
-                store.log_action(
-                    conn, int(action_id), "closed", f"Verified by {verified}. {note}"
-                )
-                store.audit(
-                    conn,
-                    "action",
-                    action_id,
-                    "closed",
-                    f"Verified by {verified}. {note}",
-                )
-                return self.redirect(f"/actions/{action_id}")
-        if method == "POST" and f.get("form") == "reopen":
-            reason = f.get("reason", "").strip()
-            errors = []
-            if not reason:
-                errors.append("Reason for reopening is required.")
-            problem = self._too_long("Reason for reopening", reason, 10000)
-            if problem:
-                errors.append(problem)
-            problem = self._control_char(
-                "Reason for reopening", f.get("reason", ""), True
-            )
-            if problem:
-                errors.append(problem)
-            if action["status"] != "closed":
-                errors.append(
-                    f"Only a closed action can be reopened; this "
-                    f"action is {action['status']}, so nothing was "
-                    "changed and no reopening was recorded."
-                )
-            if errors:
-                error = self.errors_block(errors)
-            else:
-                cur = conn.execute(
-                    "UPDATE actions SET status='open', closed_date='', "
-                    "verified_by='', evidence_note='' "
-                    "WHERE id=? AND status='closed'",
-                    (action_id,),
-                )
-                if cur.rowcount != 1:
-                    error = self.errors_block(
-                        [
-                            (
-                                "Only a closed action can be reopened; this "
-                                "action was already changed by another "
-                                "submission, so nothing was changed."
-                            )
-                        ]
-                    )
-                else:
-                    store.log_action(conn, int(action_id), "reopened", reason)
-                    store.audit(conn, "action", action_id, "reopened", reason)
-                    return self.redirect(f"/actions/{action_id}")
+        if method == "POST":
+            handlers = {
+                "close": self._action_close,
+                "reopen": self._action_reopen,
+                "correct_verified_by": self._action_correct_verified_by,
+                "correct_evidence_note": self._action_correct_evidence_note,
+            }
+            handler = handlers.get(f.get("form", ""))
+            if handler is not None:
+                response, error = handler(conn, f, files, action, action_id)
+                if response is not None:
+                    return response
         action = conn.execute(
             "SELECT a.*, s.name site_name FROM actions a "
             "JOIN sites s ON s.id=a.site_id WHERE a.id=?",
@@ -347,13 +232,24 @@ class ActionDetailMixin(PageMixin):
                     .replace("_", "!_")
                 )
                 needle = f"%{literal}%"
+                # Only the live version of an observation counts:
+                # resubmitting a returned round copies it into the
+                # new version and preserves the old one read-only
+                # as superseded, and a withdrawn round's copy is
+                # history the same way (as on Today), so neither
+                # preserved copy is a second recurrence.
                 obs = conn.execute(
-                    "SELECT observed_date, description FROM "
-                    "observations WHERE site_id=? AND withdrawn=0 "
-                    "AND observed_date>? AND observed_date<=? AND "
-                    "(lower(description) LIKE ? ESCAPE '!' OR "
-                    "lower(location) LIKE ? ESCAPE '!') "
-                    "ORDER BY observed_date",
+                    "SELECT o.observed_date, o.description FROM "
+                    "observations o "
+                    "LEFT JOIN inspections i ON i.id=o.inspection_id "
+                    "WHERE o.site_id=? AND o.withdrawn=0 "
+                    "AND o.observed_date>? AND o.observed_date<=? AND "
+                    "(i.id IS NULL OR (i.withdrawn=0 "
+                    "AND i.review_status NOT IN "
+                    "('superseded','withdrawn'))) AND "
+                    "(lower(o.description) LIKE ? ESCAPE '!' OR "
+                    "lower(o.location) LIKE ? ESCAPE '!') "
+                    "ORDER BY o.observed_date",
                     (
                         action["site_id"],
                         action["closed_date"],
@@ -432,7 +328,21 @@ class ActionDetailMixin(PageMixin):
         <label>Verified by</label><input name='verified_by' required>
         <button>Close action</button></form>"""
         elif action["status"] == "closed":
-            body += """
+            body += f"""
+        <form method='post' class='card'>
+        <input type='hidden' name='form' value='correct_verified_by'>
+        <h2>Correct verified by</h2>
+        <label>Verified by</label>
+        <input name='verified_by' value='{esc(action["verified_by"])}'>
+        <label>Reason</label><input name='reason'>
+        <button>Correct verified by</button></form>
+        <form method='post' class='card'>
+        <input type='hidden' name='form' value='correct_evidence_note'>
+        <h2>Correct evidence note</h2>
+        <label>Closing note / evidence description</label>
+        <textarea name='evidence_note'>{esc(action["evidence_note"])}</textarea>
+        <label>Reason</label><input name='reason'>
+        <button>Correct evidence note</button></form>
         <form method='post' class='card'>
         <input type='hidden' name='form' value='reopen'>
         <h2>Reopen (fix rejected)</h2>
@@ -459,7 +369,13 @@ class ActionDetailMixin(PageMixin):
         if action["status"] == "withdrawn":
             body += (
                 f"<form method='post' "
-                f"action='/actions/{action['id']}/restore'>"
+                f"action='/actions/{action['id']}/restore' class='card'>"
+                "<label><input type='checkbox' "
+                "name='confirm_duplicate_action' value='1'> "
+                "Restoring makes it identical to another open action "
+                "but it is genuinely separate work</label>"
+                "<label>Why it is separate work (required only then)</label>"
+                "<input name='duplicate_action_reason'>"
                 "<button>Restore action</button></form>"
             )
         else:

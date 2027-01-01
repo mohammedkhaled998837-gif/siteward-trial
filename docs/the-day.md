@@ -10,7 +10,9 @@ screen, in the order the safety manager meets them.
    more than 7 calendar days after the incident (entry is due within 7
    calendar days of receiving the information, 1904.29(b)(3),
    <https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.29>),
-   and inspections planned today. A privacy-concern case is
+   and inspections planned today — a planned inspection missed
+   on its day stays named there, with its planned date and days
+   past, until it is finished or withdrawn. A privacy-concern case is
    "Privacy Case" on this screen too — in the undecided and
    learned-late lists and in a linked action's source line —
    never the employee's name. Today takes no address parameter:
@@ -43,7 +45,11 @@ screen, in the order the safety manager meets them.
    the Inspections address that the page does not read is
    refused naming the parameter, with no rounds shown, instead
    of every site's rounds being shown as if they were the
-   filtered list asked for); add observations (a control character such as NUL, BEL
+   filtered list asked for; sending the same live round again —
+   same site, date, inspector, area, status and notes — is
+   refused naming the standing round, so one round is never
+   counted twice, while a withdrawn round does not block
+   recording it again); add observations (a control character such as NUL, BEL
    or ESC in the description, observer, where or severity — on
    adding or correcting alike, and in a closure note or withdraw
    reason — is refused by name with its character code, saving
@@ -62,16 +68,29 @@ screen, in the order the safety manager meets them.
    close an observation on the spot with a note (a blank note, an
    already-closed observation, or a withdrawn one is refused by name
    and saves nothing — the recorded closure note is never
-   overwritten; a closure note over 10000 characters is likewise
+   overwritten, and reopening a withdrawn observation is refused
+   the same way until it is restored, so its closure stands;
+   a closure note over 10000 characters is likewise
    refused by name with its length and the limit, and a note at the
    limit is recorded whole), or spawn a corrective
-   action from it; finishing the round lists what is still open.
+   action from it; finishing the round lists what is still open, and
+   finishing a round that is already done is refused by name, so the
+   recorded finish is never recorded twice.
+   An observation still open from an earlier day stays named on
+   Today, with its site, location, observed date and days open,
+   until it is closed with a note or withdrawn. Only the live
+   version counts there: a superseded or withdrawn round's copy
+   is preserved history, never named beside the current version's
+   copy as a second open observation.
    Inspection categories and severity labels are your company's own —
    Part 1904 imposes none. A finished round can be submitted for
    review; the manager can return it with a written reason (blank
    refused), the author reworks it, and resubmission becomes a new
    version beside the returned one with the added/changed/withdrawn
-   observations listed. A submitted, superseded, or withdrawn
+   observations listed. A round awaiting review, and a returned
+   round awaiting rework, stay named on Today with their age until
+   the reviewer returns it or the author resubmits it; no review
+   or rework deadline is assumed. A submitted, superseded, or withdrawn
    version is preserved read-only: its observations cannot be added
    to, edited, closed, or withdrawn, and its photos cannot be
    deleted — corrections happen in the current version. Actions
@@ -114,7 +133,11 @@ screen, in the order the safety manager meets them.
 5. **Actions** — owner (a named person) and due date required; closing
    requires evidence (photo/document and/or a closing note) and who
    verified it; a rejected fix reopens the action with the reason, and
-   the full history is kept. A reopen reason over 10000 characters is
+   the full history is kept. A misspelled verifier name on a closed
+   action is corrected from the action screen with a written reason,
+   the closure date and evidence standing and the old name and reason
+   kept in the history; blank, same name and no reason are refused by
+   name and nothing is saved. A reopen reason over 10000 characters is
    refused by name, naming its length and the limit, and nothing is
    saved; a reason exactly at the limit records whole. A control
    character (NUL, BEL, ESC, DEL, …) in the title, owner, detail,
@@ -142,7 +165,10 @@ screen, in the order the safety manager meets them.
    An action linked to an observation or injury case belongs at
    that record's site; saving it at another site, or editing it
    onto another site, is refused by name, naming both sites, and
-   nothing is saved.
+   nothing is saved. A converted action belongs at its source's
+   site the same way: editing a drill, hazard report, committee
+   decision or exposure sample action onto another site is refused
+   naming the source and both sites.
    On the action and inspection detail pages every submission
    names its form (close or reopen; observation or finish); an
    unknown or missing form value is refused naming the typed
@@ -158,8 +184,11 @@ screen, in the order the safety manager meets them.
    (neither is preselected or defaulted — this is company process,
    not a Part 1904 rule), and the page counts matching observations
    and injury cases at that site after the closure date inside the
-   window, with their dates; a recurrence flags the action "closed
-   but recurred" and reopening names it in the reason while the
+   window, with their dates; only the live version of an
+   observation counts there, never its preserved copy in a
+   superseded or withdrawn inspection round, so one recurrence
+   is never counted once per version; a recurrence flags the
+   action "closed but recurred" and reopening names it in the reason while the
    closure evidence and history stay on the record. The window is
    read as typed: a spelling like "6_0" or "+60", or a whitespace
    control character (VT, FF, NEL) at either end, is refused by
@@ -281,7 +310,8 @@ screen, in the order the safety manager meets them.
    subcontractors together, and a named "no company assigned"
    bucket) frozen into the issued payload and its CSV/diff; it
    says "not recorded" only when no company has been created yet.
-   No figure is invented.
+   No figure is invented. Editing a company with the values it
+   already stands with is refused by name and writes no history.
 7. **Quarter** — the quarterly report shows per-site and combined
    hours, G/H/I/J/K/L and M1–M6 totals, and TRIR/DART computed from
    quarter cases and quarter hours (never averaged from monthly
@@ -341,7 +371,10 @@ screen, in the order the safety manager meets them.
    version, and date; reports issued after the date enter no
    count, and no issuer quota or deadline is assumed. Board
    CSV (`/issuer-board.csv`) writes one row per issuer with
-   the as-of date in every row.
+   the as-of date in every row. One issuer respelled with
+   different case or spacing on a later frozen version is the
+   same row, never two splitting its reports; the first
+   recorded spelling stays the row name.
 8. **Year-end forms** — per establishment: printable 300 Log, 300A
    Summary with certification and posting reminder, a printable 301 per
    case, and the two ITA CSV files. A blank year or site typed in
@@ -383,11 +416,42 @@ outside it, no live open report is `undefined` on screen and a
 blank CSV cell (never 0), and the median sets no deadline: how
 long a report may stay open remains a company choice.
 
-A report converts to a corrective action from its own page: you type
+A report still unconverted from an earlier day — or converted to
+a corrective action that was later withdrawn — stays named on the
+Today morning list, with its kind, description, location, site,
+reported date and days open (and the withdrawn action named), until
+a live corrective action carries it or it is withdrawn on its own
+page; no deadline is assumed. The register counts it the same way:
+while its action stands withdrawn the report is open in the
+live/open/converted counts, in its list, detail and CSV status
+(the withdrawn action named on its page), and in the median age
+of the live open reports; restoring the action makes it converted
+again. A report converts to a corrective action from its
+own page: you type
 what must be done, the owner, and the due date; the action belongs at
 the report's site and links back to the report. Converting the same
 report again is refused naming the existing action, so the report is
-counted once and the work once. The **Action board** (`/action-board?asof=YYYY-MM-DD`)
+counted once and the work once. Converting into an identical open
+action (same title, site, owner and due date) is refused naming that
+action unless separate work is ticked with a written reason, as on
+the action screen. A due date before the report's
+reported date is refused naming both dates; due on the reported
+day itself stands. The same rule holds for a corrective action
+linked to an observation or injury case, at entry and at
+correction: due before that record's date is refused naming it, and
+the same holds when correcting an action converted from a hazard
+report, a committee decision or an exposure sample: due before the
+report, meeting or sample date is refused naming that source and
+both dates, while due on the source day itself stands, and
+correcting an observation's date past its linked action's due or
+closed date is refused naming that action, so the date stands. A report is corrected from its own
+page with a written reason; the correction line on the page and the
+`correction` column of the report CSV name the old and new values
+with that reason. Correcting a converted report's kind or
+description carries into the corrective action description copied
+at conversion, named in that action's history, so the owner is
+chased with the corrected work; an action description deliberately
+rewritten since conversion is untouched. The **Action board** (`/action-board?asof=YYYY-MM-DD`)
 reads corrective actions per
 site at the date you enter: open overdue, due today, and
 upcoming, closed on time or late, and the closed share (undefined
@@ -400,7 +464,9 @@ are counted apart, actions created after the entered date and
 closures after it enter no closed count, and the board CSV (`/action-board.csv?asof=YYYY-MM-DD`)
 writes one row per site
 with the as-of date in every row and formula-leading cells
-escaped. The **Owner board** (`/owner-board?asof=YYYY-MM-DD`)
+escaped. An overdue owner typed respelled (case or spacing)
+is the same owner on this board, counted once under the
+first recorded spelling. The **Owner board** (`/owner-board?asof=YYYY-MM-DD`)
 reads the same actions grouped
 by the owner name as recorded across every site at the date you
 enter: counted, open overdue / due today / upcoming, closed on
@@ -408,7 +474,9 @@ time or late, the closed share (undefined for an owner with no
 counted action), distinct sites, and the oldest overdue action
 named; no workload quota is assumed, withdrawn actions count
 apart, and board CSV (`/owner-board.csv`) writes one row per
-owner with the as-of date in every row. The **Verifier board** (`/verifier-board?asof=YYYY-MM-DD`)
+owner with the as-of date in every row; an owner typed again
+with different capitals or spacing is the same owner and stays
+one row under the first recorded spelling. The **Verifier board** (`/verifier-board?asof=YYYY-MM-DD`)
 reads the same actions
 grouped by the verifier as now recorded at the date you
 enter: standing verified closures closed by then split on
@@ -419,7 +487,9 @@ no verification quota or on-time target is assumed,
 withdrawn verified closures count apart, closures after the
 date enter no count, reopening clears the recorded verifier,
 and board CSV (`/verifier-board.csv`) writes one row per
-verifier with the as-of date in every row. The **Action history board** (`/action-history-board?asof=YYYY-MM-DD`)
+verifier with the as-of date in every row; a verifier, site,
+or owner written again with different case or spacing is the
+same one, counted once under the first recorded spelling. The **Action history board** (`/action-history-board?asof=YYYY-MM-DD`)
 reads the same
 corrective-action history per event type at a date you enter:
 assigned, closed, reopened, withdrawn and restored events
@@ -431,15 +501,32 @@ one row per event type with
 the as-of date in every row. The list counts live reports split by
 kind (near miss / hazard) and by open / converted; a withdrawn report (with
 a reason, restorable from its page) is counted in neither, and
-a converted report cannot be withdrawn away from its action. Reports
+a converted report cannot be withdrawn away from its action. A
+report recorded at the wrong site cannot move away from a live
+action, but once that action is withdrawn the report is open again
+and its site is correctable on its page, carrying the withdrawn
+action with it so restoring the action stands at the report's
+site. Reports
 import and export as CSV with columns report_id, kind, site,
 reported_date, reporter, location, description, immediate_action (export
-adds status and the linked action id); you choose the file
+adds status, the linked action id, the median open age and the
+correction history, and the importer accepts that exported header
+back: an open report imports live and a withdrawn one imports
+withdrawn with its history, while a converted report is refused by
+line naming its linked action, which is not in the file, so the
+link is never silently lost); you choose the file
 encoding, a comma or semicolon delimiter is read and named, every
 error is reported with its line, and any error imports nothing.
 Report identity ignores case and spacing variants, so re-importing a
 corrected file whose id differs only in case is refused by id and
-never counts the same report twice. The **Hazard board** (`/hazard-board?asof=YYYY-MM-DD&age_days=`)
+never counts the same report twice. An identical live report
+resubmitted under a new id, on the screen or in an import file, is
+refused naming the standing report, and restoring a withdrawn
+report identical to a live one is refused the same way; restoring
+a report dated outside its site's life is refused naming the site
+and its opening or closure date, and the report stays withdrawn;
+a withdrawn
+report does not block recording it again. The **Hazard board** (`/hazard-board?asof=YYYY-MM-DD&age_days=`)
 reads the same register
 per site at the date you enter: live reports reported by then split
 by kind and by open / converted, the converted share (undefined for
@@ -454,7 +541,9 @@ per reporter as recorded at the date you enter: live reports
 split by kind, converted and open, the converted share (undefined
 for a reporter with no live report), sites covered,
 and the oldest open report named with its age; a blank reporter
-reads not named and is never merged into a person, withdrawn
+reads not named and is never merged into a person; a reporter
+typed respelled (case or spacing) is the same reporter and
+counts once under the first recorded spelling, withdrawn
 reports count apart, reports after the date enter no live
 count, and no reporting quota is assumed. Board CSV (`/reporter-board.csv`)
 writes one row per reporter with the
@@ -472,6 +561,10 @@ scaffold before each shift (1926.451(f)(3),
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.451>),
 crane each shift plus monthly documented (1926.1412(d)/(e),
 <https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.1412>).
+On the working calendar a crane item's shift dues run Monday to
+Friday, but its monthly documented inspection keeps its due date
+even when that date is a Saturday or Sunday, so no month's monthly
+inspection is silently dropped.
 The **Inspection board** (`/inspection-board?asof=YYYY-MM-DD`)
 reads the inspection rounds
 register per site at the date you enter: live rounds dated by then
@@ -488,9 +581,11 @@ submitter as recorded at the date you enter: live submissions
 split awaiting review / returned / superseded, the returned
 share (undefined for a submitter with no live submission),
 sites and areas touched, the latest live submission, and the
-oldest awaiting one; no review deadline or submitter quota is
-assumed, withdrawn submissions and submissions after the date
-count apart, and board CSV (`/submitter-board.csv`) writes one
+oldest awaiting one; a submitter respelled with different
+case or spacing is the same submitter and counts once, under
+the first spelling recorded, and no review deadline or
+submitter quota is assumed, withdrawn submissions and
+submissions after the date count apart, and board CSV (`/submitter-board.csv`) writes one
 row per submitter with the as-of date in every row and
 formula-leading cells escaped. The **Returner board** (`/returner-board?asof=YYYY-MM-DD`)
 reads the same rounds per
@@ -498,7 +593,9 @@ returner as recorded at the date you enter: live returns
 split still returned / superseded, the still-returned share (undefined
 for a returner with no live return), sites, areas
 and submitters touched, the latest live return, and the
-oldest still returned round; no return or rework deadline or
+oldest still returned round; a returner respelled with
+different case or spacing is the same returner and counts
+once, under the first spelling recorded, and no return or rework deadline or
 returner quota is assumed, withdrawn returns and returns
 after the date count apart, and board CSV (`/returner-board.csv`)
 writes one row per returner with the
@@ -520,7 +617,9 @@ a blank observer is named not recorded and never merged into a
 person, withdrawn and later observations count apart, and no
 observation quota or closure target is assumed. Board CSV (`/observer-board.csv`)
 writes one row per observer with the
-as-of date in every row.
+as-of date in every row. An observer respelled with different
+case or spacing is the same observer, counted once under the
+first recorded spelling.
 The **Location board** (`/location-board?asof=YYYY-MM-DD`)
 reads the same observations
 per location as recorded at the date you enter: live, open, and
@@ -529,7 +628,9 @@ has none live), sites, observers, and severity labels touched,
 the oldest open observation, and the latest live one; a blank
 location is named not recorded and never merged into a place,
 withdrawn and later observations count apart, and no location
-quota is assumed. Board CSV (`/location-board.csv`) writes one
+quota is assumed; a location respelled with different case or
+spacing is the same location, counted once under the first
+recorded spelling. Board CSV (`/location-board.csv`) writes one
 row per location with the as-of date in every row.
 The **Evidence board** (`/evidence-board?asof=YYYY-MM-DD`)
 reads the photo/evidence
@@ -556,7 +657,15 @@ absent as-of date means today. A parameter name the plan does not
 read (a typo such as `mont=`) is likewise refused naming the
 parameter, with no summary shown, never ignored in silence.
 Generating a month
-twice creates nothing the second time and says so. Completion % always prints its
+twice creates nothing the second time and says so. Generation
+creates an occurrence only inside its site's life: due dates
+before the site opened or after it closed are not generated,
+and the result names the item, the site and its opening or
+closure date, so a closed site never owes planned inspections
+nobody can do. A plan item
+resubmitted with every field the same is refused naming the standing
+item, so its occurrences and the planned denominator are not doubled;
+an item differing in any field records as its own. Completion % always prints its
 denominator (planned − cancelled-with-reason); late is measured
 against the original due date even if the display date moved; a late
 crane monthly needs the recorded not-used decision (1926.1412(e)(2)).
@@ -573,7 +682,8 @@ but the entered items set what is owed, so no frequency is
 assumed; a completion dated after the entered date was open then,
 and the board CSV (`/plan-board.csv?asof=YYYY-MM-DD`) writes one
 row per site with the as-of date in every row and formula-leading
-cells escaped. The **Completer board** (`/completer-board?asof=YYYY-MM-DD`)
+cells escaped; an overdue owner respelled with different case
+or spacing is one owner, named as first recorded. The **Completer board** (`/completer-board?asof=YYYY-MM-DD`)
 reads the same occurrences
 per completer as recorded at the date you enter: live
 completions split on time and late against each entered due
@@ -582,7 +692,9 @@ live completion), sites and areas covered, total late days,
 and the latest live completion; completions dated after the
 date count apart, and no completion quota or on-time target
 is assumed. Board CSV (`/completer-board.csv`) writes one row
-per completer with the as-of date in every row.
+per completer with the as-of date in every row. A completer
+typed respelled (case or spacing) is the same completer and
+counts once, under the first recorded spelling.
 Plan text is capped like the other forms (area/title/owner and
 completed-by 300 characters, basis/reasons/trigger 10000, refused
 naming the actual length and the limit); a control character in a

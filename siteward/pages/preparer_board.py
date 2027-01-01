@@ -13,7 +13,8 @@ signed-share target is assumed; each preparer is read as
 recorded, a blank one shown as not recorded and never merged
 into a person. The board is read at a date the manager enters;
 nothing is assumed or preselected. Per preparer it names the
-live analyses by status (draft, reviewed, signed), the ones
+live analyses by status (reviewed, signed; a draft
+is named apart and enters no live count), the ones
 past their entered review-due date and due that day, the
 signed share in Decimal (undefined when the preparer has no
 live analysis), the sites and job steps touched, the oldest
@@ -32,6 +33,7 @@ import io
 from datetime import date
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as _share
 from .committee import _csv_cell
@@ -60,7 +62,7 @@ class _Preparer:
 
     @property
     def live(self) -> int:
-        return self.draft + self.reviewed + self.signed
+        return self.reviewed + self.signed
 
 
 class PreparerBoardMixin(BoardCommonMixin):
@@ -75,7 +77,7 @@ class PreparerBoardMixin(BoardCommonMixin):
         ).fetchall()
         for jha in rows:
             name = str(jha["prepared_by"])
-            preparer = preparers.setdefault(name, _Preparer(name))
+            preparer = preparers.setdefault(identity_key(name), _Preparer(name))
             if asof is not None and jha["prepared_date"] > asof.isoformat():
                 preparer.after += 1
                 continue

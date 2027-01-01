@@ -5,13 +5,23 @@ from drills.py by job; DrillsMixin inherits this.
 
 from typing import cast
 
-from .common import Connection, Fields, Response, Row, interval_days_value
-from .drills_csv import DrillsCsvMixin, csv_cell, missing, next_due
+from .. import store
+from ..importing_common import identity_key
+from .common import (
+    Connection,
+    Fields,
+    Response,
+    Row,
+    interval_days_value,
+)
+from .drills_correct import DRILL_KINDS
+from .drills_csv import csv_cell, missing, next_due
+from .drills_muster import DrillsMusterMixin
 
-__all__ = ["DrillsActionsMixin", "csv_cell", "missing", "next_due"]
+__all__ = ["DRILL_KINDS", "DrillsActionsMixin", "csv_cell", "missing", "next_due"]
 
 
-class DrillsActionsMixin(DrillsCsvMixin):
+class DrillsActionsMixin(DrillsMusterMixin):
     def _drill(self, conn: Connection, pk: str) -> Row | None:
         return cast(
             Row | None,
@@ -53,6 +63,13 @@ class DrillsActionsMixin(DrillsCsvMixin):
                     "count as measured — it is never filled in for you."
                 )
         if not errors:
+            if interval_days_value(values["evacuation_seconds"]) < 1:
+                errors.append(
+                    "evacuation_seconds is 0; enter how long the "
+                    "evacuation took — nobody evacuates in no time. "
+                    "Accounted 0 stays allowed: nobody accounted is "
+                    "a real alarm."
+                )
             if interval_days_value(values["expected_headcount"]) < 1:
                 errors.append(
                     "expected_headcount is 0; enter how many people "
@@ -104,23 +121,115 @@ class DrillsActionsMixin(DrillsCsvMixin):
         if problem:
             errors.append(problem)
         if finding and owner and self.valid_date(due):
-            existing = conn.execute(
-                "SELECT id FROM drill_findings WHERE drill_id=? "
-                "AND lower(finding)=lower(?) AND lower(owner)=lower(?) "
-                "AND due_date=?",
-                (d["id"], finding, owner, due),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    "That finding, owner and due date are already "
-                    "recorded for this drill; it is not counted twice."
-                )
+            problem = self._finding_duplicate_error(conn, d, finding, owner, due)
+            if problem:
+                errors.append(problem)
         if errors:
             return self._drill_refusal(d, errors)
         conn.execute(
             "INSERT INTO drill_findings(drill_id, finding, owner, "
             "due_date) VALUES(?,?,?,?)",
             (d["id"], finding, owner, due),
+        )
+        return self.redirect(f"/drills/{d['id']}")
+
+    def _finding_duplicate_error(
+        self,
+        conn: Connection,
+        d: Row,
+        finding: str,
+        owner: str,
+        due: str,
+        exclude_id: object = None,
+    ) -> str | None:
+        # One shared door for recording and correcting a finding:
+        # the same finding, owner and due date, however spelled,
+        # is the same work and is never counted twice.
+        existing = next(
+            (
+                row
+                for row in conn.execute(
+                    "SELECT id, finding, owner FROM drill_findings "
+                    "WHERE drill_id=? AND due_date=?",
+                    (d["id"], due),
+                ).fetchall()
+                if row["id"] != exclude_id
+                and identity_key(row["finding"]) == identity_key(finding)
+                and identity_key(row["owner"]) == identity_key(owner)
+            ),
+            None,
+        )
+        if existing is None:
+            return None
+        return (
+            f"Finding '{existing['finding']}' for "
+            f"'{existing['owner']}' due {due} is already "
+            "recorded for this drill, however it is spelled; "
+            "it is not counted twice."
+        )
+
+    def _drill_finding_correct(self, conn: Connection, d: Row, f: Fields) -> Response:
+        finding = f.get("finding", "").strip()
+        owner = f.get("owner", "").strip()
+        due = f.get("due_date", "").strip()
+        standing = conn.execute(
+            "SELECT * FROM drill_findings WHERE id=? AND drill_id=?",
+            (f.get("finding_id", ""), d["id"]),
+        ).fetchone()
+        reason, actor, event_date, errors = self._withdraw_fields(f)
+        errors += [
+            f"{k} is empty; enter it — it is never filled in for you."
+            for k, v in (("finding", finding), ("owner", owner), ("due_date", due))
+            if not v
+        ]
+        if standing is None:
+            errors.insert(0, "That finding is not recorded for this drill.")
+        elif standing["action_id"]:
+            action = conn.execute(
+                "SELECT title FROM actions WHERE id=?", (standing["action_id"],)
+            ).fetchone()
+            errors.append(
+                "That finding is already converted to corrective "
+                f"action '{action['title'] if action else standing['action_id']}'; "
+                "correct the action on its screen instead, so the "
+                "finding and the work stay linked. Nothing was saved."
+            )
+        if due and not self.valid_date(due):
+            errors.append(f"due_date '{due}' is not a valid YYYY-MM-DD date.")
+        problem = self._due_before_drill_error(d, due)
+        if problem:
+            errors.append(problem)
+        if standing is not None and not standing["action_id"]:
+            if (
+                finding == standing["finding"]
+                and owner == standing["owner"]
+                and due == standing["due_date"]
+            ):
+                errors.append(
+                    f"Finding '{standing['finding']}' already stands "
+                    "with these values; a correction that changes "
+                    "nothing is not recorded."
+                )
+            elif finding and owner and self.valid_date(due):
+                problem = self._finding_duplicate_error(
+                    conn, d, finding, owner, due, exclude_id=standing["id"]
+                )
+                if problem:
+                    errors.append(problem)
+        if errors or standing is None:
+            return self._drill_refusal(d, errors)
+        note = (
+            f"Finding corrected {event_date} by {actor}: {reason} "
+            f"('{standing['finding']}' for '{standing['owner']}' due "
+            f"{standing['due_date']} to '{finding}' for '{owner}' due {due})."
+        )
+        conn.execute(
+            "UPDATE drill_findings SET finding=?, owner=?, due_date=? WHERE id=?",
+            (finding, owner, due, standing["id"]),
+        )
+        conn.execute(
+            "UPDATE emergency_drills SET correction_note=? WHERE id=?",
+            ((d["correction_note"] + " " + note).strip(), d["id"]),
         )
         return self.redirect(f"/drills/{d['id']}")
 
@@ -154,6 +263,50 @@ class DrillsActionsMixin(DrillsCsvMixin):
         problem = self._due_before_drill_error(d, due)
         if problem:
             errors.append(problem)
+        if self.valid_date(due):
+            # Same site-life rule as creating the action by hand
+            # or converting a hazard report: an action due after
+            # the site closed would stand open at a closed site,
+            # never faced at closure. Due on the closure day
+            # itself stands.
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (d["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, due, "corrective action")
+            if problem:
+                errors.append(problem)
+        duplicate_action = None
+        if title and owner and self.valid_date(due):
+            # Converting into an identical open action (same title,
+            # site, owner and due date) would count the same work
+            # twice, exactly as creating it by hand would; the same
+            # separate-work tick and reason are required here.
+            duplicate_action = self.find_duplicate_action(
+                conn, title, owner, d["site_id"], due
+            )
+            if duplicate_action is not None:
+                confirm = f.get("confirm_duplicate_action", "")
+                if confirm not in ("", "1"):
+                    errors.append(
+                        "The separate-work confirmation box was sent as "
+                        f"'{confirm}'; only a ticked box confirms the "
+                        "action is genuinely separate work. Nothing was "
+                        "saved."
+                    )
+                elif confirm != "1":
+                    errors.append(
+                        "An identical open action already exists "
+                        f"(action #{duplicate_action['id']}: same "
+                        "title, site, owner and due date). Nothing "
+                        "was saved. If this is genuinely separate "
+                        "work, tick the confirmation and write why."
+                    )
+                elif not f.get("duplicate_action_reason", "").strip():
+                    errors.append(
+                        "A reason is required to convert a finding "
+                        "into a second identical action: write why it "
+                        "is separate work."
+                    )
         if errors or finding is None:
             return self._drill_refusal(d, errors)
         cur = conn.execute(
@@ -187,203 +340,71 @@ class DrillsActionsMixin(DrillsCsvMixin):
                 f"Converted from drill finding in {d['drill_id']}.",
             ),
         )
-        return self.redirect(f"/drills/{d['id']}")
-
-    def _drill_correct(self, conn: Connection, d: Row, f: Fields) -> Response:
-        values = {
-            k: f.get(k, "").strip()
-            for k in (
-                "evacuation_seconds",
-                "expected_headcount",
-                "accounted_headcount",
-            )
-        }
-        reason, actor, event_date, event_errors = self._withdraw_fields(f)
-        errors = self._counts_errors(values) + event_errors
-        if errors:
-            return self._drill_refusal(d, errors)
-        note = (
-            f"Corrected {event_date} by {actor}: {reason} "
-            f"(evacuation {d['evacuation_seconds']} to "
-            f"{interval_days_value(values['evacuation_seconds'])} seconds, expected "
-            f"{d['expected_headcount']} to "
-            f"{interval_days_value(values['expected_headcount'])}, "
-            f"accounted {d['accounted_headcount']} to "
-            f"{interval_days_value(values['accounted_headcount'])})."
-        )
-        conn.execute(
-            "UPDATE emergency_drills SET evacuation_seconds=?, "
-            "expected_headcount=?, accounted_headcount=?, "
-            "correction_note=? WHERE id=?",
-            (
-                interval_days_value(values["evacuation_seconds"]),
-                interval_days_value(values["expected_headcount"]),
-                interval_days_value(values["accounted_headcount"]),
-                (d["correction_note"] + " " + note).strip(),
-                d["id"],
-            ),
-        )
-        return self.redirect(f"/drills/{d['id']}")
-
-    def _drill_withdraw(
-        self, conn: Connection, d: Row, f: Fields, form: str
-    ) -> Response:
-        reason, actor, event_date, errors = self._withdraw_fields(f)
-        if form == "withdraw" and d["withdrawn"]:
-            errors.append(f"Drill {d['drill_id']} is already withdrawn.")
-        if form == "restore" and not d["withdrawn"]:
-            errors.append(f"Drill {d['drill_id']} is not withdrawn.")
-        if errors:
-            return self._drill_refusal(d, errors)
-        if form == "withdraw":
-            conn.execute(
-                "UPDATE emergency_drills SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} ({actor}, {event_date})", d["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE emergency_drills SET withdrawn=0, "
-                "withdraw_reason='' WHERE id=?",
-                (d["id"],),
+        if duplicate_action is not None:
+            store.audit(
+                conn,
+                "action",
+                cur.lastrowid,
+                "separate action confirmed",
+                f"Identical to open action "
+                f"#{duplicate_action['id']}; converted as "
+                "separate because: " + f["duplicate_action_reason"].strip(),
+                on=self.today_fn(),
             )
         return self.redirect(f"/drills/{d['id']}")
 
-    # -- named muster headcount ------------------------------------------
-    def _muster_rows(self, conn: Connection, drill_pk: object) -> list[Row]:
-        rows = conn.execute(
-            "SELECT * FROM drill_muster WHERE drill_id=? "
-            "ORDER BY muster_point, person_name, id",
-            (drill_pk,),
-        ).fetchall()
-        return list(rows)
-
-    def _muster_entry(self, conn: Connection, d: Row, f: Fields) -> Row | None:
-        entry_id = f.get("entry_id", "").strip()
-        if not entry_id.isdigit() or len(entry_id.lstrip("0")) > 18:
-            return None
-        row = conn.execute(
-            "SELECT * FROM drill_muster WHERE id=? AND drill_id=?",
-            (int(entry_id), d["id"]),
-        ).fetchone()
-        return cast("Row | None", row)
-
-    def _muster_add(self, conn: Connection, d: Row, f: Fields) -> Response:
-        values = {
-            k: f.get(k, "").strip()
-            for k in (
-                "person_name",
-                "muster_point",
-                "status",
-                "counted_by",
-                "counted_at",
-            )
-        }
-        errors = [
-            f"{k} is empty; enter it — it is never filled in for you."
-            for k, v in values.items()
-            if not v and k != "status"
-        ]
-        if values["status"] not in ("accounted", "missing"):
-            errors.append(
-                f"status '{values['status']}' is not chosen; choose "
-                "accounted or missing — nobody is assumed accounted."
-            )
-        counted_at = values["counted_at"]
-        if counted_at and not (
-            len(counted_at) == 5
-            and counted_at[2] == ":"
-            and counted_at[:2].isdigit()
-            and counted_at[3:].isdigit()
-            and int(counted_at[:2]) < 24
-            and int(counted_at[3:]) < 60
+    def _identical_live_drill(
+        self,
+        conn: Connection,
+        *,
+        exclude_pk: object,
+        drill_id: str,
+        site_id: object,
+        drill_date: str,
+        kind: str,
+        conducted_by: str,
+        scenario: str,
+        assembly_point: str,
+        evacuation_seconds: int,
+        expected_headcount: int,
+        accounted_headcount: int,
+        cadence_days: int,
+        notes: str,
+    ) -> Row | None:
+        # The identical live drill under a new id, restored, or
+        # corrected into standing values is the same muster entered
+        # twice: it would double the live-drill count. A withdrawn
+        # drill does not block.
+        for other in conn.execute(
+            "SELECT * FROM emergency_drills WHERE site_id=? "
+            "AND drill_date=? AND withdrawn=0 ORDER BY id",
+            (site_id, drill_date),
         ):
-            errors.append(
-                f"counted_at '{counted_at}' is not a HH:MM time; enter "
-                "the time the headcount was taken, as counted."
-            )
-        if values["person_name"]:
-            existing = conn.execute(
-                "SELECT person_name, muster_point FROM drill_muster "
-                "WHERE drill_id=? AND withdrawn=0 "
-                "AND lower(person_name)=lower(?)",
-                (d["id"], values["person_name"]),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"'{existing['person_name']}' is already on this "
-                    f"drill's muster at {existing['muster_point']}; the "
-                    "same person is not counted twice — correct that "
-                    "entry instead."
-                )
-        if errors:
-            return self._drill_refusal(d, errors)
-        conn.execute(
-            "INSERT INTO drill_muster(drill_id, person_name, muster_point, "
-            "status, counted_by, counted_at) VALUES(?,?,?,?,?,?)",
-            (
-                d["id"],
-                values["person_name"],
-                values["muster_point"],
-                values["status"],
-                values["counted_by"],
-                counted_at,
-            ),
-        )
-        return self.redirect(f"/drills/{d['id']}")
+            if other["id"] == exclude_pk:
+                continue
+            if str(other["drill_id"]).lower() == drill_id.lower():
+                continue
+            if (
+                identity_key(str(other["kind"])) == identity_key(kind)
+                and identity_key(str(other["conducted_by"]))
+                == identity_key(conducted_by)
+                and identity_key(str(other["scenario"])) == identity_key(scenario)
+                and identity_key(str(other["assembly_point"]))
+                == identity_key(assembly_point)
+                and int(other["evacuation_seconds"]) == evacuation_seconds
+                and int(other["expected_headcount"]) == expected_headcount
+                and int(other["accounted_headcount"]) == accounted_headcount
+                and int(other["cadence_days"]) == cadence_days
+                and identity_key(str(other["notes"] or "")) == identity_key(notes)
+            ):
+                return cast(Row, other)
+        return None
 
-    def _muster_transition(
-        self, conn: Connection, d: Row, f: Fields, form: str
-    ) -> Response:
-        entry = self._muster_entry(conn, d, f)
-        reason, actor, event_date, errors = self._withdraw_fields(f)
-        status = f.get("status", "").strip()
-        if entry is None:
-            errors.insert(0, "That muster entry is not recorded for this drill.")
-        if form == "muster_correct" and status not in ("accounted", "missing"):
-            errors.append(
-                f"status '{status}' is not chosen; choose accounted or missing."
-            )
-        if entry is not None:
-            if form == "muster_correct" and entry["withdrawn"]:
-                errors.append(
-                    f"'{entry['person_name']}' is withdrawn from this "
-                    "muster; restore the entry before correcting it."
-                )
-            if form == "muster_withdraw" and entry["withdrawn"]:
-                errors.append(f"'{entry['person_name']}' is already withdrawn.")
-            if form == "muster_restore" and not entry["withdrawn"]:
-                errors.append(f"'{entry['person_name']}' is not withdrawn.")
-            if form == "muster_restore":
-                clash = conn.execute(
-                    "SELECT muster_point FROM drill_muster WHERE drill_id=? "
-                    "AND withdrawn=0 AND lower(person_name)=lower(?)",
-                    (d["id"], entry["person_name"]),
-                ).fetchone()
-                if clash is not None:
-                    errors.append(
-                        f"'{entry['person_name']}' is already counted at "
-                        f"{clash['muster_point']}; restoring would count "
-                        "the same person twice."
-                    )
-        if errors or entry is None:
-            return self._drill_refusal(d, errors)
-        if form == "muster_correct":
-            note = (
-                f"Corrected {event_date} by {actor}: {reason} "
-                f"({entry['status']} -> {status})."
-            )
-            conn.execute(
-                "UPDATE drill_muster SET status=?, history=? WHERE id=?",
-                (status, (entry["history"] + " " + note).strip(), entry["id"]),
-            )
-        elif form == "muster_withdraw":
-            conn.execute(
-                "UPDATE drill_muster SET withdrawn=1, withdraw_reason=? WHERE id=?",
-                (f"{reason} ({actor}, {event_date})", entry["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE drill_muster SET withdrawn=0, withdraw_reason='' WHERE id=?",
-                (entry["id"],),
-            )
-        return self.redirect(f"/drills/{d['id']}")
+    @staticmethod
+    def _identical_drill_error(other: Row) -> str:
+        return (
+            f"This drill is already recorded as {other['drill_id']} "
+            "with the same site, date, kind, conductor, scenario, "
+            "assembly point, counts, cadence and notes; the same "
+            "drill is never recorded twice. Nothing was saved."
+        )

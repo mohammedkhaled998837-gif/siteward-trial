@@ -10,6 +10,7 @@ from .equipment_common import (
     IMPORT_COLUMNS,
     EquipmentBaseMixin,
     _validate_item,
+    equipment_site,
     equipment_state,
 )
 
@@ -61,6 +62,14 @@ class EquipmentImportMixin(EquipmentBaseMixin):
                 )
                 continue
             row_errors, cleaned = _validate_item(row, existing)
+            if not row_errors:
+                problem = self.lifecycle_error(
+                    equipment_site(conn, cleaned["site"]),
+                    self.today_fn().isoformat(),
+                    "equipment registration",
+                )
+                if problem:
+                    row_errors.append(problem)
             if row_errors:
                 errors.extend(f"Line {line}: {e}" for e in row_errors)
             else:
@@ -99,7 +108,12 @@ class EquipmentImportMixin(EquipmentBaseMixin):
                 ),
             )
         store.audit(
-            conn, "equipment", upload[0], "imported", f"{len(cleaned_rows)} items"
+            conn,
+            "equipment",
+            upload[0],
+            "imported",
+            f"{len(cleaned_rows)} items",
+            on=self.today_fn(),
         )
         return self.html(
             "Equipment",
@@ -133,6 +147,7 @@ class EquipmentImportMixin(EquipmentBaseMixin):
                 "last_inspection_date",
                 "last_result",
                 "assigned_to",
+                "correction_note",
             ]
         )
         for item in conn.execute(
@@ -154,6 +169,7 @@ class EquipmentImportMixin(EquipmentBaseMixin):
                     cell(latest["inspection_date"] if latest else ""),
                     cell(latest["result"] if latest else ""),
                     cell(assignment["employee_id"] if assignment else ""),
+                    cell(item["correction_note"]),
                 ]
             )
         return self.download("equipment-register.csv", out.getvalue())

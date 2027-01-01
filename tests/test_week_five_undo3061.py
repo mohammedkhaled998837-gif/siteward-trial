@@ -151,6 +151,7 @@ class WeekFiveUndo3061Tests(unittest.TestCase):
                 "location": "Bay 4",
                 "description": "Guard rail missing3061 at Bay 4",
                 "immediate_action": "Barrier placed",
+                "reason": "location and reporter corrected3061",
             },
         )
         self.assertIn("1 open, 1 converted", self.get_ok("/hazards"))

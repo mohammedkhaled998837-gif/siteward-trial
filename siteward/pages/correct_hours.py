@@ -2,7 +2,7 @@
 
 import unicodedata
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TypedDict, cast
 
@@ -75,13 +75,81 @@ class CorrectHoursMixin(PageMixin):
     def hours_page(
         self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
     ) -> Response:
+        # Every entry stays reachable for correction: a payroll
+        # correction to an old month must not be stranded behind
+        # the latest 200 rows once later months are imported.
+        # The manager picks a month, and pages of 200 walk the
+        # rest; nothing is capped away without a way to it.
+        month = q.get("month", "").strip()
+        page_raw = q.get("page", "").strip() or "1"
+        errors: list[str] = []
+        month_start: date | None = None
+        month_end: date | None = None
+        if month:
+            try:
+                year_s, month_s = month.split("-")
+                if len(year_s) != 4 or len(month_s) != 2:
+                    raise ValueError
+                month_start = date(int(year_s), int(month_s), 1)
+                month_end = date(
+                    month_start.year + (month_start.month == 12),
+                    month_start.month % 12 + 1,
+                    1,
+                ) - timedelta(days=1)
+            except ValueError:
+                errors.append(
+                    f"month '{month}' is not a calendar month "
+                    "(YYYY-MM); no hours rows are shown for it."
+                )
+        page_no = 0
+        if page_raw.isascii() and page_raw.isdigit() and len(page_raw) <= 9:
+            page_no = int(page_raw)
+        if page_no < 1:
+            errors.append(
+                f"page '{page_raw}' is not a page number from 1; "
+                "no hours rows are shown for it."
+            )
+        if errors:
+            return self.html(
+                "Hours",
+                "<h1>Hours entries</h1>" + self.errors_block(errors),
+            )
+        where = ""
+        params: list[object] = []
+        if month_start is not None and month_end is not None:
+            where = "WHERE h.period_start <= ? AND h.period_end >= ? "
+            params = [month_end.isoformat(), month_start.isoformat()]
+        total = conn.execute(
+            "SELECT COUNT(*) FROM hours_entries h "
+            "JOIN sites s ON s.id=h.site_id " + where,
+            params,
+        ).fetchone()[0]
+        pages = max(1, (total + 199) // 200)
+        if page_no > pages:
+            return self.html(
+                "Hours",
+                "<h1>Hours entries</h1>"
+                + self.errors_block(
+                    [
+                        (
+                            f"page {page_no} does not exist: {total} "
+                            f"hours entries make {pages} page(s); "
+                            "no hours rows are shown for it."
+                        )
+                    ]
+                ),
+            )
         orphans = {o["employee_id"] for o in self._orphan_hours(conn)}
         rows = ""
+        shown = 0
         for h in conn.execute(
             "SELECT h.*, s.name site_name FROM hours_entries h "
             "JOIN sites s ON s.id=h.site_id "
-            "ORDER BY h.period_start DESC, h.id DESC LIMIT 200"
+            + where
+            + "ORDER BY h.period_start DESC, h.id DESC LIMIT 200 OFFSET ?",
+            [*params, (page_no - 1) * 200],
         ):
+            shown += 1
             orphan = " <b>(no worker record)</b>" if h["employee_id"] in orphans else ""
             rows += f"""
             <tr><td>{esc(h["employee_id"] or "(site)")}{orphan}</td>
@@ -94,18 +162,29 @@ class CorrectHoursMixin(PageMixin):
             <td><form method='post' action='/hours/{h["id"]}/delete'>
             <button>Delete (cannot be undone; rates lose these "
             "hours)</button></form></td></tr>"""
-        total = conn.execute(
-            "SELECT COUNT(*) FROM hours_entries h JOIN sites s ON s.id=h.site_id"
-        ).fetchone()[0]
+        month_q = f"month={month}&" if month else ""
+        nav = ""
+        if page_no > 1:
+            nav += f"<a href='/hours?{month_q}page={page_no - 1}'>Previous page</a> "
+        if page_no < pages:
+            nav += f"<a href='/hours?{month_q}page={page_no + 1}'>Next page</a>"
+        scope = f" overlapping {month}" if month else ""
         note = (
-            f"<p class='small'>Showing latest 200 of {total} "
-            "hours entries; older entries are not shown.</p>"
-            if total > 200
-            else ""
+            f"<p class='small'>Showing {shown} of {total} hours "
+            f"entries{scope} (page {page_no} of {pages}).</p>"
+            + (f"<p>{nav}</p>" if nav else "")
+        )
+        finder = (
+            "<form method='get' action='/hours'>"
+            "<label>Month <input type='month' name='month' "
+            f"value='{esc(month)}'></label>"
+            "<button>Show that month</button> "
+            "<a href='/hours'>All months</a></form>"
         )
         body = (
             "<h1>Hours entries</h1><p>Correct or delete an hours row; "
             "every change is recorded under Corrections.</p>"
+            + finder
             + self._orphan_warning(self._orphan_hours(conn))
             + note
             + "<div class='card'><table><tr><th>Employee</th><th>Site</th>"
@@ -143,6 +222,7 @@ class CorrectHoursMixin(PageMixin):
                 entry_id,
                 "deleted",
                 f"{entry['employee_id']} {entry['period_start']} {entry['hours']}h",
+                on=self.today_fn(),
             )
         else:
             # A control character is not part of a number: stripping
@@ -196,6 +276,26 @@ class CorrectHoursMixin(PageMixin):
                     "Hours",
                     self.errors_block(
                         ["Hours must be a number above zero. Nothing changed."]
+                    ),
+                )
+            try:
+                recorded = Decimal(str(entry["hours"]))
+            except InvalidOperation:
+                recorded = None
+            if recorded is not None and hours == recorded:
+                return self.html(
+                    "Hours",
+                    self.errors_block(
+                        [
+                            (
+                                f"This hours entry already stands at "
+                                f"{recorded} hours for "
+                                f"{entry['period_start']} to "
+                                f"{entry['period_end']}; sending the "
+                                "same value changes nothing. "
+                                "Nothing changed."
+                            )
+                        ]
                     ),
                 )
             # Same caps as import: one worker cannot work more hours
@@ -323,6 +423,11 @@ class CorrectHoursMixin(PageMixin):
                 "UPDATE hours_entries SET hours=? WHERE id=?", (str(hours), entry_id)
             )
             store.audit(
-                conn, "hours entry", entry_id, "edited", f"{entry['hours']} -> {hours}"
+                conn,
+                "hours entry",
+                entry_id,
+                "edited",
+                f"{entry['hours']} -> {hours}",
+                on=self.today_fn(),
             )
         return self.redirect("/hours")

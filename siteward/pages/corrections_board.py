@@ -24,6 +24,7 @@ from datetime import date
 from typing import cast
 from urllib.parse import quote
 
+from ..importing_common import identity_key
 from .boards_common import BoardCommonMixin
 from .boards_common import share as share_percent
 from .common import Connection, Fields, Files, Response, Row, esc
@@ -63,7 +64,7 @@ class CorrectionsBoardMixin(BoardCommonMixin):
                 continue
             kind.counted += 1
             if str(row["entity_id"] or ""):
-                kind.records.add(str(row["entity_id"]))
+                kind.records.add(identity_key(str(row["entity_id"])))
             kind.latest = cast(Row, row)
         return sorted(kinds.values(), key=lambda k: k.name)
 

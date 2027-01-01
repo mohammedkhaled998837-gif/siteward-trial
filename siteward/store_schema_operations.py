@@ -13,7 +13,7 @@ OPERATIONS_SCHEMA = """CREATE TABLE IF NOT EXISTS training_records (
   expiry_or_review_date TEXT DEFAULT '', trigger_event TEXT DEFAULT '',
   trigger_date TEXT DEFAULT '', evidence TEXT DEFAULT '',
   withdrawn INTEGER NOT NULL DEFAULT 0, withdraw_reason TEXT DEFAULT '',
-  superseded_by TEXT DEFAULT '');
+  superseded_by TEXT DEFAULT '', correction_note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS permits (
   id INTEGER PRIMARY KEY, permit_id TEXT NOT NULL UNIQUE,
   type TEXT NOT NULL, site TEXT DEFAULT '', location TEXT DEFAULT '',
@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS permits (
   starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'open', workers TEXT DEFAULT '',
   controls TEXT DEFAULT '', work_ended_at TEXT DEFAULT '',
-  closed_at TEXT DEFAULT '', close_note TEXT DEFAULT '');
+  closed_at TEXT DEFAULT '', close_note TEXT DEFAULT '',
+  correction_note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS permit_events (
   id INTEGER PRIMARY KEY, permit_id INTEGER NOT NULL REFERENCES permits(id),
   event TEXT NOT NULL, actor TEXT DEFAULT '', at TEXT DEFAULT '',
@@ -60,8 +61,10 @@ CREATE TABLE IF NOT EXISTS chemicals (
   quantity TEXT DEFAULT '', unit TEXT DEFAULT '',
   sds_revision_date TEXT DEFAULT '', sds_accessible_at TEXT DEFAULT '',
   sds_filename TEXT DEFAULT '', sds_content_type TEXT DEFAULT '',
-  sds_data BLOB, status TEXT NOT NULL DEFAULT 'present',
-  removed_date TEXT DEFAULT '', removed_reason TEXT DEFAULT '');
+  sds_data BLOB, container_expiry_date TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'present',
+  removed_date TEXT DEFAULT '', removed_reason TEXT DEFAULT '',
+  correction_note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS plan_occurrences (
   id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES plan_items(id),
   due_date TEXT NOT NULL, display_due TEXT DEFAULT '', shift TEXT DEFAULT '',
@@ -75,13 +78,14 @@ CREATE TABLE IF NOT EXISTS equipment_items (
   id INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE,
   kind TEXT NOT NULL, description TEXT DEFAULT '',
   site TEXT NOT NULL, basis TEXT NOT NULL,
-  interval_days TEXT DEFAULT '', retired_reason TEXT DEFAULT '');
+  interval_days TEXT DEFAULT '', retired_reason TEXT DEFAULT '',
+  correction_note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS equipment_inspections (
   id INTEGER PRIMARY KEY,
   item_id INTEGER NOT NULL REFERENCES equipment_items(id),
   inspection_date TEXT NOT NULL, inspector TEXT NOT NULL,
   result TEXT NOT NULL, notes TEXT DEFAULT '',
-  void_reason TEXT DEFAULT '');
+  void_reason TEXT DEFAULT '', correction_note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS equipment_assignments (
   id INTEGER PRIMARY KEY,
   item_id INTEGER NOT NULL REFERENCES equipment_items(id),

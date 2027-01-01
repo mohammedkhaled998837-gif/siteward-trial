@@ -8,11 +8,11 @@ half-lands and the same file twice never doubles a sample.
 
 import csv
 import io
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import cast
 
 from .. import store
-from ..importing_common import csv_records, nul_errors
+from ..importing_common import csv_records, identity_key, nul_errors
 from .common import Connection, Fields, Files, PageMixin, Response, Row
 from .csv_upload import decode_csv_upload
 from .drills_csv import csv_cell as _csv_cell
@@ -62,6 +62,26 @@ def _status(row: Row) -> str:
     return "under limit"
 
 
+def _correction_notes(conn: Connection) -> dict[int, str]:
+    """Correction, withdraw, and restore events per sample, in order.
+
+    The list and the CSV read this one place, so a value corrected
+    after a copy was issued is never a silent rewrite there, and a
+    restored sample never reads as never withdrawn; the detail
+    page keeps the full history.
+    """
+    labels = {"corrected": "Corrected", "withdraw": "Withdrawn", "restore": "Restored"}
+    notes: dict[int, list[str]] = {}
+    for h in conn.execute(
+        "SELECT sample_pk, event_date, event, detail FROM exposure_history "
+        "WHERE event IN ('corrected', 'withdraw', 'restore') ORDER BY id"
+    ):
+        notes.setdefault(int(h["sample_pk"]), []).append(
+            f"{labels[h['event']]} {h['event_date']}: {h['detail']}"
+        )
+    return {pk: "; ".join(parts) for pk, parts in notes.items()}
+
+
 class ExposureIoMixin(PageMixin):
     # Provided by ExposureMixin, which combines this mixin.
     def _sample_errors(
@@ -95,11 +115,17 @@ class ExposureIoMixin(PageMixin):
                 )
             elif not errors:
                 sites = {r["name"]: r for r in conn.execute("SELECT * FROM sites")}
+                # Identity comparison: a respelled ID (case,
+                # spacing) is the same sample, in this file and
+                # against the register; name the standing spelling.
                 existing = {
-                    str(r[0]).lower()
-                    for r in conn.execute("SELECT sample_id FROM exposure_samples")
+                    identity_key(str(r[0])): str(r[0])
+                    for r in conn.execute(
+                        "SELECT sample_id FROM exposure_samples ORDER BY id"
+                    )
                 }
-                seen: set[str] = set()
+                seen: dict[str, str] = {}
+                seen_content: dict[tuple[object, ...], str] = {}
                 for line_no, cells in enumerate(rows[1:], start=2):
                     if not any(cell.strip() for cell in cells):
                         continue
@@ -117,21 +143,62 @@ class ExposureIoMixin(PageMixin):
                     site = sites.get(values["site"])
                     values["site_id"] = str(site["id"]) if site else ""
                     row_errors = self._sample_errors(conn, values, with_id=False)
+                    key = identity_key(values["sample_id"])
                     if not values["sample_id"]:
                         row_errors.insert(0, "sample_id is empty; it is the identity.")
-                    elif values["sample_id"].lower() in seen:
+                    elif key in seen:
                         row_errors.append(
-                            f"Sample ID '{values['sample_id']}' appears "
+                            f"Sample ID '{seen[key]}' appears "
                             "again in this file; the same sample is "
                             "never recorded twice."
                         )
-                    elif values["sample_id"].lower() in existing:
+                    elif key in existing:
                         row_errors.append(
-                            f"Sample ID '{values['sample_id']}' is already "
+                            f"Sample ID '{existing[key]}' is already "
                             "recorded; the same sample is never "
                             "recorded twice."
                         )
-                    seen.add(values["sample_id"].lower())
+                    seen.setdefault(key, values["sample_id"])
+                    # The identical measurement twice in one file
+                    # under two sample IDs is the same sample the
+                    # screen refuses against the register: compare
+                    # each row with the earlier rows of this file
+                    # too, or one measurement counts twice.
+                    try:
+                        content_key: tuple[object, ...] | None = (
+                            values["site_id"],
+                            values["sampled_date"],
+                            *(
+                                identity_key(values[name])
+                                for name in (
+                                    "agent",
+                                    "task_area",
+                                    "sampled_by",
+                                    "worker_or_area",
+                                    "unit",
+                                    "limit_basis",
+                                    "averaging_period",
+                                    "notes",
+                                )
+                            ),
+                            Decimal(values["measured_value"]),
+                            Decimal(values["limit_value"]),
+                        )
+                    except InvalidOperation:
+                        content_key = None
+                    if content_key is not None:
+                        twin = seen_content.get(content_key)
+                        if twin is not None and identity_key(twin) != key:
+                            row_errors.append(
+                                f"This sample is identical to sample "
+                                f"'{twin}' earlier in this file with the "
+                                f"same site, agent, date, measured value "
+                                f"and limit; the same measurement is "
+                                f"never recorded twice. Nothing was "
+                                f"imported."
+                            )
+                        else:
+                            seen_content.setdefault(content_key, values["sample_id"])
                     if values["site"] and site is None:
                         row_errors.append(
                             f"Site '{values['site']}' does not exist; "
@@ -157,6 +224,7 @@ class ExposureIoMixin(PageMixin):
             "",
             "imported",
             f"{len(parsed)} sample(s): " + ", ".join(v["sample_id"] for v in parsed),
+            on=self.today_fn(),
         )
         delimiter_name = "semicolon" if delimiter == ";" else "comma"
         return self.html(
@@ -179,6 +247,7 @@ class ExposureIoMixin(PageMixin):
                 "ORDER BY e.sampled_date, e.id"
             ).fetchall(),
         )
+        notes_by_pk = _correction_notes(conn)
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(
@@ -200,6 +269,7 @@ class ExposureIoMixin(PageMixin):
                 "action_title",
                 "action_status",
                 "notes",
+                "correction_note",
             ]
         )
         for r in rows:
@@ -224,6 +294,7 @@ class ExposureIoMixin(PageMixin):
                         r["action_title"] or "",
                         r["action_status"] or "",
                         r["notes"],
+                        notes_by_pk.get(int(r["id"]), ""),
                     ]
                 ]
             )

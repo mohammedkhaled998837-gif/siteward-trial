@@ -287,34 +287,47 @@ class FireWatch2982Tests(unittest.TestCase):
                 "watch_minutes",
             )
         self.assertEqual(self.sql("SELECT COUNT(*) FROM fire_watches"), [(0,)])
-        # Work ending at the last enterable moment: watch-until is
-        # past every enterable moment, named as such, never a 500.
-        self.post_ok(
+        # Work ended after today (pinned 2027-04-15) has not
+        # happened: refused by name, nothing stored, never a 500.
+        # Hand count: watches 0, screen Watching 0, CSV header only.
+        self.post_refused(
             "/fire-watch",
             self.watch(
                 permit_id="HW9-2982",
                 work_ended_at="9999-12-31 23:59",
                 watch_minutes="45",
             ),
+            "work_ended_at 9999-12-31 is after today (2027-04-15)",
+        )
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM fire_watches"), [(0,)])
+        body = self.get_ok("/fire-watch")
+        self.assertIn("Watching:</b> 0", body)
+        body = self.get_ok("/fire-watch.csv")
+        rows = list(csv.reader(io.StringIO(body)))
+        self.assertEqual(len(rows), 1)
+        # The same permit with a real end moment works: ended
+        # 10:00 plus 45 entered minutes is watch until 10:45.
+        self.post_ok(
+            "/fire-watch",
+            self.watch(permit_id="HW9-2982", watch_minutes="45"),
         )
         body = self.get_ok("/fire-watch")
-        self.assertIn("after 9999-12-31 23:59", body)
-        body = self.get_ok("/fire-watch.csv")
-        self.assertIn("after 9999-12-31 23:59", body)
+        self.assertIn("Watching:</b> 1", body)
+        self.assertIn("2027-04-15 10:45", body)
         fw = self.sql("SELECT id FROM fire_watches")[0][0]
-        self.post_refused(
+        self.post_ok(
             f"/fire-watch/{fw}",
             {
                 "form": "complete",
-                "completed_at": "9999-12-31 23:59",
+                "completed_at": "2027-04-15 10:45",
                 "completed_by": "Mona2982",
             },
-            "after 9999-12-31 23:59",
         )
-        self.post_refused(
-            f"/permits/{hw}/close",
-            {"reason": "done2982", "closed_at": "2027-04-15T11:10"},
-            "after 9999-12-31 23:59",
+        body = self.get_ok("/fire-watch.csv")
+        self.assertIn("2027-04-15 10:45", body)
+        self.assertIn("completed", body)
+        self.assertEqual(
+            self.sql("SELECT state FROM permits WHERE id=?", (hw,)), [("open",)]
         )
 
 

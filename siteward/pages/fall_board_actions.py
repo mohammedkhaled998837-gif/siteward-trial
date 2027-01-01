@@ -3,13 +3,19 @@ correction, withdraw/restore and CSV export. Split from
 fall_board.py by job; FallBoardMixin inherits this.
 """
 
-import csv
-import io
 from datetime import date, timedelta
 
-from .common import Connection, Fields, Files, Response, Row, interval_days_value
-from .drills_actions import csv_cell
-from .person_board_common import ReasonErrorsMixin
+from ..importing_common import identity_key
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    interval_days_value,
+)
+from .fall_board_check_actions import FallBoardCheckActionsMixin
 
 AREA_FIELDS = (
     "location",
@@ -59,7 +65,7 @@ def board_state(
     return "overdue", due.isoformat(), (today - due).days
 
 
-class FallBoardActionsMixin(ReasonErrorsMixin):
+class FallBoardActionsMixin(FallBoardCheckActionsMixin):
     # FallBoardMixin provides these; declared for the checker.
     def _fall_area(self, conn: Connection, pk: str) -> Row | None:
         raise NotImplementedError
@@ -104,11 +110,18 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
         location: str,
         exclude_pk: object = None,
     ) -> list[str]:
-        row = conn.execute(
-            "SELECT area_id FROM fall_areas WHERE site_id=? "
-            "AND lower(location)=lower(?) AND withdrawn=0 AND id IS NOT ?",
-            (site_id, location, exclude_pk),
-        ).fetchone()
+        row = next(
+            (
+                other
+                for other in conn.execute(
+                    "SELECT area_id, location FROM fall_areas "
+                    "WHERE site_id=? AND withdrawn=0 AND id IS NOT ?",
+                    (site_id, exclude_pk),
+                )
+                if identity_key(str(other["location"])) == identity_key(location)
+            ),
+            None,
+        )
         if row:
             return [
                 (
@@ -123,7 +136,9 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
     def _fall_check_values(f: Fields) -> dict[str, str]:
         return {k: f.get(k, "").strip() for k in CHECK_FIELDS}
 
-    def _fall_check_value_errors(self, area: Row, values: dict[str, str]) -> list[str]:
+    def _fall_check_value_errors(
+        self, conn: Connection, area: Row, values: dict[str, str]
+    ) -> list[str]:
         errors = []
         if not values["checked_by"]:
             errors.append(
@@ -147,6 +162,13 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
                 "check is recorded as found, never ahead — nothing "
                 "was stored."
             )
+        else:
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (area["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(site, checked, "fall check")
+            if problem:
+                errors.append(problem)
         if values["result"] not in ("ready", "not_ready"):
             errors.append(
                 "result is not chosen; choose ready or not_ready as "
@@ -159,6 +181,37 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
                 "filled in for you."
             )
         return errors
+
+    def _fall_duplicate_check_errors(
+        self,
+        conn: Connection,
+        area: Row,
+        values: dict[str, str],
+        exclude_pk: object = None,
+    ) -> list[str]:
+        rows = conn.execute(
+            "SELECT * FROM fall_area_checks WHERE area_pk=? "
+            "AND withdrawn=0 AND id IS NOT ? ORDER BY id",
+            (area["id"], exclude_pk),
+        ).fetchall()
+        for other in rows:
+            if (
+                str(other["checked_date"]) == values["checked_date"]
+                and identity_key(str(other["checked_by"]))
+                == identity_key(values["checked_by"])
+                and str(other["result"]) == values["result"]
+                and identity_key(str(other["findings"] or ""))
+                == identity_key(values["findings"])
+            ):
+                return [
+                    (
+                        f"check {other['check_id']} already stands "
+                        "with this date, checker, result and "
+                        "findings; the same check is not recorded "
+                        "twice — nothing was stored."
+                    )
+                ]
+        return []
 
     @staticmethod
     def _fall_note(old: str, addition: str) -> str:
@@ -204,14 +257,12 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
             errors.append(
                 "check_id is empty; enter it — it is never filled in for you."
             )
-        elif conn.execute(
-            "SELECT 1 FROM fall_area_checks WHERE lower(check_id)=lower(?)",
-            (check_id,),
-        ).fetchone():
-            errors.append(
-                f"check ID {check_id} is already recorded; nothing was stored."
-            )
-        errors += self._fall_check_value_errors(area, values)
+        elif duplicate := duplicate_id_error(
+            conn, "fall_area_checks", "check_id", check_id, "check ID", "check"
+        ):
+            errors.append(duplicate)
+        errors += self._fall_check_value_errors(conn, area, values)
+        errors += self._fall_duplicate_check_errors(conn, area, values)
         if errors:
             return self._fall_refusal(area, errors)
         conn.execute(
@@ -237,6 +288,23 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
             return self._fall_area_correct(conn, area, f)
         if form in ("withdraw", "restore"):
             return self._fall_area_withdraw(conn, area, f, form)
+        if area["withdrawn"] and form in ("check_correct", "check_restore"):
+            # A check must not stand live on a withdrawn area:
+            # restoring or correcting it there would revive it
+            # the moment the area is restored, without anyone
+            # restoring it on a live area. Withdrawing a check
+            # stays allowed; it only removes a standing record.
+            return self._fall_refusal(
+                area,
+                [
+                    (
+                        f"area {area['area_id']} is withdrawn; restore it "
+                        "before restoring or correcting a check on it, so "
+                        "no live check stands on a withdrawn area. "
+                        "Nothing was saved."
+                    )
+                ],
+            )
         if form in ("check_correct", "check_withdraw", "check_restore"):
             return self._fall_check_action(conn, area, f, form)
         return self._fall_refusal(area, [f"form '{form}' is not known."])
@@ -252,6 +320,32 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
         errors += self._fall_duplicate_location_errors(
             conn, area["site_id"], values["location"], area["id"]
         )
+        if self.valid_date(values["opened_date"]):
+            site = conn.execute(
+                "SELECT * FROM sites WHERE id=?", (area["site_id"],)
+            ).fetchone()
+            problem = self.lifecycle_error(
+                site, values["opened_date"], "fall-protection area"
+            )
+            if problem:
+                errors.append(problem)
+            # A check cannot stand before the area opened: moving
+            # opened_date past a recorded check (withdrawn ones
+            # restore) would leave it in a period the area was
+            # not in, although recording it then is refused.
+            check = conn.execute(
+                "SELECT check_id, checked_date FROM fall_area_checks "
+                "WHERE area_pk=? AND checked_date<? "
+                "ORDER BY checked_date, id LIMIT 1",
+                (area["id"], values["opened_date"]),
+            ).fetchone()
+            if check is not None:
+                errors.append(
+                    f"opened_date {values['opened_date']} is after "
+                    f"check {check['check_id']} checked "
+                    f"{check['checked_date']}; a check cannot stand "
+                    "before the area opened — nothing was stored."
+                )
         if errors:
             return self._fall_refusal(area, errors)
         values["check_interval_days"] = str(
@@ -262,11 +356,20 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
             for k in AREA_FIELDS
             if str(area[k]) != values[k]
         )
+        if not changes:
+            return self._fall_refusal(
+                area,
+                [
+                    (
+                        f"Area {area['area_id']} already stands with "
+                        "these values; nothing was stored."
+                    )
+                ],
+            )
         note = self._fall_note(
             area["correction_note"],
             f"Corrected {f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}"
-            + (f" ({changes})" if changes else " (no field changed)"),
+            f"{f['actor'].strip()}: {f['reason'].strip()} ({changes})",
         )
         conn.execute(
             "UPDATE fall_areas SET location=?, protection_system=?, "
@@ -285,159 +388,3 @@ class FallBoardActionsMixin(ReasonErrorsMixin):
         )
         conn.commit()
         return self.redirect(f"/fall-board/{area['id']}")
-
-    def _fall_area_withdraw(
-        self, conn: Connection, area: Row, f: Fields, form: str
-    ) -> Response:
-        errors = self._reason_errors(f)
-        if form == "withdraw" and area["withdrawn"]:
-            errors.append("this area is already withdrawn.")
-        if form == "restore" and not area["withdrawn"]:
-            errors.append("this area is not withdrawn.")
-        if form == "restore" and area["withdrawn"]:
-            errors += self._fall_duplicate_location_errors(
-                conn, area["site_id"], str(area["location"]), area["id"]
-            )
-        if errors:
-            return self._fall_refusal(area, errors)
-        note = self._fall_note(
-            area["correction_note"],
-            f"{'Withdrawn' if form == 'withdraw' else 'Restored'} "
-            f"{f['event_date'].strip()} by {f['actor'].strip()}: "
-            f"{f['reason'].strip()}",
-        )
-        if form == "withdraw":
-            conn.execute(
-                "UPDATE fall_areas SET withdrawn=1, withdraw_reason=?, "
-                "correction_note=? WHERE id=?",
-                (f["reason"].strip(), note, area["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE fall_areas SET withdrawn=0, withdraw_reason='', "
-                "correction_note=? WHERE id=?",
-                (note, area["id"]),
-            )
-        conn.commit()
-        return self.redirect(f"/fall-board/{area['id']}")
-
-    def _fall_check_action(
-        self, conn: Connection, area: Row, f: Fields, form: str
-    ) -> Response:
-        check_pk = f.get("check_pk", "").strip()
-        check = None
-        if check_pk.isdigit():
-            check = conn.execute(
-                "SELECT * FROM fall_area_checks WHERE id=? AND area_pk=?",
-                (check_pk, area["id"]),
-            ).fetchone()
-        if check is None:
-            return self._fall_refusal(area, ["that check is not on this area."])
-        if form == "check_correct":
-            return self._fall_check_correct(conn, area, check, f)
-        errors = self._reason_errors(f)
-        if form == "check_withdraw" and check["withdrawn"]:
-            errors.append("this check is already withdrawn.")
-        if form == "check_restore" and not check["withdrawn"]:
-            errors.append("this check is not withdrawn.")
-        if errors:
-            return self._fall_refusal(area, errors)
-        note = self._fall_note(
-            check["correction_note"],
-            f"{'Withdrawn' if form == 'check_withdraw' else 'Restored'} "
-            f"{f['event_date'].strip()} by {f['actor'].strip()}: "
-            f"{f['reason'].strip()}",
-        )
-        if form == "check_withdraw":
-            conn.execute(
-                "UPDATE fall_area_checks SET withdrawn=1, "
-                "withdraw_reason=?, correction_note=? WHERE id=?",
-                (f["reason"].strip(), note, check["id"]),
-            )
-        else:
-            conn.execute(
-                "UPDATE fall_area_checks SET withdrawn=0, "
-                "withdraw_reason='', correction_note=? WHERE id=?",
-                (note, check["id"]),
-            )
-        conn.commit()
-        return self.redirect(f"/fall-board/{area['id']}")
-
-    def _fall_check_correct(
-        self, conn: Connection, area: Row, check: Row, f: Fields
-    ) -> Response:
-        if check["withdrawn"]:
-            return self._fall_refusal(
-                area, ["this check is withdrawn; restore it before correcting."]
-            )
-        values = self._fall_check_values(f)
-        errors = self._reason_errors(f)
-        errors += self._fall_check_value_errors(area, values)
-        if errors:
-            return self._fall_refusal(area, errors)
-        changes = "; ".join(
-            f"{k} {check[k]} -> {values[k]}"
-            for k in CHECK_FIELDS
-            if str(check[k]) != values[k]
-        )
-        note = self._fall_note(
-            check["correction_note"],
-            f"Corrected {f['event_date'].strip()} by "
-            f"{f['actor'].strip()}: {f['reason'].strip()}"
-            + (f" ({changes})" if changes else " (no field changed)"),
-        )
-        conn.execute(
-            "UPDATE fall_area_checks SET checked_date=?, checked_by=?, "
-            "result=?, findings=?, correction_note=? WHERE id=?",
-            (
-                values["checked_date"],
-                values["checked_by"],
-                values["result"],
-                values["findings"],
-                note,
-                check["id"],
-            ),
-        )
-        conn.commit()
-        return self.redirect(f"/fall-board/{area['id']}")
-
-    # -- export -------------------------------------------------------------
-    def fall_board_csv(
-        self, conn: Connection, method: str, q: Fields, f: Fields, files: Files
-    ) -> Response:
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(
-            [
-                "area_id",
-                "site",
-                "location",
-                "protection_system",
-                "competent_person",
-                "check_interval_days",
-                "opened_date",
-                "status",
-                "last_check_date",
-                "last_result",
-                "next_due",
-                "notes",
-            ]
-        )
-        for area, last, category, next_due, _days in self._fall_board_rows(conn):
-            writer.writerow(
-                [
-                    csv_cell(area["area_id"]),
-                    csv_cell(area["site_name"]),
-                    csv_cell(area["location"]),
-                    csv_cell(area["protection_system"]),
-                    csv_cell(area["competent_person"]),
-                    area["check_interval_days"],
-                    area["opened_date"],
-                    category,
-                    last["checked_date"] if last is not None else "",
-                    last["result"] if last is not None else "",
-                    next_due,
-                    csv_cell(area["notes"]),
-                ]
-            )
-        return self.download("fall-board.csv", out.getvalue())

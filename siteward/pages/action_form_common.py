@@ -134,6 +134,38 @@ class ActionFormMixin(ActionGuardStubs):
             if problem:
                 errors.append(problem)
 
+    def _action_linked_due_errors(
+        self,
+        conn: Connection,
+        due_date: str,
+        links: tuple[tuple[str, object], ...],
+        errors: list[str],
+    ) -> None:
+        # An action answering a record cannot be due before that
+        # record happened: it would read overdue for work that
+        # could not exist yet, on entry and on correction alike.
+        if not due_date or not self.valid_date(due_date):
+            return
+        for noun, linked_id in links:
+            if not linked_id:
+                continue
+            table, column = (
+                ("observations", "observed_date")
+                if noun == "Observation"
+                else ("incidents", "incident_date")
+            )
+            row = conn.execute(
+                f"SELECT {column} AS linked_date FROM {table} WHERE id=?",
+                (linked_id,),
+            ).fetchone()
+            if row is not None and due_date < str(row["linked_date"]):
+                errors.append(
+                    f"Due date {due_date} is before the {noun.lower()} "
+                    f"date {row['linked_date']}; a corrective action "
+                    f"answering that {noun.lower()} cannot be due "
+                    "before it happened. Nothing was saved."
+                )
+
     def _duplicate_action_errors(
         self,
         f: Fields,

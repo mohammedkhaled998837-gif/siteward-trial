@@ -178,5 +178,7 @@ class CorrectWorkerDeleteMixin(PageMixin):
                     f"; {withdrawn_cases} withdrawn injury "
                     "case(s) keep the name recorded on the case"
                 )
-            store.audit(conn, "worker", employee_id, "deleted", detail)
+            store.audit(
+                conn, "worker", employee_id, "deleted", detail, on=self.today_fn()
+            )
         return self.redirect("/workers")

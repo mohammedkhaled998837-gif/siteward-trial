@@ -128,9 +128,9 @@ class ReasonErrorsMixin(PageMixin):
         event_date = f.get("event_date", "").strip()
         if event_date and not self.valid_date(event_date):
             errors.append(f"event_date '{event_date}' is not a valid YYYY-MM-DD date.")
-            future = self.future_event_date_error(event_date)
-            if future:
-                errors.append(future)
+        future = self.future_event_date_error(event_date)
+        if future:
+            errors.append(future)
         return errors
 
     @staticmethod

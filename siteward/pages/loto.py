@@ -19,16 +19,31 @@ device kind and every time are entered for each entry, nothing
 is preselected, and how long a lock has been on is computed at
 an as-of moment the manager enters, never from a hidden clock.
 The same lock/tag ID twice, or the same person with a second
-live lock on the same equipment, energy source and isolation
-point, is refused by name so one lock is never counted twice;
-different people may each lock the same equipment.
+lock on the same equipment, energy source and isolation point
+over overlapping minutes, is refused by name so one lock is
+never counted twice — a backdated lock typed in after the first
+was released overlaps the minutes the first stood; different
+people may each lock the same equipment.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import cast
 
-from .common import Connection, Fields, Files, Response, Row, esc, recorded_site
+from .. import importing
+from .common import (
+    Connection,
+    Fields,
+    Files,
+    Response,
+    Row,
+    duplicate_id_error,
+    esc,
+    recorded_site,
+)
 from .loto_actions import _FMT, LotoActionsMixin, _moment, _status
+
+identity_key = cast(Callable[[object], str], importing.identity_key)
 
 _KINDS = ("lock", "tag", "lock and tag")
 
@@ -218,26 +233,50 @@ class LotoMixin(LotoActionsMixin):
         isolation_point: str,
         applied_by: str,
         exclude_pk: object = 0,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> Row | None:
-        return cast(
-            Row | None,
-            conn.execute(
-                "SELECT * FROM loto_entries WHERE site_id=? "
-                "AND lower(equipment)=lower(?) "
-                "AND lower(energy_source)=lower(?) "
-                "AND lower(isolation_point)=lower(?) "
-                "AND lower(applied_by)=lower(?) "
-                "AND withdrawn=0 AND released_at='' AND id<>?",
-                (
-                    site_id,
-                    equipment,
-                    energy_source,
-                    isolation_point,
-                    applied_by,
-                    exclude_pk,
-                ),
-            ).fetchone(),
+        # Identity, not spelling: whitespace/case variants of the
+        # person, equipment, energy source or isolation point are
+        # the same live lock, never a second one counted twice.
+        # A lock is the interval [applied_at, released_at),
+        # open-ended while unreleased: a backdated second lock
+        # typed in after the first was released still overlaps
+        # the minutes the first stood, so released locks count
+        # for their interval too. Touching endpoints (release
+        # 12:00, apply 12:00) do not overlap; a withdrawn lock
+        # blocks nothing. A missing start is unbounded, so an
+        # unreadable applied moment still names the clash.
+        wanted = tuple(
+            identity_key(value)
+            for value in (equipment, energy_source, isolation_point, applied_by)
         )
+        for row in conn.execute(
+            "SELECT * FROM loto_entries WHERE site_id=? "
+            "AND withdrawn=0 AND id<>? ORDER BY id",
+            (site_id, exclude_pk),
+        ):
+            standing = tuple(
+                identity_key(row[key])
+                for key in (
+                    "equipment",
+                    "energy_source",
+                    "isolation_point",
+                    "applied_by",
+                )
+            )
+            if standing != wanted:
+                continue
+            other_start = _moment(row["applied_at"])
+            other_end = _moment(row["released_at"]) if row["released_at"] else None
+            if other_start is None:
+                continue
+            if end is not None and other_start >= end:
+                continue
+            if other_end is not None and start is not None and start >= other_end:
+                continue
+            return cast(Row, row)
+        return None
 
     def _loto_create(self, conn: Connection, f: Fields) -> Response:
         keys = (
@@ -296,16 +335,21 @@ class LotoMixin(LotoActionsMixin):
             )
             if problem:
                 errors.append(problem)
-        if values["lock_id"]:
-            existing = conn.execute(
-                "SELECT lock_id FROM loto_entries WHERE lower(lock_id)=lower(?)",
-                (values["lock_id"],),
-            ).fetchone()
-            if existing is not None:
-                errors.append(
-                    f"Lock/tag ID '{existing['lock_id']}' is already "
-                    "recorded; the same lock is not recorded twice."
-                )
+        duplicate = duplicate_id_error(
+            conn, "loto_entries", "lock_id", values["lock_id"], "Lock/tag ID", "lock"
+        )
+        if not duplicate and values["lock_id"]:
+            # A respelled lock/tag ID (whitespace/case variant) is
+            # the same lock, not a second one.
+            for row in conn.execute("SELECT lock_id FROM loto_entries ORDER BY id"):
+                if identity_key(row["lock_id"]) == identity_key(values["lock_id"]):
+                    duplicate = (
+                        f"Lock/tag ID '{row['lock_id']}' is already "
+                        "recorded; the same lock is not recorded twice."
+                    )
+                    break
+        if duplicate:
+            errors.append(duplicate)
         if site is not None and values["equipment"] and values["applied_by"]:
             present = self._already_locked(
                 conn,
@@ -314,15 +358,19 @@ class LotoMixin(LotoActionsMixin):
                 values["energy_source"],
                 values["isolation_point"],
                 values["applied_by"],
+                start=applied,
             )
             if present is not None:
+                until = present["released_at"] or "still locked"
                 errors.append(
                     f"{present['applied_by']} already locked "
                     f"{present['equipment']} ({present['energy_source']}) "
                     f"at {present['isolation_point']} under "
-                    f"{present['lock_id']} since {present['applied_at']}; "
-                    "release that lock first — one lock is not "
-                    "counted twice."
+                    f"{present['lock_id']} from {present['applied_at']} "
+                    f"to {until}; one person is not counted with two "
+                    "locks on the same point over the same minutes, "
+                    "even when the second is typed in after the "
+                    "first was released. Nothing was saved."
                 )
         if errors:
             return self.html(

@@ -109,6 +109,66 @@ MIGRATIONS = (
         (("actions", "exposure_sample_id", "INTEGER"),),
         None,
     ),
+    (
+        9,
+        "Chemical container expiry date copied from the container.",
+        (("chemicals", "container_expiry_date", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        10,
+        "Lone shift contact correction note.",
+        (("lone_worker_shifts", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        11,
+        "Equipment inspection correction note.",
+        (("equipment_inspections", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        12,
+        "Excavation inspection correction note.",
+        (("excavation_inspections", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        13,
+        "First-aid check correction note.",
+        (("first_aid_checks", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        14,
+        "Permit issuer correction note.",
+        (("permits", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        15,
+        "Training trainer correction note.",
+        (("training_records", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        16,
+        "Equipment item correction note.",
+        (("equipment_items", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        17,
+        "Chemical correction note.",
+        (("chemicals", "correction_note", "TEXT DEFAULT ''"),),
+        None,
+    ),
+    (
+        18,
+        "Lockout/tagout standing transfer moment.",
+        (("loto_entries", "transferred_at", "TEXT DEFAULT ''"),),
+        None,
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
