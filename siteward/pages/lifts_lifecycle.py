@@ -328,6 +328,28 @@ class LiftsLifecycleMixin(LiftChecklistMixin):
             conn, plan, f, status, "weight_unit", reset_approval=True
         )
 
+    def _lift_correct_weight_source(
+        self, conn: Connection, plan: Row, f: Fields, status: str
+    ) -> Response:
+        # The source is what verifies the load weight under
+        # 1926.1417(o)(3), so a plan recorded with the wrong
+        # source is corrected before the lift, and the approval
+        # given on the typed source resets, as at weight-unit
+        # correction.
+        if status not in ("planned", "approved"):
+            return self._lift_refusal(
+                plan,
+                [
+                    (
+                        f"Plan {plan['plan_id']} is {status}; its "
+                        "weight_source is no longer corrected."
+                    )
+                ],
+            )
+        return self._lift_correct_name(
+            conn, plan, f, status, "weight_source", reset_approval=True
+        )
+
     def _lift_correct_approved_by(
         self, conn: Connection, plan: Row, f: Fields, status: str
     ) -> Response:
@@ -368,6 +390,8 @@ class LiftsLifecycleMixin(LiftChecklistMixin):
             return self._lift_correct_crane(conn, plan, f, status)
         if form == "correct_weight_unit":
             return self._lift_correct_weight_unit(conn, plan, f, status)
+        if form == "correct_weight_source":
+            return self._lift_correct_weight_source(conn, plan, f, status)
         if form.startswith("checklist_"):
             return self._checklist_action(conn, plan, f, status)
         return self._lift_refusal(plan, [f"Unknown form '{form}'."])

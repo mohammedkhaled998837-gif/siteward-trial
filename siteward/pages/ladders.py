@@ -29,6 +29,7 @@ from .equipment_common import (
     record_inspection,
 )
 from .equipment_lifecycle import correct_return_form
+from .inspection_shared import inspection_history_html
 from .ladders_inspection import LaddersInspectionMixin, _ladder_site
 
 __all__ = ["LaddersMixin", "_ladder_site"]
@@ -128,54 +129,8 @@ class LaddersMixin(LaddersInspectionMixin, PageMixin):
                     "<button>Correct assignment</button></form>"
                 )
             assign_html += correct_return_form(conn, item)
-            history = conn.execute(
-                "SELECT * FROM equipment_inspections WHERE item_id=? "
-                "ORDER BY inspection_date, id",
-                (item["id"],),
-            ).fetchall()
-            history_html = "".join(
-                f"<div>{esc(h['inspection_date'])} {esc(h['result'])} by "
-                f"{esc(h['inspector'])}"
-                + (f" — {esc(h['notes'])}" if h["notes"] else "")
-                + (
-                    f" <i>corrected: {esc(h['correction_note'])}</i>"
-                    if h["correction_note"]
-                    else ""
-                )
-                + (
-                    f"<form method='post' action='/ladders/inspection/"
-                    f"{h['id']}/correct-inspector'>"
-                    "<input name='inspector' placeholder='correct inspector name'>"
-                    f"<input name='inspection_date' "
-                    f"value='{esc(h['inspection_date'])}' "
-                    "placeholder='inspection YYYY-MM-DD'>"
-                    "<select name='result' required>"
-                    "<option value=''>— result —</option>"
-                    f"<option value='pass'"
-                    f"{' selected' if h['result'] == 'pass' else ''}>pass</option>"
-                    f"<option value='fail'"
-                    f"{' selected' if h['result'] == 'fail' else ''}>"
-                    "fail — out of service</option></select>"
-                    f"<input name='notes' value='{esc(h['notes'])}' "
-                    "placeholder='notes / defect found'>"
-                    "<input name='reason' placeholder='correction reason'>"
-                    "<button>Correct inspection</button></form>"
-                    if not h["void_reason"]
-                    else ""
-                )
-                + (
-                    f" <i>void: {esc(h['void_reason'])}</i>"
-                    f"<form method='post' action='/ladders/inspection/"
-                    f"{h['id']}/restore'><input name='reason' "
-                    "placeholder='restore reason'>"
-                    "<button>Restore inspection</button></form>"
-                    if h["void_reason"]
-                    else f"<form method='post' action='/ladders/inspection/"
-                    f"{h['id']}/void'><input name='reason' "
-                    "placeholder='void reason'><button>Void</button></form>"
-                )
-                + "</div>"
-                for h in history
+            history_html = inspection_history_html(
+                conn, item, "ladders", void_first=False
             )
             basis_text = (
                 "before each use"

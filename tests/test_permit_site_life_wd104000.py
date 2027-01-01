@@ -2,7 +2,7 @@
 
 Hand calculation first (today 2027-01-11): Alpha104000 opened
 2026-12-01 and closed 2027-01-08. PT-104000 starting
-2027-01-07 stands (live 1); a permit starting 2027-01-09 after
+2027-01-07 and ending 2027-01-08 stands (live 1); a permit starting 2027-01-09 after
 closure is refused naming Alpha104000 and 2027-01-08, live
 stays 1. Beta104000 opened 2027-01-05: a permit starting
 2027-01-04 is before the site opened and is refused naming
@@ -93,7 +93,9 @@ class PermitSiteLifeWd104000Tests(unittest.TestCase):
         for needle in needles:
             self.assertIn(needle, body)
 
-    def permit(self, permit_id: str, site: str, starts: str) -> dict[str, str]:
+    def permit(
+        self, permit_id: str, site: str, starts: str, ends: str = "2027-01-10"
+    ) -> dict[str, str]:
         return {
             "permit_id": permit_id,
             "type": "lifting",
@@ -102,7 +104,7 @@ class PermitSiteLifeWd104000Tests(unittest.TestCase):
             "company_id": "Steel104000",
             "issued_by": "Lead104000",
             "starts_at": f"{starts}T08:00",
-            "ends_at": "2027-01-10T16:00",
+            "ends_at": f"{ends}T16:00",
             "workers": "E104000",
             "controls": "lift director present",
             "work_ended_at": "",
@@ -114,7 +116,10 @@ class PermitSiteLifeWd104000Tests(unittest.TestCase):
         )
 
     def test_permit_outside_site_life_refused(self) -> None:
-        self.post_ok("/permits", self.permit("PT-104000", "Alpha104000", "2027-01-07"))
+        self.post_ok(
+            "/permits",
+            self.permit("PT-104000", "Alpha104000", "2027-01-07", "2027-01-08"),
+        )
         self.assertEqual(self.live(), [(1,)])
         self.post_ok(
             "/sites/1/close",
@@ -134,7 +139,10 @@ class PermitSiteLifeWd104000Tests(unittest.TestCase):
             "2027-01-05",
         )
         self.assertEqual(self.live(), [(1,)])
-        self.post_ok("/permits", self.permit("PT-104002", "Beta104000", "2027-01-09"))
+        self.post_ok(
+            "/permits",
+            self.permit("PT-104002", "Beta104000", "2027-01-09", "2027-01-09"),
+        )
         self.assertEqual(self.live(), [(2,)])
         self.refused(
             "/sites/2/close",

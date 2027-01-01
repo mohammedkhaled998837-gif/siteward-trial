@@ -65,6 +65,25 @@ def record_status(record: Row, today: date) -> str:
     return "acknowledged"
 
 
+def induction_values(site_id: object, values: dict[str, str]) -> tuple[object, ...]:
+    """The stored induction columns, in table order."""
+    return (
+        site_id,
+        values["visitor_name"],
+        values["organisation"],
+        values["host_name"],
+        values["inductor"],
+        values["induction_date"],
+        values["topics"],
+        values["escort"],
+        values["acknowledgement"],
+        values["ack_date"],
+        values["ack_method"],
+        interval_days_value(values["validity_days"]),
+        values["notes"],
+    )
+
+
 class VisitorInductionCorrectMixin(ReasonErrorsMixin):
     if TYPE_CHECKING:
 
@@ -193,23 +212,7 @@ class VisitorInductionCorrectMixin(ReasonErrorsMixin):
             "induction_date=?, topics=?, escort=?, "
             "acknowledgement=?, ack_date=?, ack_method=?, "
             "validity_days=?, notes=?, correction_note=? WHERE id=?",
-            (
-                site["id"],
-                values["visitor_name"],
-                values["organisation"],
-                values["host_name"],
-                values["inductor"],
-                values["induction_date"],
-                values["topics"],
-                values["escort"],
-                values["acknowledgement"],
-                values["ack_date"],
-                values["ack_method"],
-                interval_days_value(values["validity_days"]),
-                values["notes"],
-                note,
-                record["id"],
-            ),
+            (*induction_values(site["id"], values), note, record["id"]),
         )
         conn.commit()
         return self.redirect(f"/visitor-inductions/{record['id']}")

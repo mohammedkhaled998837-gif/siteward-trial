@@ -44,7 +44,7 @@ class HazardBoard3578Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 25)))
         for name in ("Site A3578", "Site B3578", "Site C3578", "=D3578"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
             self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
@@ -91,7 +91,11 @@ class HazardBoard3578Tests(unittest.TestCase):
     def convert(self, report_id: str) -> None:
         self.post_ok(
             f"/hazards/{self.pk(report_id)}/convert",
-            {"title": "Fix3578", "owner": "Nadia3578", "due_date": "2027-02-17"},
+            {
+                "title": f"Fix3578-{report_id}",
+                "owner": "Nadia3578",
+                "due_date": "2027-02-17",
+            },
         )
 
     def pk(self, report_id: str) -> int:

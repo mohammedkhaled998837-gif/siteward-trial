@@ -14,6 +14,7 @@ from .committee_correct import (
     _due_before_meeting_error,
 )
 from .common import Connection, Fields, Response, Row
+from .shared_checks import action_conversion_check
 
 __all__ = ["CommitteeActionsMixin", "_decision_clash", "_due_before_meeting_error"]
 
@@ -120,49 +121,20 @@ class CommitteeActionsMixin(CommitteeCorrectMixin):
             problem = _due_before_meeting_error(m, due)
             if problem:
                 errors.append(problem)
-            # Same site-life rule as creating the action by hand
-            # or converting a hazard report: an action due after
-            # the site closed would stand open at a closed site,
-            # never faced at closure. Due on the closure day
-            # itself stands.
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (m["site_id"],)
-            ).fetchone()
-            problem = self.lifecycle_error(site, due, "corrective action")
-            if problem:
-                errors.append(problem)
-        duplicate_action = None
-        if title and owner and self.valid_date(due):
-            # Converting into an identical open action (same title,
-            # site, owner and due date) would count the same work
-            # twice, exactly as creating it by hand would; the same
-            # separate-work tick and reason are required here.
-            duplicate_action = self.find_duplicate_action(
-                conn, title, owner, m["site_id"], due
-            )
-            if duplicate_action is not None:
-                confirm = f.get("confirm_duplicate_action", "")
-                if confirm not in ("", "1"):
-                    errors.append(
-                        "The separate-work confirmation box was sent as "
-                        f"'{confirm}'; only a ticked box confirms the "
-                        "action is genuinely separate work. Nothing was "
-                        "saved."
-                    )
-                elif confirm != "1":
-                    errors.append(
-                        "An identical open action already exists "
-                        f"(action #{duplicate_action['id']}: same "
-                        "title, site, owner and due date). Nothing "
-                        "was saved. If this is genuinely separate "
-                        "work, tick the confirmation and write why."
-                    )
-                elif not f.get("duplicate_action_reason", "").strip():
-                    errors.append(
-                        "A reason is required to convert a decision "
-                        "into a second identical action: write why it "
-                        "is separate work."
-                    )
+        duplicate_action, conv_errors = action_conversion_check(
+            self.lifecycle_error,
+            self.find_duplicate_action,
+            conn,
+            m["site_id"],
+            title,
+            owner,
+            due,
+            f,
+            "a decision",
+            due_valid=self.valid_date(due),
+            site_life=bool(due) and self.valid_date(due),
+        )
+        errors += conv_errors
         if errors or decision is None:
             return self._committee_refusal(m, errors)
         cur = conn.execute(

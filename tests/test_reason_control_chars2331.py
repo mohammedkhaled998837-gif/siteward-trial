@@ -5,7 +5,9 @@ note + audit) on a permit that is never reopened, and printed on
 its screen. A
 reason carrying NUL/BEL/ESC/VT must be refused naming the field and
 the character code, changing nothing. Tab, newline and Arabic are
-ordinary text and record whole.
+ordinary text and record whole. The two permits differ by
+location: an identical standing permit under a new id is
+refused, so they are not the same permit recorded twice.
 """
 
 from tests.test_training_permits import TrainingPermitsBase
@@ -13,22 +15,13 @@ from tests.test_training_permits import TrainingPermitsBase
 
 class ReasonControlCharTests(TrainingPermitsBase):
     def _issue(self, permit_id):
-        self.c.post(
-            "/companies",
-            {
-                "name": "OWN",
-                "kind": "own",
-                "contact": "OWN contact",
-                "scope": "site work",
-            },
-        )
         status, _h, body = self.c.post(
             "/permits",
             {
                 "permit_id": permit_id,
                 "type": "hot_work",
                 "site": "Riverside Tower",
-                "location": "Yard",
+                "location": f"Yard {permit_id}",
                 "company_id": "OWN",
                 "issued_by": "Layla",
                 "starts_at": "2027-05-02T08:00",
@@ -42,7 +35,20 @@ class ReasonControlCharTests(TrainingPermitsBase):
         return self.sql("SELECT id FROM permits WHERE permit_id=?", (permit_id,))[0][0]
 
     def test_permit_finish_reason_control_refused(self):
-        self.c.post("/settings", {"hot_work_fire_watch_minutes": "30"})
+        status, _h, body = self.c.post(
+            "/settings", {"hot_work_fire_watch_minutes": "30"}
+        )
+        self.assertTrue(status.startswith("303"), body)
+        status, _h, body = self.c.post(
+            "/companies",
+            {
+                "name": "OWN",
+                "kind": "own",
+                "contact": "OWN contact",
+                "scope": "site work",
+            },
+        )
+        self.assertTrue(status.startswith("303"), body)
         pid1 = self._issue("PRCA")
         pid2 = self._issue("PRCB")
         _s, _h, body = self.c.post(

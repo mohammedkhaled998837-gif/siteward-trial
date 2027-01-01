@@ -113,10 +113,15 @@ class VisitorsActionsMixin(VisitorsActionsCorrectMixin):
     def _visitor_correct_form(entry: Row) -> str:
         return (
             "<form method='post' class='card'>"
-            "<h2>Correct name / host / expected departure / entry time</h2>"
+            "<h2>Correct name / kind / company / host / expected "
+            "departure / entry time</h2>"
             "<input type='hidden' name='form' value='correct'>"
             "<label>Person name</label>"
             f"<input name='person_name' value='{esc(entry['person_name'])}'>"
+            "<label>Kind (visitor or contractor)</label>"
+            f"<input name='kind' value='{esc(entry['kind'])}'>"
+            "<label>Company</label>"
+            f"<input name='company' value='{esc(entry['company'])}'>"
             "<label>Entry time (YYYY-MM-DD HH:MM)</label>"
             f"<input name='entry_at' value='{esc(entry['entry_at'])}'>"
             "<label>Host</label>"

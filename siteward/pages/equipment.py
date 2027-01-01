@@ -25,6 +25,7 @@ from .equipment_common import equipment_state as equipment_state
 from .equipment_import import EquipmentImportMixin
 from .equipment_inspections import EquipmentInspectionsMixin
 from .equipment_lifecycle import EquipmentLifecycleMixin, correct_return_form
+from .inspection_shared import inspection_history_html
 
 
 class EquipmentMixin(
@@ -89,51 +90,8 @@ class EquipmentMixin(
                     "<button>Assign</button></form>"
                 )
             assign_html += correct_return_form(conn, item)
-            history = conn.execute(
-                "SELECT * FROM equipment_inspections WHERE item_id=? "
-                "ORDER BY inspection_date, id",
-                (item["id"],),
-            ).fetchall()
-            history_html = "".join(
-                f"<div>{esc(h['inspection_date'])} {esc(h['result'])} by "
-                f"{esc(h['inspector'])}"
-                + (f" — {esc(h['notes'])}" if h["notes"] else "")
-                + (
-                    f" <i>corrected: {esc(h['correction_note'])}</i>"
-                    if h["correction_note"]
-                    else ""
-                )
-                + (
-                    f" <i>void: {esc(h['void_reason'])}</i>"
-                    f"<form method='post' action='/equipment/inspection/"
-                    f"{h['id']}/restore'><input name='reason' "
-                    "placeholder='restore reason'>"
-                    "<button>Restore inspection</button></form>"
-                    if h["void_reason"]
-                    else f"<form method='post' action='/equipment/inspection/"
-                    f"{h['id']}/correct-inspector'>"
-                    "<input name='inspector' "
-                    "placeholder='correct inspector name'>"
-                    f"<input name='inspection_date' "
-                    f"value='{esc(h['inspection_date'])}' "
-                    "placeholder='inspection YYYY-MM-DD'>"
-                    "<select name='result' required>"
-                    "<option value=''>— result —</option>"
-                    f"<option value='pass'"
-                    f"{' selected' if h['result'] == 'pass' else ''}>pass</option>"
-                    f"<option value='fail'"
-                    f"{' selected' if h['result'] == 'fail' else ''}>"
-                    "fail — out of service</option></select>"
-                    f"<input name='notes' value='{esc(h['notes'])}' "
-                    "placeholder='notes / defect found'>"
-                    "<input name='reason' placeholder='correction reason'>"
-                    "<button>Correct inspection</button></form>"
-                    f"<form method='post' action='/equipment/inspection/"
-                    f"{h['id']}/void'><input name='reason' "
-                    "placeholder='void reason'><button>Void</button></form>"
-                )
-                + "</div>"
-                for h in history
+            history_html = inspection_history_html(
+                conn, item, "equipment", void_first=True
             )
             corrections = conn.execute(
                 "SELECT event_date, detail FROM audit_log WHERE "

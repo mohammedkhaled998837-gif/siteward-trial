@@ -30,14 +30,14 @@ class WorkEndedHorizonTests(TrainingPermitsBase):
         )
         self.assertTrue(status.startswith("303"), body)
 
-    def _issue(self, permit_id, work_ended_at):
+    def _issue(self, permit_id, work_ended_at, location="Yard"):
         return self.c.post(
             "/permits",
             {
                 "permit_id": permit_id,
                 "type": "hot_work",
                 "site": "Riverside Tower",
-                "location": "Yard",
+                "location": location,
                 "company_id": "OWN",
                 "issued_by": "Layla",
                 "starts_at": "2027-04-15T08:00",
@@ -64,7 +64,9 @@ class WorkEndedHorizonTests(TrainingPermitsBase):
         self._company()
         status, _h, body = self._issue("P2137C", "2028-04-15T16:05")
         self.assertTrue(status.startswith("303"), body)
-        status, _h, body = self._issue("P2137D", "2027-04-15T16:05")
+        # A different location: 61b339de refuses an identical
+        # standing permit under a new id.
+        status, _h, body = self._issue("P2137D", "2027-04-15T16:05", location="Yard B")
         self.assertTrue(status.startswith("303"), body)
         self.assertEqual(
             self.sql("SELECT permit_id, work_ended_at FROM permits ORDER BY permit_id"),

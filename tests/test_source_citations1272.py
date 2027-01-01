@@ -10,7 +10,12 @@ class SourceCitations1272(unittest.TestCase):
             encoding="utf-8"
         )
         training = (ROOT / "siteward/pages/training.py").read_text(encoding="utf-8")
-        permits = (ROOT / "siteward/importing_permits.py").read_text(encoding="utf-8")
+        # parse_permits moved to importing_permits_parse.py in
+        # the split (9bf39d32); the attendant duty and its
+        # citations live there now.
+        permits = (ROOT / "siteward/importing_permits_parse.py").read_text(
+            encoding="utf-8"
+        )
         for text in (readme, training):
             self.assertIn("1910.178(l) via 1926.602(d)", text)
         self.assertIn("1926.1204(f)", readme)

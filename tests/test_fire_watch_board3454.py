@@ -106,7 +106,7 @@ class FireWatchBoard3454Tests(unittest.TestCase):
                 "permit_id": permit,
                 "type": "hot_work",
                 "site": site,
-                "location": "Yard3544",
+                "location": f"Yard3544 {permit}",
                 "company_id": "OWN3544",
                 "issued_by": "Layla3544",
                 "starts_at": "2027-05-01T08:00",
@@ -163,7 +163,7 @@ class FireWatchBoard3454Tests(unittest.TestCase):
         self.check(b1, "2027-05-01 09:20", "clear")
         self.complete(b1, "2027-05-01 09:40")
         withdrawn = self.watch(
-            "HW-W1", "Gamma3544", "Sara3544", "2027-05-01 09:00", "30"
+            "HW-W1", "Gamma3544", "Sara3544W", "2027-05-01 09:00", "30"
         )
         self.post_ok(
             f"/fire-watch/{withdrawn}",

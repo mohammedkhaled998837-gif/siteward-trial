@@ -56,7 +56,7 @@ class ChemicalBoard3262Tests(unittest.TestCase):
         self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 1, 11)))
         for name in ("Site A3262", "Site B3262"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
-            self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
+            self.assertTrue(status.startswith("303"), (status, body[-300:]))
         self.add("1", "Solvent3262", "=Store 1", "12.5", "L", sds=True)
         self.add("1", "Paint3262", "=Store 1", "2.5", "L")
         self.add("1", "Powder3262", "=Store 1", "3", "kg", sds=True)
@@ -70,7 +70,7 @@ class ChemicalBoard3262Tests(unittest.TestCase):
             f"/chemicals/{thinner}/remove",
             {"removed_date": "2027-01-10", "reason": "Returned3262"},
         )
-        self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (status, body[-300:]))
 
     def tearDown(self) -> None:
         os.unlink(self.db)
@@ -106,7 +106,7 @@ class ChemicalBoard3262Tests(unittest.TestCase):
             },
             files=files,
         )
-        self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (status, body[-300:]))
 
     def get_ok(self, path: str) -> str:
         status, _h, body = self.c.request("GET", path)
@@ -162,10 +162,10 @@ class ChemicalBoard3262Tests(unittest.TestCase):
         )[0][0]
         status, _h, resp = self.c.post(
             f"/chemicals/{paint}/sds",
-            {},
+            {"sds_revision_date": "2026-06-01"},
             files={"sds_file": ("paint3262-sds.pdf", SDS)},
         )
-        self.assertTrue(status.startswith(("200", "303")), (status, resp[-300:]))
+        self.assertTrue(status.startswith("303"), (status, resp[-300:]))
         body = self.get_ok("/chemical-board")
         self.assertIn("SDS missing: 1", body)
 
@@ -177,7 +177,7 @@ class ChemicalBoard3262Tests(unittest.TestCase):
             f"/chemicals/{fuel}/remove",
             {"removed_date": "2027-01-11", "reason": "Used up3262"},
         )
-        self.assertTrue(status.startswith(("200", "303")), (status, resp[-300:]))
+        self.assertTrue(status.startswith("303"), (status, resp[-300:]))
         body = self.get_ok("/chemical-board")
         self.assertIn("Present: 4", body)
         self.assertIn("removed: 2", body)

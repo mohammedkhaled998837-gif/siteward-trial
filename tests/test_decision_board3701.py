@@ -79,11 +79,13 @@ class DecisionBoard3701Tests(unittest.TestCase):
             "=South3701",
             [("Fix <b>gate3701</b>", {"choice": "keep"})],
             date(2027, 3, 1),
+            area="Area3701S",
         )
         self.decided_round(
             "North3701",
             [("Late rail3701", {"choice": "withdraw", "reason": "late"})],
             date(2027, 4, 1),
+            area="Area3701B",
         )
         self.assertEqual(
             self.sql("SELECT COUNT(*) FROM spawned_action_decisions"),
@@ -109,7 +111,7 @@ class DecisionBoard3701Tests(unittest.TestCase):
         client: Client | None = None,
     ) -> str:
         status, _h, body = (client or self.c).post(path, fields or {})
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:
@@ -122,6 +124,7 @@ class DecisionBoard3701Tests(unittest.TestCase):
         site: str,
         actions: list[tuple[str, dict[str, str]]],
         decided: date,
+        area: str = "Area3701",
     ) -> dict[str, int]:
         site_id = self.sql("SELECT id FROM sites WHERE name=?", (site,))[0][0]
         status, headers, body = self.c.post(
@@ -130,7 +133,7 @@ class DecisionBoard3701Tests(unittest.TestCase):
                 "site_id": str(site_id),
                 "inspection_date": "2027-01-20",
                 "inspector": "Insp3701",
-                "area": "Area3701",
+                "area": area,
                 "status": "done",
                 "notes": "",
             },

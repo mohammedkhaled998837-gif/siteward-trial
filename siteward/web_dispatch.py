@@ -20,6 +20,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import clock, store
+from .error_reporting import capture_sanitized
 from .observability import Metrics, log, redact_path
 from .pages.common import (
     Connection,
@@ -99,8 +100,6 @@ class AppDispatchMixin(PageMixin):
             path=redact_path(path),
             error_type=type(exc).__name__,
         )
-        if not self.error_log_path:
-            return
         try:
             names: set[str] = set()
             for sql in (
@@ -116,8 +115,14 @@ class AppDispatchMixin(PageMixin):
             for name in sorted(names, key=len, reverse=True):
                 text = text.replace(name, "[name redacted]")
             stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            with open(self.error_log_path, "a", encoding="utf-8") as fh:
-                fh.write(f"{stamp} {method} {redact_path(path)}\n{text}\n")
+            sanitized = f"{stamp} {method} {redact_path(path)}\n{text}\n"
+            if self.error_log_path:
+                with open(self.error_log_path, "a", encoding="utf-8") as fh:
+                    fh.write(sanitized)
+            # Optional Sentry reporting gets this same sanitized
+            # text and nothing else; it is off unless the owner
+            # set SENTRY_DSN (see error_reporting).
+            capture_sanitized(sanitized)
         except Exception:  # noqa: BLE001 - log must not mask
             pass
 

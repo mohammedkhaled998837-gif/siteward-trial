@@ -13,6 +13,7 @@ from .correct_records_common import canonical_id as canonical_id
 from .correct_records_common import identity_key as identity_key
 from .correct_records_incident import CorrectRecordsIncidentMixin
 from .correct_site import CorrectSiteMixin
+from .shared_checks import worker_reference_counts
 
 
 class CorrectRecordsMixin(
@@ -112,44 +113,12 @@ class CorrectRecordsMixin(
                     and " ".join(identity_key(r["employee_name"]).split()) == name_key
                 ):
                     cases += 1
-            training = sum(
-                1
-                for r in conn.execute("SELECT worker_id FROM training_records")
-                if identity_key(r["worker_id"]) == key
-            )
-            permits = sum(
-                1
-                for r in conn.execute("SELECT workers FROM permits")
-                if any(
-                    identity_key(n.strip()) == key
-                    for n in (r["workers"] or "").split(";")
-                    if n.strip()
-                )
-            )
-            # The same registers the worker-delete guard counts:
-            # PPE issues, toolbox attendance and equipment
-            # assignments name the employee ID as text, and
-            # lone-worker shifts reference the worker row itself,
-            # so deleting past them here would orphan those
-            # registers (or crash on the foreign key) exactly as
-            # the screen delete would.
-            text_registers = {
-                "PPE issue(s)": "ppe_issues",
-                "toolbox attendance row(s)": "toolbox_attendance",
-                "equipment assignment(s)": "equipment_assignments",
-            }
-            register_counts = {
-                label: sum(
-                    1
-                    for r in conn.execute(f"SELECT employee_id FROM {table}")
-                    if identity_key(r["employee_id"]) == key
-                )
-                for label, table in text_registers.items()
-            }
-            lone_shifts = conn.execute(
-                "SELECT COUNT(*) AS n FROM lone_worker_shifts WHERE worker_id=?",
-                (worker["id"],),
-            ).fetchone()["n"]
+            (
+                training,
+                permits,
+                register_counts,
+                lone_shifts,
+            ) = worker_reference_counts(conn, worker, key)
             attached: list[str] = []
             if hours:
                 attached.append(f"{hours} hours row(s)")

@@ -116,7 +116,7 @@ class FireWatchCheckerBoardWd172000Tests(unittest.TestCase):
             "/fire-watch",
             {
                 "permit_id": permit_id,
-                "watcher": "Watcher172000",
+                "watcher": f"Watcher172000 {permit_id}",
                 "work_ended_at": "2027-01-15 09:00",
                 "watch_minutes": "45",
             },

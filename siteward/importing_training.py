@@ -63,10 +63,8 @@ def parse_training(
         return [], errors, delimiter
     if not raw_rows:
         return [], errors or ["The file has a header but no data rows."], delimiter
-    # A training dated far in the future (2099) is a typo, not a
-    # record; near-future planned/simulated dates stay importable.
-    # Compared as a difference: building today + 3660 days would
-    # overflow the calendar for a today near year 9999.
+    # Training done is a recorded fact: dated after today it is
+    # refused, like every other happened record.
     judged = today or clock.today()
     rows: list[dict[str, str]] = []
     seen: dict[str, tuple[int, str]] = {}
@@ -173,13 +171,12 @@ def parse_training(
                 "valid date in the chosen format — never "
                 "reinterpreted."
             )
-        elif (trained - judged).days > 3660:
+        elif trained > judged:
             err(
-                f"training_date {trained} is more than ten years "
-                f"in the future (after {judged + _td(days=3660)}), "
-                "so this cannot "
-                "be a record of training already done — check the "
-                "year."
+                f"training_date {trained} is after today "
+                f"({judged}); training already done cannot be "
+                "dated in the future. Correct the date; nothing "
+                "was imported from this row."
             )
         if worker_id and trained is not None:
             ended_pair = ended_map.get(identity_key(worker_id))

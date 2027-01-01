@@ -51,7 +51,7 @@ class AssemblyMorningWd2360Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> None:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
 
     def today(self) -> str:
         status, _h, body = self.c.request("GET", "/")
@@ -70,6 +70,21 @@ class AssemblyMorningWd2360Tests(unittest.TestCase):
                 "verified_by": "Nadia2360",
                 "review_interval_days": "30",
                 "notes": "",
+            },
+        )
+        # A live card with no live contact is named on Today
+        # (596b775f); give each card a contact so only the
+        # review-due naming is under test.
+        pk = self.sql(f"SELECT id FROM emergency_cards WHERE card_id='{card_id}'")[0][0]
+        self.post_ok(
+            f"/emergency-card/{pk}",
+            {
+                "form": "add_contact",
+                "contact_id": f"CT-{card_id}",
+                "person_name": "Nadia",
+                "role": "warden",
+                "phone": "0100",
+                "duty_note": "",
             },
         )
 

@@ -42,7 +42,7 @@ class LadderVoidPassBlankFailTests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def post_refused(self, path: str, fields: dict[str, str], needle: str) -> None:

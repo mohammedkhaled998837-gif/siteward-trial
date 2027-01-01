@@ -104,7 +104,7 @@ class ConfinedRestoreSiteLifeWatchdog0825e1Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def refused(self, path: str, fields: dict[str, str], *needles: str) -> None:
@@ -129,6 +129,20 @@ class ConfinedRestoreSiteLifeWatchdog0825e1Tests(unittest.TestCase):
             "notes": "",
         }
 
+    def cancel_permit(self, permit_id: str) -> None:
+        # Closing a site before a standing permit ends is
+        # refused (7d370c7c); cancel the permit on 2027-01-08
+        # first so the closure itself can stand.
+        pk = self.sql(f"SELECT id FROM permits WHERE permit_id='{permit_id}'")[0][0]
+        self.post_ok(
+            f"/permits/{pk}/cancel",
+            {
+                "reason": "site closing0825e1",
+                "actor": "Dan0825E1",
+                "cancelled_at": "2027-01-08T16:00",
+            },
+        )
+
     def live(self) -> list[tuple[Any, ...]]:
         return self.sql("SELECT COUNT(*) FROM confined_entries WHERE NOT withdrawn")
 
@@ -145,9 +159,14 @@ class ConfinedRestoreSiteLifeWatchdog0825e1Tests(unittest.TestCase):
         ][0]
         self.post_ok(
             f"/confined-entries/{pk_a}",
+            {"form": "exit", "exited_at": "2027-01-09 10:00", "actor": "Cara0825E1"},
+        )
+        self.post_ok(
+            f"/confined-entries/{pk_a}",
             {"form": "withdraw", "reason": "entered twice0825e1"},
         )
         self.assertEqual(self.live(), [(0,)])
+        self.cancel_permit("CS-A0825E1")
         self.post_ok(
             "/sites/1/close",
             {"closed_date": "2027-01-08", "closure_reason": "work finished0825e1"},
@@ -176,8 +195,13 @@ class ConfinedRestoreSiteLifeWatchdog0825e1Tests(unittest.TestCase):
         ][0]
         self.post_ok(
             f"/confined-entries/{pk_b}",
+            {"form": "exit", "exited_at": "2027-01-07 10:00", "actor": "Cara0825E1"},
+        )
+        self.post_ok(
+            f"/confined-entries/{pk_b}",
             {"form": "withdraw", "reason": "entered twice0825e1"},
         )
+        self.cancel_permit("CS-B0825E1")
         self.post_ok(
             "/sites/2/close",
             {"closed_date": "2027-01-08", "closure_reason": "work finished0825e1"},

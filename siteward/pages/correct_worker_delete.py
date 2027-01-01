@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 from .. import store
 from ..importing import identity_key as _identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
+from .shared_checks import worker_reference_counts
 
 identity_key = cast(Callable[[str | None], str], _identity_key)
 
@@ -74,43 +75,12 @@ class CorrectWorkerDeleteMixin(PageMixin):
             live_cases = [r for r in cases if not r["withdrawn"]]
             recordable = sum(1 for r in live_cases if r["recordable"])
             withdrawn_cases = len(cases) - len(live_cases)
-            training = sum(
-                1
-                for r in conn.execute("SELECT worker_id FROM training_records")
-                if identity_key(r["worker_id"]) == key
-            )
-            permits = sum(
-                1
-                for r in conn.execute("SELECT workers FROM permits")
-                if any(
-                    identity_key(n.strip()) == key
-                    for n in (r["workers"] or "").split(";")
-                    if n.strip()
-                )
-            )
-            # PPE issues, toolbox attendance and equipment
-            # assignments name the employee ID as text too, and
-            # lone-worker shifts reference the worker row itself:
-            # deleting past any of them orphaned the register (or
-            # crashed on the foreign key) for a re-imported same
-            # ID to inherit.
-            text_registers = {
-                "PPE issue(s)": "ppe_issues",
-                "toolbox attendance row(s)": "toolbox_attendance",
-                "equipment assignment(s)": "equipment_assignments",
-            }
-            register_counts = {
-                label: sum(
-                    1
-                    for r in conn.execute(f"SELECT employee_id FROM {table}")
-                    if identity_key(r["employee_id"]) == key
-                )
-                for label, table in text_registers.items()
-            }
-            lone_shifts = conn.execute(
-                "SELECT COUNT(*) AS n FROM lone_worker_shifts WHERE worker_id=?",
-                (worker["id"],),
-            ).fetchone()["n"]
+            (
+                training,
+                permits,
+                register_counts,
+                lone_shifts,
+            ) = worker_reference_counts(conn, worker, key)
             if (
                 live_cases
                 or training

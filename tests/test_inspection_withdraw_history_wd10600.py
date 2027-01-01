@@ -6,7 +6,8 @@ Hand calculation first (today 2027-01-11):
 - Withdraw observation 1 (entered twice10600): live 1.
   Restore it: live 2 again, and the detail page still names
   the withdraw reason and the restore, dated 2027-01-11.
-- Withdraw the round (round entered twice10600), restore it:
+- Withdraw the round (round entered twice10600), restore it
+  (restore carries a written reason, as withdraw does):
   detail names both events. Withdraw again (wrong site10600):
   withdrawn, all three round events named in order.
 """
@@ -83,7 +84,7 @@ class InspectionWithdrawHistoryWd10600Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:
@@ -107,7 +108,10 @@ class InspectionWithdrawHistoryWd10600Tests(unittest.TestCase):
             {"reason": "entered twice10600"},
         )
         self.assertEqual(self.live_observations(), 1)
-        self.post_ok(f"/observations/{self.obs}/restore", {})
+        self.post_ok(
+            f"/observations/{self.obs}/restore",
+            {"reason": "withdrawn by mistake10600"},
+        )
         self.assertEqual(self.live_observations(), 2)
         detail = self.get_ok(f"/inspections/{self.insp}")
         self.assertIn("entered twice10600", detail)
@@ -121,7 +125,10 @@ class InspectionWithdrawHistoryWd10600Tests(unittest.TestCase):
             self.sql("SELECT withdrawn FROM inspections WHERE id=?", (self.insp,)),
             [(1,)],
         )
-        self.post_ok(f"/inspections/{self.insp}/restore", {})
+        self.post_ok(
+            f"/inspections/{self.insp}/restore",
+            {"reason": "round withdrawn by mistake10600"},
+        )
         self.assertEqual(
             self.sql("SELECT withdrawn FROM inspections WHERE id=?", (self.insp,)),
             [(0,)],

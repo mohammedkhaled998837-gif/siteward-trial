@@ -51,7 +51,8 @@ class ExposureBoard3411Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 1)))
+        self.today = date(2027, 2, 1)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
         for name in ("=Site A3411", "Site B3411", "Site C3411"):
             self.post_ok("/sites", {"name": name, **SITE})
 
@@ -113,7 +114,9 @@ class ExposureBoard3411Tests(unittest.TestCase):
         )
         self.add(sample_id="EX-A3", measured_value="50", sampled_date="2027-01-20")
         self.add(sample_id="EX-AW", measured_value="70", sampled_date="2027-01-12")
+        self.today = date(2027, 2, 6)
         self.add(sample_id="EX-AF", measured_value="70", sampled_date="2027-02-05")
+        self.today = date(2027, 2, 1)
         self.add(
             sample_id="EX-B1",
             site_id="2",

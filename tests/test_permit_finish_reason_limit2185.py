@@ -26,7 +26,7 @@ class PermitFinishReasonLimitTests(TrainingPermitsBase):
                 "permit_id": permit_id,
                 "type": "hot_work",
                 "site": "Riverside Tower",
-                "location": "Yard",
+                "location": f"Yard {permit_id}",
                 "company_id": "OWN",
                 "issued_by": "Layla",
                 "starts_at": "2027-05-02T08:00",

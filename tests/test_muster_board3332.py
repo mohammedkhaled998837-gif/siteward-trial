@@ -37,7 +37,10 @@ class MusterBoard3332Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 3, 10)))
+        # Today is the latest drill day; the board is still read
+        # as of 2027-03-10, and a drill dated after today is
+        # refused, so DR-S3-3332 cannot be entered earlier.
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 3, 20)))
         for name in ("North3332", "South3332", "East3332"):
             self.post_ok("/sites", {"name": name, **SITE})
         self.drill("DR-N0-3332", "1", "2027-01-10", 10, 10, 30)
@@ -78,7 +81,7 @@ class MusterBoard3332Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:
@@ -125,6 +128,7 @@ class MusterBoard3332Tests(unittest.TestCase):
             "SELECT id FROM emergency_drills WHERE drill_id=?", (drill_id,)
         ).fetchone()
         conn.close()
+        self.assertIsNotNone(row, drill_id)
         return int(row[0])
 
     def muster(self, drill_pk: int, name: str, point: str, status: str) -> None:

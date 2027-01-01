@@ -49,7 +49,12 @@ class JhaHistoryBoard3736Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        # Step events are dated today, so the clock starts at the
+        # as-of date and moves past JHA-C3736's prepared date
+        # (2027-02-12, refused while after today, f3d1e62a) only
+        # when that record is entered; no expected number moves.
+        self.today = date(2027, 2, 10)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
         self.post_ok(
             "/settings",
             {"company_name": "Board3736 Co", "import_date_format": "DMY"},
@@ -121,6 +126,7 @@ class JhaHistoryBoard3736Tests(unittest.TestCase):
                 "event_date": "2027-02-08",
             },
         )
+        self.today = date(2027, 2, 13)
         self.jha("JHA-C3736", "2027-02-12")
         conn = sqlite3.connect(self.db)
         conn.execute(
@@ -142,7 +148,7 @@ class JhaHistoryBoard3736Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:

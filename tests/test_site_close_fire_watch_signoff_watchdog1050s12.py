@@ -2,8 +2,10 @@
 
 Hand calculation first (today 2027-01-11): Alpha1050S12 opened
 2026-12-01. Permit HW-1050S12 hot_work 2027-01-07T08:00 to
-2027-01-10T16:00. Mona1050S12's watch: work ended 2027-01-07
-15:00, 30 entered minutes, until 2027-01-07 15:30, signed off
+2027-01-07T16:00 (one day, so the permit-end closure refusal
+of 7d370c7c does not mask the sign-off). Mona1050S12's watch:
+work ended 2027-01-07 15:00, 30 entered minutes, until
+2027-01-07 15:30, signed off
 2027-01-09 10:00 while the site is open: standing completed
 watches 1. Closing Alpha1050S12 on 2027-01-08 would strand the
 2027-01-09 sign-off after closure, so it is refused naming
@@ -76,7 +78,7 @@ class SiteCloseFireWatchSignoffWatchdog1050S12Tests(unittest.TestCase):
                     "company_id": "Steel1050S12",
                     "issued_by": "Lead1050S12",
                     "starts_at": "2027-01-07T08:00",
-                    "ends_at": "2027-01-10T16:00",
+                    "ends_at": "2027-01-07T16:00",
                     "workers": worker,
                     "controls": "fire watch named1050S12",
                     "work_ended_at": "",

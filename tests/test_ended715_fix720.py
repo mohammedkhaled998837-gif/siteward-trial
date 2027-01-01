@@ -172,7 +172,7 @@ class EndedCompany715Tests(unittest.TestCase):
         hours = (
             "employee_id,site,period_start,period_end,"
             "hours_worked\n"
-            "W720-01,Quay720,2046-01-15,2046-02-11,40\n"
+            "W720-01,Quay720,2046-01-15,2046-01-31,40\n"
         )
         _status, _h, body = self.c.post(
             "/import/hours",

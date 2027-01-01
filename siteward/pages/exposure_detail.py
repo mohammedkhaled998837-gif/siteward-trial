@@ -14,6 +14,7 @@ from .app_helpers import withdraw_restore_form
 from .common import Connection, Fields, Files, Response, Row, esc
 from .exposure_detail_actions import ExposureDetailActionsMixin
 from .exposure_io import _percent, _status
+from .shared_checks import action_conversion_check
 
 
 def _number(text: str) -> Decimal | None:
@@ -203,50 +204,19 @@ class ExposureDetailMixin(ExposureDetailActionsMixin):
                 "an exceedance cannot be due before the sample that "
                 "found it, so nothing was converted."
             )
-        if self.valid_date(due):
-            # Same site-life rule as creating the action by hand
-            # or converting a hazard report: an action due after
-            # the site closed would stand open at a closed site,
-            # never faced at closure. Due on the closure day
-            # itself stands.
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (row["site_id"],)
-            ).fetchone()
-            problem = self.lifecycle_error(site, due, "corrective action")
-            if problem:
-                errors.append(problem)
-        duplicate_action = None
-        if title and owner and self.valid_date(due):
-            # Converting into an identical open action (same title,
-            # site, owner and due date) would count the same work
-            # twice, exactly as creating it by hand would; the same
-            # separate-work tick and reason are required here.
-            duplicate_action = self.find_duplicate_action(
-                conn, title, owner, row["site_id"], due
-            )
-            if duplicate_action is not None:
-                confirm = f.get("confirm_duplicate_action", "")
-                if confirm not in ("", "1"):
-                    errors.append(
-                        "The separate-work confirmation box was sent as "
-                        f"'{confirm}'; only a ticked box confirms the "
-                        "action is genuinely separate work. Nothing was "
-                        "saved."
-                    )
-                elif confirm != "1":
-                    errors.append(
-                        "An identical open action already exists "
-                        f"(action #{duplicate_action['id']}: same "
-                        "title, site, owner and due date). Nothing "
-                        "was saved. If this is genuinely separate "
-                        "work, tick the confirmation and write why."
-                    )
-                elif not f.get("duplicate_action_reason", "").strip():
-                    errors.append(
-                        "A reason is required to convert an exceedance "
-                        "into a second identical action: write why it "
-                        "is separate work."
-                    )
+        duplicate_action, conv_errors = action_conversion_check(
+            self.lifecycle_error,
+            self.find_duplicate_action,
+            conn,
+            row["site_id"],
+            title,
+            owner,
+            due,
+            f,
+            "an exceedance",
+            due_valid=self.valid_date(due),
+        )
+        errors += conv_errors
         if errors:
             return self._exposure_refusal(row, errors)
         cur = conn.execute(

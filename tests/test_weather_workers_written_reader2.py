@@ -13,6 +13,9 @@ Hand calculation first (today 2027-01-11): each stop runs
   nine-digit count the page has always accepted) are not a
   usable worker count: each is refused naming workers_affected,
   and no record is saved for any of them.
+Each stop names different work stopped, so the identical-stop
+refusal (same site, condition, work and stopped time, c5cdea3a)
+does not merge them; the totals above are unchanged.
 """
 
 import os
@@ -72,7 +75,7 @@ class WeatherWorkersWrittenReader2Tests(unittest.TestCase):
                 "threshold_value": "45",
                 "comparison": "at_or_above",
                 "threshold_basis": "Site weather plan section 3",
-                "work_stopped": "Tower crane and roof work",
+                "work_stopped": f"Tower crane and roof work ({stop_id})",
                 "stopped_at": "2027-01-06 10:00",
                 "resumed_at": "2027-01-06 11:30",
                 "workers_affected": workers,

@@ -66,7 +66,7 @@ class PermitExtendedWd2394Tests(unittest.TestCase):
                     "permit_id": permit_id,
                     "type": "lifting",
                     "site": "Alpha Yard2394",
-                    "location": "Bay 2394",
+                    "location": f"Bay 2394 {permit_id}",
                     "company_id": "Steel2394",
                     "issued_by": "Lead2394",
                     "starts_at": "2027-01-10T08:00",

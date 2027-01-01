@@ -9,6 +9,7 @@ card EC-2430 verified 2027-01-10, interval 90 days, review due
 """
 
 import os
+import sqlite3
 import tempfile
 import unittest
 from datetime import date
@@ -57,6 +58,22 @@ class EmergencyCardMissingWd2430Tests(unittest.TestCase):
                 "verified_by": "Nadia2430",
                 "review_interval_days": "90",
                 "notes": "",
+            },
+        )
+        conn = sqlite3.connect(self.db)
+        pk = conn.execute(
+            "SELECT id FROM emergency_cards WHERE card_id=?", (card_id,)
+        ).fetchone()[0]
+        conn.close()
+        self.post_ok(
+            f"/emergency-card/{pk}",
+            {
+                "form": "add_contact",
+                "contact_id": f"CT-{card_id}",
+                "person_name": f"Person {card_id}",
+                "role": "warden2430",
+                "phone": "0100-2430",
+                "duty_note": "",
             },
         )
 

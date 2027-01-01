@@ -7,12 +7,11 @@ attendant Cara16000, supervisor Dan16000, entered 09:00, rescue
 "Rescue team16000, radio channel 3", oxygen 20.9 at_least 19.5
 tested Eve16000 08:55. Exit 10:30: inside 0, closed 1.
 Resubmitting the identical entry as CE-16000B must be refused
-naming CE-16000, closed stays 1. A different entry (entered
-11:00, readings 10:55) is accepted; after its exit 12:00
-closed 2. After withdrawing CE-16000 "entered twice16000",
-re-recording the identical entry is accepted because a
-withdrawn entry does not block; after its exit closed 2 again,
-withdrawn 1.
+naming CE-16000, closed stays 1. After withdrawing CE-16000
+"entered twice16000", re-recording the identical entry is
+accepted because a withdrawn entry does not block; after its
+exit closed 1, withdrawn 1. A different entry (entered 11:00,
+readings 10:55) is accepted; after its exit 12:00 closed 2.
 """
 
 import os
@@ -99,7 +98,7 @@ class ConfinedDuplicateWd16000Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:
@@ -145,6 +144,24 @@ class ConfinedDuplicateWd16000Tests(unittest.TestCase):
             [(1,)],
         )
 
+        # Withdraw and re-record the identical entry before the
+        # later CE-16000C exists: a backdated entry overlapping
+        # a later closed entry for the same entrants is refused
+        # (2fd484f7).
+        self.post_ok(
+            f"/confined-entries/{pk}",
+            {"form": "withdraw", "reason": "entered twice16000"},
+        )
+        self.post_ok("/confined-entries", self.entry(entry_id="CE-16000D"))
+        pk_d = self.sql("SELECT id FROM confined_entries WHERE entry_id='CE-16000D'")[
+            0
+        ][0]
+        self.post_ok(
+            f"/confined-entries/{pk_d}",
+            {"form": "exit", "exited_at": "2027-01-11 10:30", "actor": "Cara16000"},
+        )
+        self.assertIn("closed entries: 1", self.get_ok("/confined-entries"))
+
         self.post_ok(
             "/confined-entries",
             self.entry(
@@ -162,19 +179,6 @@ class ConfinedDuplicateWd16000Tests(unittest.TestCase):
         )
         self.assertIn("closed entries: 2", self.get_ok("/confined-entries"))
 
-        self.post_ok(
-            f"/confined-entries/{pk}",
-            {"form": "withdraw", "reason": "entered twice16000"},
-        )
-        self.post_ok("/confined-entries", self.entry(entry_id="CE-16000D"))
-        pk_d = self.sql("SELECT id FROM confined_entries WHERE entry_id='CE-16000D'")[
-            0
-        ][0]
-        self.post_ok(
-            f"/confined-entries/{pk_d}",
-            {"form": "exit", "exited_at": "2027-01-11 10:30", "actor": "Cara16000"},
-        )
-        self.assertIn("closed entries: 2", self.get_ok("/confined-entries"))
         self.assertEqual(
             self.sql("SELECT COUNT(*) FROM confined_entries WHERE withdrawn"),
             [(1,)],

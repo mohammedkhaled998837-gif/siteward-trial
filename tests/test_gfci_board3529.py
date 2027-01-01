@@ -54,7 +54,7 @@ SITE = {
     "ein_number": "123456789",
     "size_code": "21",
     "establishment_type": "1",
-    "opened_date": "2026-11-02",
+    "opened_date": "2026-08-02",
     "expected_duration": "one_year_or_longer",
     "log_arrangement": "own_log",
     "is_establishment": "1",
@@ -66,7 +66,7 @@ class GfciBoard3529Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 3, 5)))
         for name in ("Site A3529", "Site B3529", "Site C3529", "=D3529"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
             self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
@@ -80,8 +80,10 @@ class GfciBoard3529Tests(unittest.TestCase):
         self.item("GF-D1", 4, "gfci", "no", "2027-01-05", "3")
         self.record_test("GF-A1", "2026-11-10", "gfci_trip", "pass", "")
         self.record_test("GF-A2", "2026-10-15", "continuity", "pass", "")
+        self.record_test("GF-A2", "2026-10-15", "correct_attachment", "pass", "")
         self.record_test("GF-A3", "2027-01-20", "continuity", "fail", "open ground3529")
         self.record_test("GF-B1", "2026-09-10", "continuity", "pass", "")
+        self.record_test("GF-B1", "2026-09-10", "correct_attachment", "pass", "")
         self.record_test("GF-B1", "2027-02-20", "continuity", "pass", "")
         for item_id in ("GF-A5", "GF-D1"):
             self.post_ok(

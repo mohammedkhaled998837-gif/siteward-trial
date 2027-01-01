@@ -52,7 +52,8 @@ class AirTesterBoard3953Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        # Today is CE-3953D entry day: a future entry is refused (545d7a46).
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 12)))
         self.post_ok(
             "/settings",
             {"company_name": "Board3953 Co", "import_date_format": "DMY"},
@@ -80,6 +81,8 @@ class AirTesterBoard3953Tests(unittest.TestCase):
             "date_of_birth,sex,employment_type,day_to_day_supervised\n"
             "Ann3953,Ann3953,Fitter,Tank Farm3953,2026-01-05,"
             "2000-01-01,F,employee,yes\n"
+            "Ben3953,Ben3953,Fitter,Tank Farm3953,2026-01-05,"
+            "2000-01-01,M,employee,yes\n"
         )
         _status, _h, body = self.c.post(
             "/import/roster",
@@ -89,7 +92,7 @@ class AirTesterBoard3953Tests(unittest.TestCase):
         confirm = re.search(r"/import/confirm/(\d+)", body)
         if confirm:
             self.post_ok(f"/import/confirm/{confirm.group(1)}", {})
-        self.assertEqual(self.sql("SELECT COUNT(*) FROM workers"), [(1,)])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM workers"), [(2,)])
         self.post_ok("/companies", {"name": "OWN", "kind": "subcontractor"})
         for day in ("01", "02", "03", "05", "12"):
             self.post_ok(
@@ -103,7 +106,7 @@ class AirTesterBoard3953Tests(unittest.TestCase):
                     "issued_by": "Dan3953",
                     "starts_at": f"2027-02-{day}T08:00",
                     "ends_at": f"2027-02-{day}T16:00",
-                    "workers": "Ann3953",
+                    "workers": "Ann3953;Ben3953",
                     "controls": "attendant Cara3953; rescue team on call",
                     "work_ended_at": "",
                 },
@@ -114,12 +117,10 @@ class AirTesterBoard3953Tests(unittest.TestCase):
             "oxygen,20.9,at_least,19.5,%,=Mona3953 <x>,2027-02-01 08:55\n"
             "H2S3953,5,at_most,10,ppm,=Mona3953 <x>,2027-02-01 08:56",
         )
-        self.entry(
-            "CE-3953B",
-            "03",
-            "oxygen,20.5,at_least,19.5,%,Omar3953,2027-02-03 08:55\n"
-            "CO3953,20,at_most,35,ppm,Omar3953,2027-02-03 08:56",
-        )
+        # Recorded in entry-date order: a backdated entry typed
+        # after a later closed entry for the same entrant is
+        # refused (2fd484f7), so CE-3953C (02-02) is logged and
+        # withdrawn before CE-3953B (02-03).
         self.entry(
             "CE-3953C", "02", "CO3953,10,at_most,35,ppm,Sara3953,2027-02-02 08:55"
         )
@@ -127,6 +128,12 @@ class AirTesterBoard3953Tests(unittest.TestCase):
         self.post_ok(
             f"/confined-entries/{pk}",
             {"form": "withdraw", "reason": "logged twice3953"},
+        )
+        self.entry(
+            "CE-3953B",
+            "03",
+            "oxygen,20.5,at_least,19.5,%,Omar3953,2027-02-03 08:55\n"
+            "CO3953,20,at_most,35,ppm,Omar3953,2027-02-03 08:56",
         )
         self.entry(
             "CE-3953D", "12", "oxygen,21,at_least,19.5,%,Sara3953,2027-02-12 08:55"
@@ -143,7 +150,7 @@ class AirTesterBoard3953Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:
@@ -151,14 +158,16 @@ class AirTesterBoard3953Tests(unittest.TestCase):
         self.assertTrue(status.startswith("200"), (path, status, body[-400:]))
         return str(body)
 
-    def entry(self, entry_id: str, day: str, readings: str) -> None:
+    def entry(
+        self, entry_id: str, day: str, readings: str, entrants: str = "Ann3953"
+    ) -> None:
         self.post_ok(
             "/confined-entries",
             {
                 "entry_id": entry_id,
                 "permit_id": f"CS-3953-{day}",
                 "space": "Tank 43953",
-                "entrants": "Ann3953",
+                "entrants": entrants,
                 "attendant": "Cara3953",
                 "entry_supervisor": "Dan3953",
                 "entered_at": f"2027-02-{day} 09:00",
@@ -224,7 +233,10 @@ class AirTesterBoard3953Tests(unittest.TestCase):
         refused = self.get_ok("/air-tester-board.csv")
         self.assertIn("asof is empty", refused)
         self.entry(
-            "CE-3953E", "05", "oxygen,20.1,at_least,19.5,%,Sara3953,2027-02-05 08:55"
+            "CE-3953E",
+            "05",
+            "oxygen,20.1,at_least,19.5,%,Sara3953,2027-02-05 08:55",
+            entrants="Ben3953",
         )
         moved = self.get_ok(f"/air-tester-board?asof={ASOF}")
         self.assertIn("live readings: 5", moved)

@@ -38,7 +38,8 @@ class ExcavationBoard3212Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 3, 10)))
+        self.today = date(2027, 3, 10)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
         self.post_ok(
             "/sites",
             {
@@ -141,11 +142,13 @@ class ExcavationBoard3212Tests(unittest.TestCase):
             system_detail="benched",
             opened_date="2027-03-05",
         )
+        self.today = date(2027, 3, 13)
         self.add(
             excavation_id="EX-E",
             location="Future trench",
             opened_date="2027-03-12",
         )
+        self.today = date(2027, 3, 10)
         self.add(
             excavation_id="EX-F",
             location="Old trench",

@@ -151,7 +151,7 @@ class FireWatchCheckerBoard3940Tests(unittest.TestCase):
             "/fire-watch",
             {
                 "permit_id": permit_id,
-                "watcher": "Watcher3940",
+                "watcher": f"Watcher3940 {permit_id}",
                 "work_ended_at": f"{day} 09:00",
                 "watch_minutes": "45",
             },

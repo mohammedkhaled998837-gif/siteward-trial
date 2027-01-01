@@ -65,7 +65,7 @@ class CranePlannedTodayWd2433Tests(unittest.TestCase):
         )
         conn.close()
         self.lift("CR-2433", "2027-01-11")
-        self.lift("CR-2434", "2027-01-12")
+        self.lift("CR-2434", "2027-01-12", crane="TC-2")
         self.lift("CR-2435", "2027-01-10")
 
     def tearDown(self) -> None:
@@ -73,7 +73,7 @@ class CranePlannedTodayWd2433Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-600:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-600:]))
         return str(body)
 
     def get_ok(self, path: str, client: Client | None = None) -> str:
@@ -81,13 +81,13 @@ class CranePlannedTodayWd2433Tests(unittest.TestCase):
         self.assertTrue(status.startswith("200"), (path, status, body[-600:]))
         return str(body)
 
-    def lift(self, plan_id: str, planned_date: str) -> None:
+    def lift(self, plan_id: str, planned_date: str, crane: str = "TC-1") -> None:
         status, _h, body = self.c.post(
             "/lifts",
             {
                 "plan_id": plan_id,
                 "site_id": self.site_id,
-                "crane": "TC-1",
+                "crane": crane,
                 "load_description": "steel bundle",
                 "load_weight": "10",
                 "weight_unit": "t",

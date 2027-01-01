@@ -3,7 +3,7 @@ by job; ScaffoldsActionsMixin inherits this."""
 
 from ..importing_common import identity_key
 from .common import Connection, Fields, PageMixin, Response, Row, recorded_site
-from .scaffolds_helpers import scaffold_future_error
+from .scaffolds_helpers import scaffold_future_error, scaffold_site_life_errors
 
 
 class ScaffoldsCorrectMixin(PageMixin):
@@ -231,25 +231,9 @@ class ScaffoldsCorrectMixin(PageMixin):
                     f"{site['name']}; site unchanged, nothing was changed."
                 )
             else:
-                problem = self.lifecycle_error(
-                    site, str(scaffold["erected_date"]), "scaffold"
+                errors += scaffold_site_life_errors(
+                    self.lifecycle_error, conn, site, scaffold
                 )
-                if problem:
-                    errors.append(problem)
-                for inspection in conn.execute(
-                    "SELECT inspected_date FROM scaffold_inspections "
-                    "WHERE scaffold_pk=? AND withdrawn=0 "
-                    "ORDER BY inspected_date",
-                    (scaffold["id"],),
-                ):
-                    problem = self.lifecycle_error(
-                        site,
-                        str(inspection["inspected_date"]),
-                        "scaffold inspection",
-                    )
-                    if problem:
-                        errors.append(problem)
-                        break
                 if not errors:
                     duplicate = self._scaffold_row_duplicate_error(
                         conn, scaffold, site_id=int(site["id"])

@@ -47,7 +47,8 @@ class ReviserBoard3992Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.today = date(2027, 2, 10)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
         for name in ("Site A3992", "Site B3992"):
             self.post_ok("/sites", {"name": name, **SITE})
         self.post_ok(
@@ -75,14 +76,20 @@ class ReviserBoard3992Tests(unittest.TestCase):
         self.d = self.revised("JHA-D3992", 1, "Karim3992", "2027-02-08")
         self.e = self.revised("JHA-E3992", 1, "Karim3992", "2027-02-09")
         self.sign_again(self.e, "2027-02-10", "2027-02-10")
+        # Record Sara on her own day: a review/sign/revise dated
+        # after today is refused, so she cannot be entered on
+        # 2027-02-10; the board is still read as of 2027-02-10.
+        self.today = date(2027, 2, 20)
         self.f = self.revised("JHA-F3992", 2, "Sara3992", "2027-02-20")
+        self.today = date(2027, 2, 10)
 
     def tearDown(self) -> None:
         os.unlink(self.db)
 
     def post_ok(self, path: str, fields: dict[str, str]) -> None:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[:400]))
+        # A save redirects; 200 is the refusal page, not success.
+        self.assertTrue(status.startswith("303"), (path, status, body[:400]))
 
     def revised(self, jha_id: str, site_id: int, by: str, when: str) -> int:
         self.post_ok(

@@ -212,7 +212,7 @@ class Week1629Part6Stage:
         self.assertEqual(self.sql("SELECT COUNT(*) FROM actions"), [(7,)])
 
         # Same week, electrical board: EB-1629 panel interval 30
-        # days in service 2027-01-01, pass 2027-01-10, so next
+        # days in service 2027-01-04 (site opened), pass 2027-01-10, so next
         # due 2027-02-09 and today it is current; live 1,
         # current 1, share 100.00%; actions stay 7.
         self.post_ok(
@@ -225,7 +225,7 @@ class Week1629Part6Stage:
                 "interval_days": "30",
                 "interval_basis": "week electrical plan1629",
                 "decided_by": "Week Manager1629",
-                "in_service_date": "2027-01-01",
+                "in_service_date": "2027-01-04",
                 "notes": "",
             },
         )
@@ -276,7 +276,7 @@ class Week1629Part6Stage:
         self.assertIn("still-on-site share: 0.00%", body)
 
         # Same week, tool board: TB-1629 angle grinder interval
-        # 30 days in service 2027-01-01, pass 2027-01-10 guard
+        # 30 days in service 2027-01-04 (site opened), pass 2027-01-10 guard
         # present, so next due 2027-02-09 and today it is
         # current; live 1, current 1, share 100.00%; actions
         # stay 7.
@@ -292,7 +292,7 @@ class Week1629Part6Stage:
                 "interval_days": "30",
                 "interval_basis": "week tool plan1629",
                 "decided_by": "Week Manager1629",
-                "in_service_date": "2027-01-01",
+                "in_service_date": "2027-01-04",
                 "notes": "",
             },
         )

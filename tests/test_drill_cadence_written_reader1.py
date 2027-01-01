@@ -44,7 +44,7 @@ class DrillCadenceWrittenTests(unittest.TestCase):
                 "is_establishment": "1",
             },
         )
-        self.assertTrue(status.startswith(("200", "303")), (status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (status, body[-400:]))
 
     def tearDown(self) -> None:
         os.unlink(self.db)
@@ -55,6 +55,7 @@ class DrillCadenceWrittenTests(unittest.TestCase):
         cadence: str,
         expected: str = "42",
         accounted: str = "40",
+        scenario: str = "Workshop fire",
     ) -> tuple[str, str]:
         status, _h, body = self.c.post(
             "/drills",
@@ -64,7 +65,7 @@ class DrillCadenceWrittenTests(unittest.TestCase):
                 "drill_date": "2027-01-06",
                 "kind": "fire",
                 "conducted_by": "Mona",
-                "scenario": "Workshop fire",
+                "scenario": scenario,
                 "assembly_point": "Gate B",
                 "evacuation_seconds": "240",
                 "expected_headcount": expected,
@@ -93,7 +94,9 @@ class DrillCadenceWrittenTests(unittest.TestCase):
         status, body = self.post_drill("DR-HUGE", "9" * 5000)
         self.assertIn("past any date that can be shown", body)
         self.assertFalse(status.startswith("500"), status)
-        status, body = self.post_drill("DR-COUNT-PAD", "30", expected="0" * 5000 + "42")
+        status, body = self.post_drill(
+            "DR-COUNT-PAD", "30", expected="0" * 5000 + "42", scenario="Yard fire"
+        )
         self.assertTrue(status.startswith("303"), (status, body[-400:]))
         status, body = self.post_drill("DR-COUNT-SUPER", "30", accounted="²")
         self.assertIn("accounted_headcount", body)

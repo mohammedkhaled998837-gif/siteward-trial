@@ -171,7 +171,9 @@ class CaseSiteCorrectedWd2390Tests(unittest.TestCase):
         alpha_now = self.january(alpha)
         self.assertIn("8000", alpha_now)
         self.assertIn("0.00", alpha_now)
-        self.assertNotIn("25.00", alpha_now)
+        # Current Alpha TRIR is 0.00; 25.00 stands only in the
+        # issued-difference line naming both numbers.
+        self.assertIn("25.00 issued, 0.00 now", alpha_now)
         beta_now = self.january(beta)
         self.assertIn("4000", beta_now)
         self.assertIn("50.00", beta_now)

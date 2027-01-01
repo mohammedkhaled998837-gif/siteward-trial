@@ -17,6 +17,7 @@ from .common import (
 from .drills_correct import DRILL_KINDS
 from .drills_csv import csv_cell, missing, next_due
 from .drills_muster import DrillsMusterMixin
+from .shared_checks import action_conversion_check
 
 __all__ = ["DRILL_KINDS", "DrillsActionsMixin", "csv_cell", "missing", "next_due"]
 
@@ -263,50 +264,19 @@ class DrillsActionsMixin(DrillsMusterMixin):
         problem = self._due_before_drill_error(d, due)
         if problem:
             errors.append(problem)
-        if self.valid_date(due):
-            # Same site-life rule as creating the action by hand
-            # or converting a hazard report: an action due after
-            # the site closed would stand open at a closed site,
-            # never faced at closure. Due on the closure day
-            # itself stands.
-            site = conn.execute(
-                "SELECT * FROM sites WHERE id=?", (d["site_id"],)
-            ).fetchone()
-            problem = self.lifecycle_error(site, due, "corrective action")
-            if problem:
-                errors.append(problem)
-        duplicate_action = None
-        if title and owner and self.valid_date(due):
-            # Converting into an identical open action (same title,
-            # site, owner and due date) would count the same work
-            # twice, exactly as creating it by hand would; the same
-            # separate-work tick and reason are required here.
-            duplicate_action = self.find_duplicate_action(
-                conn, title, owner, d["site_id"], due
-            )
-            if duplicate_action is not None:
-                confirm = f.get("confirm_duplicate_action", "")
-                if confirm not in ("", "1"):
-                    errors.append(
-                        "The separate-work confirmation box was sent as "
-                        f"'{confirm}'; only a ticked box confirms the "
-                        "action is genuinely separate work. Nothing was "
-                        "saved."
-                    )
-                elif confirm != "1":
-                    errors.append(
-                        "An identical open action already exists "
-                        f"(action #{duplicate_action['id']}: same "
-                        "title, site, owner and due date). Nothing "
-                        "was saved. If this is genuinely separate "
-                        "work, tick the confirmation and write why."
-                    )
-                elif not f.get("duplicate_action_reason", "").strip():
-                    errors.append(
-                        "A reason is required to convert a finding "
-                        "into a second identical action: write why it "
-                        "is separate work."
-                    )
+        duplicate_action, conv_errors = action_conversion_check(
+            self.lifecycle_error,
+            self.find_duplicate_action,
+            conn,
+            d["site_id"],
+            title,
+            owner,
+            due,
+            f,
+            "a finding",
+            due_valid=self.valid_date(due),
+        )
+        errors += conv_errors
         if errors or finding is None:
             return self._drill_refusal(d, errors)
         cur = conn.execute(

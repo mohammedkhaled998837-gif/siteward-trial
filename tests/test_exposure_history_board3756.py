@@ -39,7 +39,8 @@ class ExposureHistoryBoard3756Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 3)))
+        self.today = date(2027, 2, 3)
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: self.today))
         self.post_ok("/sites", {"name": "Site A3756", **SITE})
         self.add("=EX3756", "62", "50")
         self.add("EX2-3756", "88", "90", agent="Noise", unit="dBA")
@@ -109,6 +110,7 @@ class ExposureHistoryBoard3756Tests(unittest.TestCase):
         )
 
     def event(self, sample_id, form, when, actor="Pat3756", **extra):
+        self.today = max(self.today, date.fromisoformat(when))
         fields = {
             "form": form,
             "reason": f"{form} reason3756",

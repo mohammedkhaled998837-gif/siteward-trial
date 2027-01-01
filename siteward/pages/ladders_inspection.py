@@ -10,10 +10,14 @@ from ..importing_common import identity_key
 from .common import Connection, Fields, Files, PageMixin, Response, Row
 from .equipment_common import (
     LADDER_FAIL_NOTES_ERROR,
-    corrected_inspection_date,
-    corrected_inspection_result_notes,
-    duplicate_inspection_error,
     equipment_site,
+    ladder_blank_fail_error,
+    void_reveals_blank_ladder_fail_error,
+)
+from .inspection_shared import (
+    apply_inspection_correction,
+    corrected_inspection_values,
+    duplicate_inspection_errors,
 )
 
 
@@ -58,24 +62,10 @@ class LaddersInspectionMixin(PageMixin):
                 f"{row['item_code']} is not a ladder; correct its "
                 "inspections on the Equipment page, nothing changed here."
             )
-        elif row["void_reason"]:
-            errors.append(
-                "That inspection is void; restore it before correcting "
-                "the inspector, nothing changed."
-            )
-        when, date_errors = corrected_inspection_date(
-            f,
-            str(row["inspection_date"]) if row is not None else "",
-            self.today_fn(),
+        when, result, notes, value_errors = corrected_inspection_values(
+            f, row, self.today_fn(), LADDER_FAIL_NOTES_ERROR
         )
-        errors += date_errors
-        result, notes, result_errors = corrected_inspection_result_notes(
-            f,
-            str(row["result"]) if row is not None else "",
-            str(row["notes"] or "") if row is not None else "",
-            fail_notes_error=LADDER_FAIL_NOTES_ERROR,
-        )
-        errors += result_errors
+        errors += value_errors
         same_inspector = row is not None and identity_key(inspector) == identity_key(
             str(row["inspector"])
         )
@@ -112,47 +102,17 @@ class LaddersInspectionMixin(PageMixin):
                 )
                 if problem:
                     errors.append(problem)
-                duplicate = duplicate_inspection_error(
-                    conn,
-                    item,
-                    when,
-                    inspector,
-                    result,
-                    notes,
-                    exclude_id=row["id"],
+                errors += duplicate_inspection_errors(
+                    conn, item, when, inspector, result, notes, row["id"]
                 )
-                if duplicate:
-                    errors.append(duplicate)
         if not reason:
             errors.append("A written reason is required; nothing changed.")
         if errors:
             return self._ladder_refuse(errors)
         assert row is not None and when is not None
-        changes = []
-        if not same_inspector:
-            changes.append(f"inspector {row['inspector']} -> {inspector}")
-        if not same_date:
-            changes.append(
-                f"inspection_date {row['inspection_date']} -> {when.isoformat()}"
-            )
-        if not same_result:
-            changes.append(f"result {row['result']} -> {result}")
-        if not same_notes:
-            changes.append(f"notes {row['notes'] or ''} -> {notes}")
-        note = "; ".join(changes) + f": {reason}"
-        conn.execute(
-            "UPDATE equipment_inspections SET inspector=?, inspection_date=?, "
-            "result=?, notes=?, "
-            "correction_note=CASE WHEN correction_note='' THEN ? "
-            "ELSE correction_note || '; ' || ? END WHERE id=?",
-            (inspector, when.isoformat(), result, notes, note, note, row["id"]),
-        )
-        store.audit(
-            conn,
-            "equipment",
-            row["item_code"],
-            "inspection inspector corrected",
-            note,
+        same = (same_inspector, same_date, same_result, same_notes)
+        apply_inspection_correction(
+            conn, row, inspector, when, result, notes, reason, same, None
         )
         return self.redirect("/ladders")
 
@@ -199,6 +159,12 @@ class LaddersInspectionMixin(PageMixin):
             )
         elif void and row["void_reason"]:
             errors.append(f"That inspection is already void: {row['void_reason']}.")
+        elif void:
+            problem = void_reveals_blank_ladder_fail_error(
+                conn, row["item_id"], row["item_code"], row["item_kind"], row["id"]
+            )
+            if problem:
+                errors.append(problem)
         elif not void and not row["void_reason"]:
             errors.append("That inspection is not void; nothing changed.")
         elif not void and row["item_retired_reason"]:
@@ -213,6 +179,11 @@ class LaddersInspectionMixin(PageMixin):
                 "stands on a retired ladder. Nothing was saved."
             )
         elif not void:
+            blank_fail = ladder_blank_fail_error(
+                row["item_kind"], row["result"], row["notes"]
+            )
+            if blank_fail:
+                errors.append(blank_fail)
             problem = self.lifecycle_error(
                 _ladder_site(conn, str(row["item_site"])),
                 str(row["inspection_date"]),
@@ -227,17 +198,15 @@ class LaddersInspectionMixin(PageMixin):
                 # The identical inspection re-recorded while this one
                 # was void already stands; restoring beside it would
                 # count one check twice, as recording it again would.
-                duplicate = duplicate_inspection_error(
+                errors += duplicate_inspection_errors(
                     conn,
                     item,
                     date.fromisoformat(str(row["inspection_date"])),
                     str(row["inspector"]),
                     str(row["result"]),
                     str(row["notes"] or ""),
-                    exclude_id=row["id"],
+                    row["id"],
                 )
-                if duplicate:
-                    errors.append(duplicate)
         if not reason:
             errors.append("A written reason is required; the record stays visible.")
         if errors:

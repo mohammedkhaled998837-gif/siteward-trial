@@ -72,7 +72,7 @@ class FireWatchCheckSiteLifeWatchdog1050S20Tests(unittest.TestCase):
                 "company_id": "Steel1050S20",
                 "issued_by": "Lead1050S20",
                 "starts_at": "2027-01-07T08:00",
-                "ends_at": "2027-01-10T16:00",
+                "ends_at": "2027-01-07T16:00",
                 "workers": "E1050S20",
                 "controls": "fire watch named1050S20",
                 "work_ended_at": "",

@@ -387,9 +387,9 @@ class IncidentSaveMixin(
             )
         dated("Date of death", death_date, "after")
         # A case is a recorded fact, not a plan: an incident,
-        # learned, death or 301-completed date past the
-        # future-date horizon the user chose in Settings (if any)
-        # is refused, every such date named at once.
+        # learned, death or 301-completed date after today is
+        # refused whether or not a future-date horizon is chosen
+        # in Settings, every such date named at once.
         for field, value, tail in (
             (
                 "incident_date",
@@ -408,9 +408,9 @@ class IncidentSaveMixin(
                 "this 301 cannot already be completed",
             ),
         ):
-            problem = self._too_far_future(
-                field, value, store.future_horizon_days(conn), tail
-            )
+            problem = self.future_event_date_error(value, field)
+            if problem:
+                problem = f"{problem} ({tail}.)"
             if problem:
                 errors.append(problem)
         times, restricted = self._incident_times_choices(

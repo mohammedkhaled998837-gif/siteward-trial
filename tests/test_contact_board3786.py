@@ -46,7 +46,7 @@ class ContactBoard3786Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 15)))
         for name in ("Site A3786", "Site B3786", "Site C3786", "Site D3786"):
             self.post_ok("/sites", {"name": name, **SITE})
         self.card("EC-A3786", "1", "2027-01-20")
@@ -90,7 +90,7 @@ class ContactBoard3786Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> None:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
 
     def card(self, card_id: str, site_id: str, verified: str) -> None:
         self.post_ok(

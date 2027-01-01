@@ -35,6 +35,31 @@ class DrillMorningWd2356Tests(unittest.TestCase):
                     "is_establishment": "1",
                 },
             )
+        for pk, name in ((1, "Alpha"), (2, "Beta")):
+            self.post_ok(
+                "/emergency-card",
+                {
+                    "card_id": f"EC-{name}2356",
+                    "site_id": str(pk),
+                    "assembly_point": "Gate A",
+                    "reporting_means": "radio2356",
+                    "verified_date": "2027-01-10",
+                    "verified_by": "Nadia2356",
+                    "review_interval_days": "90",
+                    "notes": "",
+                },
+            )
+            self.post_ok(
+                f"/emergency-card/{pk}",
+                {
+                    "form": "add_contact",
+                    "contact_id": f"CT-{name}2356",
+                    "person_name": f"Person {name}2356",
+                    "role": "warden2356",
+                    "phone": "0100-2356",
+                    "duty_note": "",
+                },
+            )
 
     def client(self):
         return Client(SitewardApp(self.db, today_fn=lambda: date(2027, 1, 11)))

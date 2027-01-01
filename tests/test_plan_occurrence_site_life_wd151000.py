@@ -1,21 +1,29 @@
 """Plan occurrence completed outside its site's life is refused.
 
 Hand calculation first (today 2027-01-11): Alpha151000 opened
-2026-12-01, Beta151000 opened 2027-01-05. Each has a weekly
-Monday plan item active 2027-01-04 to 2027-01-31; January 2027
-Mondays are 4, 11, 18, 25, so generating 2027-01 makes 4
-occurrences per item, 8 in total. Completing Alpha151000's
-2027-01-04 occurrence on 2027-01-04 stands (completed 1).
-Close Alpha151000 2027-01-08 stands. Completing its
-2027-01-11 occurrence on 2027-01-11, after closure, is
-refused naming Alpha151000 and 2027-01-08; it stays open and
-completed stays 1. Completing Beta151000's 2027-01-04
-occurrence on 2027-01-04, before Beta151000 opened
-2027-01-05, is refused naming Beta151000 and 2027-01-05.
-Completing Beta151000's 2027-01-11 occurrence on 2027-01-11
-stands (completed 2). Closing Beta151000 at 2027-01-08 would
-strand that completion, so closure is refused naming the
-plan occurrence and 2027-01-11 and Beta151000 stays open.
+2026-12-01, Beta151000 opened 2027-01-05. Alpha151000 has a
+weekly Monday plan item and Beta151000 a weekly Tuesday one,
+both active 2027-01-04 to 2027-01-31; January 2027 Mondays
+are 4, 11, 18, 25 and Tuesdays 5, 12, 19, 26, so generating
+2027-01 makes 4 occurrences per item, 8 in total (generation
+clips due dates outside a site's life, so no occurrence is
+due before Beta151000 opened). Completing Beta151000's
+2027-01-05 occurrence on 2027-01-04, before Beta151000
+opened 2027-01-05, is refused naming Beta151000 and
+2027-01-05; completing it on 2027-01-05 stands (completed
+1). Alpha151000's later occurrences (2027-01-11, 18, 25)
+are cancelled as the site is closing, so closing
+Alpha151000 on 2027-01-08 stands (an open occurrence due
+after closure would block it); completing Alpha151000's
+still-open 2027-01-04 occurrence on 2027-01-11, after
+closure, is refused naming Alpha151000 and 2027-01-08; it
+stays open and completed stays 1. Completing Beta151000's
+2027-01-12 occurrence on 2027-01-11 stands (completed 2).
+Cancelling Beta151000's 2027-01-19 and 2027-01-26
+occurrences leaves the 2027-01-11 completion the record a
+2027-01-08 closure would strand, so closing Beta151000 at
+2027-01-08 is refused naming the plan occurrence and
+2027-01-11 and Beta151000 stays open.
 """
 
 import os
@@ -56,9 +64,9 @@ class PlanOccurrenceSiteLifeWd151000Tests(unittest.TestCase):
                     "is_establishment": "1",
                 },
             )
-        for site_id, title in (
-            ("1", "Weekly guardrail check151000"),
-            ("2", "Weekly scaffold check151000"),
+        for site_id, title, weekday in (
+            ("1", "Weekly guardrail check151000", "0"),
+            ("2", "Weekly scaffold check151000", "1"),
         ):
             self.post_ok(
                 "/plan/items",
@@ -69,7 +77,7 @@ class PlanOccurrenceSiteLifeWd151000Tests(unittest.TestCase):
                     "item_type": "general",
                     "basis": "owner",
                     "frequency_kind": "weekly",
-                    "weekday": "0",
+                    "weekday": weekday,
                     "interval_days": "",
                     "anchor_date": "",
                     "shifts_per_day": "1",
@@ -97,7 +105,7 @@ class PlanOccurrenceSiteLifeWd151000Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def refused(self, path: str, fields: dict[str, str], *needles: str) -> None:
@@ -124,46 +132,59 @@ class PlanOccurrenceSiteLifeWd151000Tests(unittest.TestCase):
         return {"completed_date": day, "completed_by": "Nadia151000"}
 
     def test_completion_outside_site_life_refused(self) -> None:
-        alpha_first = self.occurrence(1, "2027-01-04")
-        self.post_ok(
-            f"/plan/occurrences/{alpha_first}/complete",
-            self.complete(alpha_first, "2027-01-04"),
-        )
-        self.assertEqual(self.completed(), [(1,)])
-
-        self.post_ok(
-            "/sites/1/close",
-            {"closed_date": "2027-01-08", "closure_reason": "work finished151000"},
-        )
-        alpha_second = self.occurrence(1, "2027-01-11")
-        self.refused(
-            f"/plan/occurrences/{alpha_second}/complete",
-            self.complete(alpha_second, "2027-01-11"),
-            "Alpha151000",
-            "2027-01-08",
-        )
-        self.assertEqual(self.completed(), [(1,)])
-        self.assertEqual(
-            self.sql(f"SELECT status FROM plan_occurrences WHERE id={alpha_second}"),
-            [("open",)],
-        )
-
-        beta_first = self.occurrence(2, "2027-01-04")
+        beta_first = self.occurrence(2, "2027-01-05")
         self.refused(
             f"/plan/occurrences/{beta_first}/complete",
             self.complete(beta_first, "2027-01-04"),
             "Beta151000",
             "2027-01-05",
         )
+        self.assertEqual(self.completed(), [(0,)])
+        self.post_ok(
+            f"/plan/occurrences/{beta_first}/complete",
+            self.complete(beta_first, "2027-01-05"),
+        )
         self.assertEqual(self.completed(), [(1,)])
 
-        beta_second = self.occurrence(2, "2027-01-11")
+        for due in ("2027-01-11", "2027-01-18", "2027-01-25"):
+            occ = self.occurrence(1, due)
+            self.post_ok(
+                f"/plan/occurrences/{occ}/cancel",
+                {"reason": "site closing151000"},
+            )
+        self.post_ok(
+            "/sites/1/close",
+            {"closed_date": "2027-01-08", "closure_reason": "work finished151000"},
+        )
+        self.assertEqual(
+            self.sql("SELECT closed_date FROM sites WHERE id=1"),
+            [("2027-01-08",)],
+        )
+        alpha_first = self.occurrence(1, "2027-01-04")
+        self.refused(
+            f"/plan/occurrences/{alpha_first}/complete",
+            self.complete(alpha_first, "2027-01-11"),
+            "Alpha151000",
+            "2027-01-08",
+        )
+        self.assertEqual(self.completed(), [(1,)])
+        self.assertEqual(
+            self.sql(f"SELECT status FROM plan_occurrences WHERE id={alpha_first}"),
+            [("open",)],
+        )
+
+        beta_second = self.occurrence(2, "2027-01-12")
         self.post_ok(
             f"/plan/occurrences/{beta_second}/complete",
             self.complete(beta_second, "2027-01-11"),
         )
         self.assertEqual(self.completed(), [(2,)])
-
+        for due in ("2027-01-19", "2027-01-26"):
+            occ = self.occurrence(2, due)
+            self.post_ok(
+                f"/plan/occurrences/{occ}/cancel",
+                {"reason": "work finished151000"},
+            )
         self.refused(
             "/sites/2/close",
             {"closed_date": "2027-01-08", "closure_reason": "work finished151000"},

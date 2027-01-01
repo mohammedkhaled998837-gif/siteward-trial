@@ -2,7 +2,7 @@
 
 Hand calculation first (today 2027-01-11): Alpha0910K3 opened
 2026-12-01. Permit HW-0910K3 hot_work 2027-01-07T08:00 to
-2027-01-10T16:00. Mona0910K3's watch: work ended 2027-01-07
+2027-01-08T16:00. Mona0910K3's watch: work ended 2027-01-07
 15:00, 30 minutes, until 15:30, unsigned. The site closes
 2027-01-08. Signing off at 2027-01-09 10:00, one day after
 closure, must be refused naming Alpha0910K3 and 2027-01-08, and
@@ -66,7 +66,7 @@ class FireWatchSignoffSiteLifeWatchdog0910K3Tests(unittest.TestCase):
                 "company_id": "Steel0910K3",
                 "issued_by": "Lead0910K3",
                 "starts_at": "2027-01-07T08:00",
-                "ends_at": "2027-01-10T16:00",
+                "ends_at": "2027-01-08T16:00",
                 "workers": "E0910K3",
                 "controls": "fire watch named0910K3",
                 "work_ended_at": "",

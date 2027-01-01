@@ -50,12 +50,30 @@ class GateBoardRespelledWd45000Tests(unittest.TestCase):
             "2027-01-11 08:00",
             "2027-01-11 12:00",
         )
+        # Sign A out before the respelled re-entry: one person is
+        # not on site twice at once.
+        self.post_ok(
+            f"/visitors/{self.pk('G-45000A')}",
+            {
+                "form": "sign_out",
+                "departed_at": "2027-01-11 12:00",
+                "actor": "Gate45000",
+            },
+        )
         self.entry(
             "G-45000B",
             "ann  45000",
             "steel  45000",
             "2027-01-11 13:00",
             "2027-01-11 14:00",
+        )
+        self.post_ok(
+            f"/visitors/{self.pk('G-45000B')}",
+            {
+                "form": "sign_out",
+                "departed_at": "2027-01-11 14:00",
+                "actor": "Gate45000",
+            },
         )
         self.entry(
             "G-45000C",
@@ -64,14 +82,6 @@ class GateBoardRespelledWd45000Tests(unittest.TestCase):
             "2027-01-11 09:00",
             "2027-01-11 16:00",
         )
-        for entry_id, out in (
-            ("G-45000A", "2027-01-11 12:00"),
-            ("G-45000B", "2027-01-11 14:00"),
-        ):
-            self.post_ok(
-                f"/visitors/{self.pk(entry_id)}",
-                {"form": "sign_out", "departed_at": out, "actor": "Gate45000"},
-            )
 
     def tearDown(self) -> None:
         os.unlink(self.db)

@@ -10,8 +10,8 @@ and the board is read at a date the manager enters), as of
   2027-01-20, overdue 21 days, 2 steps; JHA-A2-3450 draft,
   prepared 2027-02-01, due 2027-03-01, in date, 1 step;
   JHA-A3-3450 withdrawn (due 2027-01-15) counted apart, never
-  overdue. Live 2, draft 1, reviewed 0, signed 1, withdrawn 1,
-  overdue review 1, steps 3, signed share 1/2 = 50.00%, oldest
+  overdue. Live 1, draft 1, reviewed 0, signed 1, withdrawn 1,
+  overdue review 1, steps 3, signed share 1/1 = 100.00%, oldest
   overdue JHA-A1-3450 at 21 days.
 - Site B3450: JHA-B1-3450 reviewed, prepared 2027-01-15, due
   2027-02-10, due today (not overdue), 3 steps. Live 1,
@@ -21,12 +21,19 @@ and the board is read at a date the manager enters), as of
   date, so it enters no live count; prepared after as-of 1 and
   the site has no live analysis then.
 Totals: sites 4, with live analysis 2, no live analysis 2,
-live analyses 3, draft 1, reviewed 1, signed 1, withdrawn 1,
+live analyses 2, draft 1, reviewed 1, signed 1, withdrawn 1,
 prepared after as-of 1, overdue review 1, due today 1, steps 6.
 CSV: header + 4 rows (one per site), asof in every row, the
 formula-leading site escaped.
 Signing JHA-B1-3450 on its screen moves the board: signed 2,
 reviewed 0, B's signed share 100.00%.
+Recalculated for the draft rule (17f47735, case 15: a draft
+enters no live count): A live is the signed analysis alone, so
+live analyses 2 not 3 and A's signed share 1/1 = 100.00% not
+1/2; draft still counted apart as 1. Today is pinned
+2027-02-16, after JHA-D1-3450's prepared date, because a
+prepared date after today is refused (f3d1e62a); the board is
+still read as of 2027-02-10.
 """
 
 import csv
@@ -61,10 +68,10 @@ class JhaBoard3450Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 16)))
         for name in ("Site A3450", "Site B3450", "Site C3450", "=D3450"):
             status, _h, body = self.c.post("/sites", {"name": name, **SITE})
-            self.assertTrue(status.startswith(("200", "303")), (status, body[-300:]))
+            self.assertTrue(status.startswith("303"), (status, body[-300:]))
         self.jha("JHA-A1-3450", "1", "2027-01-04", "2027-01-20", steps=2)
         self.act("JHA-A1-3450", "review", "2027-01-05")
         self.act("JHA-A1-3450", "sign", "2027-01-06")
@@ -145,7 +152,7 @@ class JhaBoard3450Tests(unittest.TestCase):
         self.assertIn("sites: 4", body)
         self.assertIn("with live analysis: 2", body)
         self.assertIn("no live analysis: 2", body)
-        self.assertIn("live analyses: 3", body)
+        self.assertIn("live analyses: 2", body)
         self.assertIn("draft: 1", body)
         self.assertIn("reviewed: 1", body)
         self.assertIn("signed: 1", body)
@@ -156,7 +163,7 @@ class JhaBoard3450Tests(unittest.TestCase):
         self.assertIn("steps: 6", body)
         self.assertIn("JHA-A1-3450", body)
         self.assertIn("overdue 21 days", body)
-        self.assertIn("50.00%", body)
+        self.assertIn("100.00%", body)
         self.assertIn("0.00%", body)
         self.assertIn("undefined", body)
         self.assertIn("Site C3450", body)
@@ -167,7 +174,7 @@ class JhaBoard3450Tests(unittest.TestCase):
         self.assertTrue(all(row[0] == ASOF for row in rows[1:]))
         flat = [cell for row in rows for cell in row]
         self.assertIn("'=D3450", flat)
-        self.assertIn("50.00%", flat)
+        self.assertIn("100.00%", flat)
         self.assertIn("undefined", flat)
 
         self.act("JHA-B1-3450", "sign", "2027-02-10")

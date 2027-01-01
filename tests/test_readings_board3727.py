@@ -1,6 +1,7 @@
 """Readings board: atmospheric readings per substance at a date.
 
-Hand calculation first (README, Confined-space entries: the
+Hand calculation first (today 2027-02-12, so the
+2027-02-12 entry has happened; README, Confined-space entries: the
 permit names atmospheric test results with tester names and
 times, 1926.1206; limits are entered per reading, the program
 holds none of its own and preselects none; a reading beyond its
@@ -14,7 +15,11 @@ Entries through the confined-entries screen:
   CO3727 20 at_most 35 ppm (margin 15).
 - CE-3727C 2027-02-02: CO3727 10 at_most 35 ppm, then the entry
   is withdrawn on its screen, so its reading is apart.
-- CE-3727D 2027-02-12: oxygen 21 at_least 19.5 %, after as-of.
+- CE-3727D 2027-02-12: oxygen 21 at_least 19.5 %, after as-of,
+  entrant Beth3727 (entries are logged in date order, and a
+  backdated entry for a person already recorded inside on a
+  later entry is refused, so the 2027-02-05 entry below for
+  Ann3727 is not the same person as this later one).
 
 Read as of 2027-02-10: substances 3, readings 4, entries
 covered 2, withdrawn-entry readings 1, tested after as-of 1.
@@ -51,7 +56,7 @@ class ReadingsBoard3727Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 12)))
         self.post_ok(
             "/settings",
             {"company_name": "Board3727 Co", "import_date_format": "DMY"},
@@ -114,13 +119,13 @@ class ReadingsBoard3727Tests(unittest.TestCase):
             "=H2S3727 <x>,5,at_most,10,ppm,Eve3727,2027-02-01 08:56",
         )
         self.entry(
+            "CE-3727C", "02", "CO3727,10,at_most,35,ppm,Eve3727,2027-02-02 08:55"
+        )
+        self.entry(
             "CE-3727B",
             "03",
             "oxygen,20.5,at_least,19.5,%,Eve3727,2027-02-03 08:55\n"
             "CO3727,20,at_most,35,ppm,Eve3727,2027-02-03 08:56",
-        )
-        self.entry(
-            "CE-3727C", "02", "CO3727,10,at_most,35,ppm,Eve3727,2027-02-02 08:55"
         )
         pk = self.sql("SELECT id FROM confined_entries WHERE entry_id='CE-3727C'")[0][0]
         self.post_ok(
@@ -128,7 +133,10 @@ class ReadingsBoard3727Tests(unittest.TestCase):
             {"form": "withdraw", "reason": "logged twice3727"},
         )
         self.entry(
-            "CE-3727D", "12", "oxygen,21,at_least,19.5,%,Eve3727,2027-02-12 08:55"
+            "CE-3727D",
+            "12",
+            "oxygen,21,at_least,19.5,%,Eve3727,2027-02-12 08:55",
+            entrant="Beth3727",
         )
 
     def tearDown(self) -> None:
@@ -142,7 +150,7 @@ class ReadingsBoard3727Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> str:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-400:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-400:]))
         return str(body)
 
     def get_ok(self, path: str) -> str:
@@ -150,14 +158,16 @@ class ReadingsBoard3727Tests(unittest.TestCase):
         self.assertTrue(status.startswith("200"), (path, status, body[-400:]))
         return str(body)
 
-    def entry(self, entry_id: str, day: str, readings: str) -> None:
+    def entry(
+        self, entry_id: str, day: str, readings: str, entrant: str = "Ann3727"
+    ) -> None:
         self.post_ok(
             "/confined-entries",
             {
                 "entry_id": entry_id,
                 "permit_id": f"CS-3727-{day}",
                 "space": "Tank 43727",
-                "entrants": "Ann3727",
+                "entrants": entrant,
                 "attendant": "Cara3727",
                 "entry_supervisor": "Dan3727",
                 "entered_at": f"2027-02-{day} 09:00",

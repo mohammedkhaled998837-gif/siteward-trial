@@ -48,7 +48,7 @@ class TrainingDateCorrectionTests(TrainingPermitsBase):
                     "training_date": "2029-06-15",
                     "reason": "after expiry2140",
                 },
-                "2029-06-14",
+                "after today",
             ),
             (
                 {

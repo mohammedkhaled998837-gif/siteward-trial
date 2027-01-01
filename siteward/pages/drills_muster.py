@@ -3,7 +3,7 @@ from drills_actions.py by job; DrillsActionsMixin inherits
 this, so the combined class is unchanged.
 """
 
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from ..importing_common import identity_key
 from .common import Connection, Fields, Response, Row
@@ -11,32 +11,6 @@ from .drills_correct import DrillsCorrectMixin
 
 
 class DrillsMusterMixin(DrillsCorrectMixin):
-    if TYPE_CHECKING:
-        # Provided by DrillsActionsMixin in the combined class.
-        def _drill_refusal(self, d: Row, errors: list[str]) -> Response: ...
-
-        def _identical_live_drill(
-            self,
-            conn: Connection,
-            *,
-            exclude_pk: object,
-            drill_id: str,
-            site_id: object,
-            drill_date: str,
-            kind: str,
-            conducted_by: str,
-            scenario: str,
-            assembly_point: str,
-            evacuation_seconds: int,
-            expected_headcount: int,
-            accounted_headcount: int,
-            cadence_days: int,
-            notes: str,
-        ) -> Row | None: ...
-
-        @staticmethod
-        def _identical_drill_error(other: Row) -> str: ...
-
     def _drill_withdraw(
         self, conn: Connection, d: Row, f: Fields, form: str
     ) -> Response:

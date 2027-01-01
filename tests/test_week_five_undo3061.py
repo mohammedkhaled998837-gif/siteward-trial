@@ -459,8 +459,9 @@ class WeekFiveUndo3061Tests(unittest.TestCase):
         body = self.get_ok("/chemicals")
         self.assertIn("Present: 1", body)
         self.assertIn("SDS missing: 0", body)
-        # Correcting a removed chemical is refused; nothing moves.
-        refused = self.post_refused(
+        # Correcting a removed chemical corrects it and it stays
+        # removed (49fa35ff); the save really happens.
+        self.post_ok(
             f"/chemicals/{paint}/correct",
             {
                 "product_identifier": "Paint-3061",
@@ -473,11 +474,11 @@ class WeekFiveUndo3061Tests(unittest.TestCase):
                 "reason": "Recount3061",
             },
         )
-        self.assertIn("removed", refused)
         self.assertEqual(
-            self.sql("SELECT quantity FROM chemicals WHERE id=?", (paint,)),
-            [("35",)],
+            self.sql("SELECT quantity, status FROM chemicals WHERE id=?", (paint,)),
+            [("30", "removed")],
         )
+        self.assertIn("Present: 1", self.get_ok("/chemicals"))
         self.post_ok(f"/chemicals/{paint}/restore", {})
         body = self.get_ok("/chemicals")
         self.assertIn("Present: 2", body)

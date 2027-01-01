@@ -180,7 +180,7 @@ class HoursMovedAfterIssueWd2396Tests(unittest.TestCase):
         alpha_now = self.january(alpha)
         self.assertIn("6000", alpha_now)
         self.assertIn("33.33", alpha_now)
-        self.assertNotIn("25.00", alpha_now)
+        self.assertIn("TRIR 25.00 issued, 33.33 now", alpha_now)
         beta_now = self.january(beta)
         self.assertIn("6000", beta_now)
         self.assertIn("0.00", beta_now)

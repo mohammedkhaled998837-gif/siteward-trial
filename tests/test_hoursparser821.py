@@ -148,6 +148,13 @@ class HoursEditPlainNumber821Tests(unittest.TestCase):
 
     def test_edit_plain_stored_canonical(self):
         for raw, stored in GOOD.items():
+            current = self.sql(
+                "SELECT hours FROM hours_entries WHERE id=?", (self.entry_id,)
+            )[0][0]
+            if current == stored:
+                # Same-value edit is refused as changing nothing;
+                # step aside first, then the written form stands.
+                self.c.post(f"/hours/{self.entry_id}/edit", {"hours": "39"})
             status, _h, body = self.c.post(
                 f"/hours/{self.entry_id}/edit", {"hours": raw}
             )

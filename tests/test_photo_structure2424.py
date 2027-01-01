@@ -53,7 +53,12 @@ class PhotoStructureTests(unittest.TestCase):
         conn.close()
         return obs, photos
 
-    def add(self, filename: str, data: bytes) -> tuple[str, str]:
+    def add(
+        self,
+        filename: str,
+        data: bytes,
+        description: str = "guardrail pin missing2424",
+    ) -> tuple[str, str]:
         status, _h, body = self.c.post(
             "/inspections/1",
             {
@@ -62,7 +67,7 @@ class PhotoStructureTests(unittest.TestCase):
                 "observer": "Insp2424",
                 "location": "Deck2424",
                 "severity": "high2424",
-                "description": "guardrail pin missing2424",
+                "description": description,
             },
             files={"photo": (filename, data)},
         )
@@ -83,7 +88,9 @@ class PhotoStructureTests(unittest.TestCase):
     def test_whole_png_and_jpeg_record(self) -> None:
         status, _b = self.add("real2424.png", PNG_1X1)
         self.assertTrue(status.startswith("303"), status)
-        status, _b = self.add("real2424.jpg", JPEG_WHOLE)
+        status, _b = self.add(
+            "real2424.jpg", JPEG_WHOLE, "guardrail pin missing2424 at gate"
+        )
         self.assertTrue(status.startswith("303"), status)
         self.assertEqual(self.counts(), (2, 2))
         conn = sqlite3.connect(self.db)

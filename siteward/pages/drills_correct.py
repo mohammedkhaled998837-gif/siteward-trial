@@ -70,6 +70,11 @@ class DrillsCorrectMixin(DrillsCsvMixin):
         # field sent blank is refused by name below, never filled in.
         scenario = f.get("scenario", str(d["scenario"])).strip()
         assembly_point = f.get("assembly_point", str(d["assembly_point"])).strip()
+        # Absent notes (an older form) keep the recorded words;
+        # notes sent blank clear them, as notes are optional at
+        # recording and a note typed on the wrong drill must be
+        # removable, with the old words kept in the note below.
+        notes = f.get("notes", str(d["notes"] or "")).strip()
         # The drill date is entered at recording, so a mistyped one
         # is correctable here too; absent keeps the recorded date,
         # blank is refused by name below.
@@ -182,6 +187,7 @@ class DrillsCorrectMixin(DrillsCsvMixin):
             and site is not None
             and int(site["id"]) == int(d["site_id"])
             and interval_days_value(cadence) == d["cadence_days"]
+            and notes == str(d["notes"] or "")
         ):
             errors.append(
                 f"Drill {d['drill_id']} already stands with these "
@@ -203,7 +209,7 @@ class DrillsCorrectMixin(DrillsCsvMixin):
                 expected_headcount=interval_days_value(values["expected_headcount"]),
                 accounted_headcount=interval_days_value(values["accounted_headcount"]),
                 cadence_days=interval_days_value(cadence),
-                notes=str(d["notes"] or ""),
+                notes=notes,
             )
             if other is not None:
                 errors.append(self._identical_drill_error(other))
@@ -248,6 +254,11 @@ class DrillsCorrectMixin(DrillsCsvMixin):
                 if interval_days_value(cadence) != int(d["cadence_days"])
                 else ""
             )
+            + (
+                f", notes '{d['notes'] or ''}' to '{notes}'"
+                if notes != str(d["notes"] or "")
+                else ""
+            )
             + ")."
         )
         conn.execute(
@@ -255,7 +266,7 @@ class DrillsCorrectMixin(DrillsCsvMixin):
             "expected_headcount=?, accounted_headcount=?, "
             "conducted_by=?, scenario=?, assembly_point=?, "
             "drill_date=?, cadence_days=?, kind=?, site_id=?, "
-            "correction_note=? WHERE id=?",
+            "notes=?, correction_note=? WHERE id=?",
             (
                 interval_days_value(values["evacuation_seconds"]),
                 interval_days_value(values["expected_headcount"]),
@@ -267,6 +278,7 @@ class DrillsCorrectMixin(DrillsCsvMixin):
                 interval_days_value(cadence),
                 kind,
                 site["id"] if site is not None else d["site_id"],
+                notes,
                 (d["correction_note"] + " " + note).strip(),
                 d["id"],
             ),

@@ -5,42 +5,12 @@ the close/cancel finish flow lives here. PermitsMixin inherits
 this mixin, so the close and cancel routes are unchanged.
 """
 
-from collections.abc import Callable, Iterable
-from datetime import datetime
-from typing import TYPE_CHECKING, cast
-
 from .. import importing, store
 from .common import Connection, Fields, Files, Response, Row
-from .permits_finish_flow import PermitsFinishFlowMixin
-
-# Typed view of a helper not annotated in its own module yet;
-# the signature is the one the helper implements.
-permit_datetime = cast(
-    Callable[[str, str, Callable[[str], None]], datetime | None],
-    importing._permit_datetime,
-)
+from .permits_finish_flow import PermitsFinishFlowMixin, permit_datetime
 
 
 class PermitsFinishMixin(PermitsFinishFlowMixin):
-    if TYPE_CHECKING:
-        # Provided by CorrectRecordsMixin earlier in the app MRO.
-        @staticmethod
-        def _control_char(
-            label: str, value: str, long_text: bool = False
-        ) -> str | None: ...
-
-        # Provided by PermitsImportMixin in the combined app.
-        def _crane_expiry(
-            self, conn: Connection
-        ) -> dict[str, list[tuple[str, str]]]: ...
-
-        def _duplicate_permit_error(
-            self,
-            conn: Connection,
-            candidate: dict[str, str],
-            earlier: Iterable[dict[str, str]] | None = None,
-        ) -> str | None: ...
-
     def permit_close(
         self,
         conn: Connection,
@@ -127,22 +97,7 @@ class PermitsFinishMixin(PermitsFinishFlowMixin):
             # would count twice in the open count. A closed or
             # cancelled permit does not block, matching the
             # recording door.
-            candidate = {
-                k: str(p[k] or "")
-                for k in (
-                    "permit_id",
-                    "type",
-                    "site",
-                    "location",
-                    "company_id",
-                    "issued_by",
-                    "starts_at",
-                    "ends_at",
-                    "state",
-                    "workers",
-                    "controls",
-                )
-            }
+            candidate = self._permit_candidate(p)
             candidate[field] = value
             duplicate = self._duplicate_permit_error(conn, candidate)
             if duplicate:

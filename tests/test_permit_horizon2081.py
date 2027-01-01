@@ -132,7 +132,10 @@ class PermitHorizonTests(TrainingPermitsBase):
                 "file": (
                     "p.csv",
                     (
-                        HEADER + _row("P2081F", "2037-03-01T08:00", "2037-03-01T16:00")
+                        HEADER
+                        + _row(
+                            "P2081F", "2037-03-01T08:00", "2037-03-01T16:00"
+                        ).replace("Panel DB-9", "Panel DB-10")
                     ).encode(),
                 )
             },

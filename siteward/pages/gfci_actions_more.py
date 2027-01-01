@@ -86,6 +86,18 @@ class GfciActionsMoreMixin(PageMixin):
                 )
                 if problem:
                     errors.append(problem)
+                if item["withdrawn"]:
+                    # A test must not stand live on a withdrawn
+                    # item: restoring it there would revive it
+                    # the moment the item is restored, without
+                    # anyone restoring it on a live item. Named
+                    # after the site-life refusal above so both
+                    # blockers show at once.
+                    errors.append(
+                        f"Item {item['item_id']} is withdrawn; restore it "
+                        "before restoring a test on it, so no live test "
+                        "stands on a withdrawn item. Nothing was saved."
+                    )
                 # A withdrawn test does not block re-recording, so
                 # the identical test may already stand again;
                 # restoring the withdrawn original beside it would

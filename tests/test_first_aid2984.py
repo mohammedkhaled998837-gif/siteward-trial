@@ -319,13 +319,26 @@ class FirstAid2984Tests(unittest.TestCase):
         )
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("is not a check of this kit", body)
-        # A far-future check plus a long entered interval puts
-        # the next due past the last showable date; it is named,
-        # and the list and export still answer.
-        self.add(kit_id="FA-F", check_interval_days="2000000")
-        self.check("FA-F", checked_date="9000-01-01")
-        self.assertIn("after 9999-12-31", self.get_ok("/first-aid"))
-        self.assertIn("after 9999-12-31", self.get_ok("/first-aid.csv"))
+        # A long entered interval puts the next due past the
+        # last showable date; it is refused by name, nothing is
+        # stored, and the list and export still answer.
+        _status, _h, body = self.c.post(
+            "/first-aid",
+            {
+                "kit_id": "FA-F",
+                "site_id": "1",
+                "location": "Office",
+                "contents": "bandages",
+                "responsible": "Ana2984",
+                "placed_date": "2027-01-11",
+                "check_interval_days": "4000000",
+                "notes": "",
+            },
+        )
+        self.assertIn("past any date that can be shown", body)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM first_aid_kits"), [(1,)])
+        self.assertIn("FA-1", self.get_ok("/first-aid"))
+        self.assertIn("FA-1", self.get_ok("/first-aid.csv"))
 
 
 if __name__ == "__main__":

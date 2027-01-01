@@ -41,6 +41,25 @@ class PermitsFinishFlowMixin(PageMixin):
             earlier: Iterable[dict[str, str]] | None = None,
         ) -> str | None: ...
 
+    @staticmethod
+    def _permit_candidate(p: Row) -> dict[str, str]:
+        return {
+            k: str(p[k] or "")
+            for k in (
+                "permit_id",
+                "type",
+                "site",
+                "location",
+                "company_id",
+                "issued_by",
+                "starts_at",
+                "ends_at",
+                "state",
+                "workers",
+                "controls",
+            )
+        }
+
     def _permit_finish(
         self, conn: Connection, f: Fields, permit_pk: str, verb: str
     ) -> Response:
@@ -429,22 +448,7 @@ class PermitsFinishFlowMixin(PageMixin):
             # extension must not make this standing permit
             # identical to another standing one, or one permit
             # would count twice in the open count.
-            candidate = {
-                k: str(p[k] or "")
-                for k in (
-                    "permit_id",
-                    "type",
-                    "site",
-                    "location",
-                    "company_id",
-                    "issued_by",
-                    "starts_at",
-                    "ends_at",
-                    "state",
-                    "workers",
-                    "controls",
-                )
-            }
+            candidate = self._permit_candidate(p)
             candidate["ends_at"] = ends_at
             duplicate = self._duplicate_permit_error(conn, candidate)
             if duplicate:

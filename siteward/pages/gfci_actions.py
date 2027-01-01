@@ -131,22 +131,6 @@ class GfciActionsMixin(GfciActionsMoreMixin):
         form = f.get("form", "")
         if form in ("withdraw", "restore"):
             return self._gfci_withdraw(conn, item, f, form)
-        if item["withdrawn"] and form == "restore_test":
-            # A test must not stand live on a withdrawn item:
-            # restoring it there would revive it the moment the
-            # item is restored, without anyone restoring it on a
-            # live item. Withdrawing a test stays allowed; it
-            # only removes a standing record.
-            return self._gfci_refusal(
-                item,
-                [
-                    (
-                        f"Item {item['item_id']} is withdrawn; restore it "
-                        "before restoring a test on it, so no live test "
-                        "stands on a withdrawn item. Nothing was saved."
-                    )
-                ],
-            )
         if form in ("withdraw_test", "restore_test"):
             return self._test_withdraw(conn, item, f, form)
         if item["withdrawn"]:

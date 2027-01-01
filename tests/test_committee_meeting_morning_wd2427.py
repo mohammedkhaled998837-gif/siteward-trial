@@ -36,6 +36,35 @@ class CommitteeMeetingMorningWd2427Tests(unittest.TestCase):
                     "is_establishment": "1",
                 },
             )
+        # Sites with no emergency card, and cards with no live
+        # contact, are named on Today (ea61a17a, 596b775f); give
+        # both sites a verified card with a contact, due
+        # 2027-02-04, so only the meeting naming is under test.
+        for site_id in ("1", "2"):
+            self.post_ok(
+                "/emergency-card",
+                {
+                    "card_id": f"EC-2427-{site_id}",
+                    "site_id": site_id,
+                    "assembly_point": "Gate2427",
+                    "reporting_means": "radio",
+                    "verified_date": "2027-01-05",
+                    "verified_by": "Dina2427",
+                    "review_interval_days": "30",
+                    "notes": "",
+                },
+            )
+            self.post_ok(
+                f"/emergency-card/{site_id}",
+                {
+                    "form": "add_contact",
+                    "contact_id": f"CT-2427-{site_id}",
+                    "person_name": "Dina2427",
+                    "role": "warden",
+                    "phone": "0100",
+                    "duty_note": "",
+                },
+            )
         self.meeting("SC-2427OLD", "1", "2026-11-08", "Dina2427")
         self.meeting("SC-2427A", "1", "2026-12-08", "Dina2427")
         self.meeting("SC-2427B", "2", "2027-01-05", "Mona2427")
@@ -48,7 +77,7 @@ class CommitteeMeetingMorningWd2427Tests(unittest.TestCase):
 
     def post_ok(self, path, fields):
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
 
     def meeting(self, meeting_id, site_id, meeting_date, chair):
         self.post_ok(

@@ -23,13 +23,13 @@ from .common import (
     Row,
     duplicate_id_error,
     esc,
-    interval_days_value,
 )
 from .visitor_induction_actions import (
     VisitorInductionActionsMixin,
     record_status,
     valid_through,
 )
+from .visitor_induction_correct import induction_values
 
 
 class VisitorInductionMixin(VisitorInductionActionsMixin):
@@ -192,22 +192,7 @@ class VisitorInductionMixin(VisitorInductionActionsMixin):
             "induction_date, topics, escort, acknowledgement, "
             "ack_date, ack_method, validity_days, notes) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                induction_id,
-                site["id"],
-                values["visitor_name"],
-                values["organisation"],
-                values["host_name"],
-                values["inductor"],
-                values["induction_date"],
-                values["topics"],
-                values["escort"],
-                values["acknowledgement"],
-                values["ack_date"],
-                values["ack_method"],
-                interval_days_value(values["validity_days"]),
-                values["notes"],
-            ),
+            (induction_id, *induction_values(site["id"], values)),
         )
         conn.commit()
         return self.redirect(f"/visitor-inductions/{cur.lastrowid}")

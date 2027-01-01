@@ -90,7 +90,6 @@ class Incident491Fix505(unittest.TestCase):
             "2099-01-02",
             "completed_date",
             "2099-01-03",
-            "366",
         ):
             self.assertIn(needle, b)
         self.assertEqual(self.rows(), [])
@@ -107,7 +106,7 @@ class Incident491Fix505(unittest.TestCase):
             ),
         )
         self.assertTrue(str(s).startswith("200"), (s, b))
-        for needle in ("date_of_death", "2099-01-01", "366"):
+        for needle in ("date_of_death", "2099-01-01"):
             self.assertIn(needle, b)
         self.assertEqual(self.rows(), [])
 
@@ -121,7 +120,9 @@ class Incident491Fix505(unittest.TestCase):
             self.assertIn(needle, b)
         self.assertEqual(self.rows(), [])
 
-    def test_case_at_horizon_still_saves(self):
+    def test_case_at_horizon_refused_after_today(self):
+        # A case already happened: any date after today is refused,
+        # horizon or not.
         s, _h, b = self.c.post(
             "/incidents/new",
             dict(
@@ -131,9 +132,9 @@ class Incident491Fix505(unittest.TestCase):
                 completed_date=HORIZON,
             ),
         )
-        self.assertTrue(str(s).startswith("303"), (s, b))
-        self.assertEqual(len(self.rows()), 1)
-        self.assertEqual(self.rows()[0][0], HORIZON)
+        self.assertTrue(str(s).startswith("200"), (s, b))
+        self.assertIn("after today", b)
+        self.assertEqual(self.rows(), [])
 
     def test_edit_to_future_refused_stored_unchanged_then_correction(self):
         s, _h, b = self.c.post("/incidents/new", dict(self.base))

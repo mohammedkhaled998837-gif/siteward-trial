@@ -7,8 +7,6 @@ from ..importing_common import identity_key
 from .common import Connection, Fields, Files, Response, Row
 from .equipment_common import (
     EquipmentBaseMixin,
-    corrected_inspection_date,
-    corrected_inspection_result_notes,
     duplicate_inspection_error,
     equipment_site,
     inspection_errors,
@@ -17,6 +15,11 @@ from .equipment_common import (
     ladder_fail_notes_error,
     record_inspection,
     void_reveals_blank_ladder_fail_error,
+)
+from .inspection_shared import (
+    apply_inspection_correction,
+    corrected_inspection_values,
+    duplicate_inspection_errors,
 )
 
 
@@ -96,26 +99,13 @@ class EquipmentInspectionsMixin(EquipmentBaseMixin):
         errors: list[str] = []
         if row is None:
             errors.append("Inspection not found.")
-        elif row["void_reason"]:
-            errors.append(
-                "That inspection is void; restore it before correcting "
-                "the inspector, nothing changed."
-            )
-        when, date_errors = corrected_inspection_date(
+        when, result, notes, value_errors = corrected_inspection_values(
             f,
-            str(row["inspection_date"]) if row is not None else "",
+            row,
             self.today_fn(),
+            ladder_fail_notes_error(row["item_kind"]) if row is not None else "",
         )
-        errors += date_errors
-        result, notes, result_errors = corrected_inspection_result_notes(
-            f,
-            str(row["result"]) if row is not None else "",
-            str(row["notes"] or "") if row is not None else "",
-            fail_notes_error=(
-                ladder_fail_notes_error(row["item_kind"]) if row is not None else ""
-            ),
-        )
-        errors += result_errors
+        errors += value_errors
         same_inspector = row is not None and identity_key(inspector) == identity_key(
             str(row["inspector"])
         )
@@ -150,48 +140,17 @@ class EquipmentInspectionsMixin(EquipmentBaseMixin):
                 )
                 if problem:
                     errors.append(problem)
-                duplicate = duplicate_inspection_error(
-                    conn,
-                    item,
-                    when,
-                    inspector,
-                    result,
-                    notes,
-                    exclude_id=row["id"],
+                errors += duplicate_inspection_errors(
+                    conn, item, when, inspector, result, notes, row["id"]
                 )
-                if duplicate:
-                    errors.append(duplicate)
         if not reason:
             errors.append("A written reason is required; nothing changed.")
         if errors:
             return self._refuse(errors)
         assert row is not None and when is not None
-        changes = []
-        if not same_inspector:
-            changes.append(f"inspector {row['inspector']} -> {inspector}")
-        if not same_date:
-            changes.append(
-                f"inspection_date {row['inspection_date']} -> {when.isoformat()}"
-            )
-        if not same_result:
-            changes.append(f"result {row['result']} -> {result}")
-        if not same_notes:
-            changes.append(f"notes {row['notes'] or ''} -> {notes}")
-        note = "; ".join(changes) + f": {reason}"
-        conn.execute(
-            "UPDATE equipment_inspections SET inspector=?, inspection_date=?, "
-            "result=?, notes=?, "
-            "correction_note=CASE WHEN correction_note='' THEN ? "
-            "ELSE correction_note || '; ' || ? END WHERE id=?",
-            (inspector, when.isoformat(), result, notes, note, note, row["id"]),
-        )
-        store.audit(
-            conn,
-            "equipment",
-            row["item_code"],
-            "inspection inspector corrected",
-            note,
-            on=self.today_fn(),
+        same = (same_inspector, same_date, same_result, same_notes)
+        apply_inspection_correction(
+            conn, row, inspector, when, result, notes, reason, same, self.today_fn()
         )
         return self.redirect("/equipment")
 
@@ -292,17 +251,15 @@ class EquipmentInspectionsMixin(EquipmentBaseMixin):
                 errors.append(problem)
             item = self._item(conn, str(row["item_id"]))
             if item is not None:
-                duplicate = duplicate_inspection_error(
+                errors += duplicate_inspection_errors(
                     conn,
                     item,
                     date.fromisoformat(str(row["inspection_date"])),
                     str(row["inspector"]),
                     str(row["result"]),
                     str(row["notes"] or ""),
-                    exclude_id=row["id"],
+                    row["id"],
                 )
-                if duplicate:
-                    errors.append(duplicate)
         if not reason:
             errors.append(
                 "A written restore reason is required; the void stays "

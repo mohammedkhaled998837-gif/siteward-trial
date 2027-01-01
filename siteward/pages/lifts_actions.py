@@ -426,8 +426,9 @@ class LiftsActionsMixin(LiftsLifecycleMixin):
     ) -> Response:
         # A misspelled name is corrected on its own: the load,
         # capacity and approval were for the figures, and a name
-        # spelling does not change them. The weight unit is the
-        # exception: it is what the figures mean, so its
+        # spelling does not change them. The weight unit and
+        # source are the exceptions: one is what the figures
+        # mean, the other what verifies them, so their
         # approval resets.
         if status == "withdrawn":
             return self._lift_refusal(
@@ -442,7 +443,7 @@ class LiftsActionsMixin(LiftsLifecycleMixin):
             )
         elif name == plan[field]:
             errors.append(f"{field} {name} is unchanged; nothing changed.")
-        if not errors and field in ("operator", "weight_unit"):
+        if not errors and field in ("operator", "weight_unit", "weight_source"):
             identical = identical_lift_error(
                 conn,
                 lift_candidate(plan, **{field: name}),

@@ -22,6 +22,8 @@ converted 2, open 2, converted share 50.00%, withdrawn 1,
 after as-of 2. CSV header + 4 rows, asof in every row, formula
 reporter escaped. Converting Omar3778's HZ3-3778 on the hazard
 screen moves the board: converted 3, open 1, share 75.00%.
+Each conversion carries its own title: converting into an
+identical open action is refused.
 """
 
 import csv
@@ -82,7 +84,7 @@ class ReporterBoard3778Tests(unittest.TestCase):
 
     def post_ok(self, path, fields, files=None):
         status, headers, body = self.c.post(path, fields, files=files)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
         return headers
 
     def report(self, report_id, kind, site_id, when, reporter) -> int:
@@ -103,9 +105,15 @@ class ReporterBoard3778Tests(unittest.TestCase):
         return int(location.rstrip("/").rsplit("/", 1)[-1])
 
     def convert(self, report_pk: int) -> None:
+        # Each conversion is its own work: an identical open
+        # action (same title, site, owner, due date) is refused.
         self.post_ok(
             f"/hazards/{report_pk}/convert",
-            {"title": "Fix3778", "owner": "Nadia3778", "due_date": "2027-02-20"},
+            {
+                "title": f"Fix3778-{report_pk}",
+                "owner": "Nadia3778",
+                "due_date": "2027-02-20",
+            },
         )
 
     def board(self, query: str = f"?asof={ASOF}") -> str:

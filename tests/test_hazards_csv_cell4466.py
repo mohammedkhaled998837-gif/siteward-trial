@@ -74,6 +74,7 @@ class HazardsCsvCellTests(unittest.TestCase):
                     "status",
                     "action_id",
                     "median_open_age_days",
+                    "correction",
                 ],
                 [
                     "HZ-TAB",
@@ -87,6 +88,7 @@ class HazardsCsvCellTests(unittest.TestCase):
                     "open",
                     "",
                     "2.5",
+                    "",
                 ],
                 [
                     "HZ-NULL",
@@ -100,6 +102,7 @@ class HazardsCsvCellTests(unittest.TestCase):
                     "open",
                     "",
                     "2.5",
+                    "",
                 ],
             ],
         )

@@ -38,7 +38,7 @@ class EmergencyBoard3605Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 20)))
         for name in ("Site A3605", "Site B3605", "Site C3605", "=D3605"):
             self.post_ok("/sites", {"name": name, **SITE})
         self.card("EC-A3605", "1", "2027-01-01")

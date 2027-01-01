@@ -2,7 +2,7 @@
 
 Hand calculation first (today 2027-01-11): Alpha0945P4 opened
 2026-12-01. Permit HW-0945P4 hot_work 2027-01-07T08:00 to
-2027-01-10T16:00. Mona0945P4's watch: work ended 2027-01-09
+2027-01-09T16:00. Mona0945P4's watch: work ended 2027-01-09
 15:00, 30 minutes, until 15:30. Signed off 2027-01-10 10:00 by
 Omar0945P4 while the site is open: completed 1. Withdrawn: live
 0. The site then closes dated 2027-01-09, the work-ended day;
@@ -71,7 +71,7 @@ class FireWatchRestoreSignoffSiteLifeWatchdog0945P4Tests(unittest.TestCase):
                 "company_id": "Steel0945P4",
                 "issued_by": "Lead0945P4",
                 "starts_at": "2027-01-07T08:00",
-                "ends_at": "2027-01-10T16:00",
+                "ends_at": "2027-01-09T16:00",
                 "workers": "E0945P4",
                 "controls": "fire watch named0945P4",
                 "work_ended_at": "",

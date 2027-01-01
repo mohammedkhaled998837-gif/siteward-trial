@@ -371,6 +371,12 @@ class TrainingMixin(TrainingWithdrawMixin):
                 f"training_date '{training_date}' is not a valid "
                 "YYYY-MM-DD date; nothing was saved."
             )
+        elif training_date and training_date > self.today_fn().isoformat():
+            errors.append(
+                f"training_date {training_date} is after today "
+                f"({self.today_fn()}); training already done cannot "
+                "be dated in the future; nothing was saved."
+            )
         elif rec is not None and date_changed:
             if rec["expiry_or_review_date"] and (
                 training_date > rec["expiry_or_review_date"]

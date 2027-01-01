@@ -78,7 +78,12 @@ class VisitorHostAfterDepartureWd2442Tests(unittest.TestCase):
         )
         detail = self.get("/visitors/1")
         self.assertIn("departed", detail)
-        self.assertIn("Correct host / expected departure", detail)
+        # Heading grew with the name (215e3fd5) and kind/company
+        # (8bf3be89) corrections on the same form.
+        self.assertIn(
+            "Correct name / kind / company / host / expected departure / entry time",
+            detail,
+        )
 
         # No reason: refused, nothing changes.
         body = self.post_ok(

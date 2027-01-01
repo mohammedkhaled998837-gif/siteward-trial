@@ -36,6 +36,9 @@ classifiers = [
 ]
 dependencies = ["structlog==26.1.0"]
 
+[project.optional-dependencies]
+sentry = ["sentry-sdk==3.1.0"]
+
 [project.scripts]
 siteward = "siteward.__main__:main"
 
@@ -66,3 +69,7 @@ branch = true
 [tool.coverage.report]
 fail_under = 85
 show_missing = true
+
+[[tool.mypy.overrides]]
+module = "sentry_sdk"
+ignore_missing_imports = true

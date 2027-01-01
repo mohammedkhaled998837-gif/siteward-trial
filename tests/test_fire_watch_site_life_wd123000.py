@@ -85,7 +85,7 @@ class FireWatchSiteLifeWd123000Tests(unittest.TestCase):
                     "company_id": "Steel123000",
                     "issued_by": "Lead123000",
                     "starts_at": "2027-01-07T08:00",
-                    "ends_at": "2027-01-10T16:00",
+                    "ends_at": "2027-01-08T16:00",
                     "workers": "E123000",
                     "controls": "fire watch named123000",
                     "work_ended_at": "",

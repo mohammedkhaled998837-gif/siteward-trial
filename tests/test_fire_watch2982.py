@@ -92,7 +92,7 @@ class FireWatch2982Tests(unittest.TestCase):
                 "permit_id": permit_id,
                 "type": kind,
                 "site": "Riverside Tower",
-                "location": "Yard2982",
+                "location": f"Yard2982 {permit_id}",
                 "company_id": "OWN2982",
                 "issued_by": "Layla2982",
                 "starts_at": "2027-04-15T08:00",

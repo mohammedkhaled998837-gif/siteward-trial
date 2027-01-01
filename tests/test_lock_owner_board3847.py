@@ -50,7 +50,10 @@ class LockOwnerBoard3847Tests(unittest.TestCase):
     def setUp(self) -> None:
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
-        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
+        # Today is the latest applied day; the board is still read
+        # as of 2027-02-10 12:00, and a lock applied after today
+        # is refused, so Sara3847's lock cannot be entered earlier.
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 11)))
         for name in ("Site A3847", "Site B3847"):
             self.post_ok("/sites", {"name": name, **SITE})
         self.lock_a = self.lock("LO-A3847", "1", "PumpA3847", MONA, "2027-02-09 09:00")
@@ -78,7 +81,7 @@ class LockOwnerBoard3847Tests(unittest.TestCase):
 
     def post_ok(self, path: str, fields: dict[str, str]) -> None:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
 
     def lock(
         self, lock_id: str, site_id: str, equipment: str, owner: str, applied: str
@@ -99,8 +102,11 @@ class LockOwnerBoard3847Tests(unittest.TestCase):
             },
         )
         conn = sqlite3.connect(self.db)
-        row = conn.execute("SELECT MAX(id) FROM loto_entries").fetchone()
+        row = conn.execute(
+            "SELECT id FROM loto_entries WHERE lock_id=?", (lock_id,)
+        ).fetchone()
         conn.close()
+        self.assertIsNotNone(row, lock_id)
         return int(row[0])
 
     def release(self, pk: int, released_at: str, released_by: str) -> None:

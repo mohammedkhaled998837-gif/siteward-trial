@@ -419,10 +419,12 @@ class Week1629Part1Stage:
         self.assertIn("Guarding1629", body)
         self.assertIn("live talks: 1", body)
         self.assertIn("attendance share: 100.00%", body)
-        # Reporter board at 2027-01-08: the week's near miss was
-        # not named and converted, the hazard is Week Worker1629's
-        # and open; live 2, converted share 50.00%.
-        status, _h, body = self.c.request("GET", "/reporter-board?asof=2027-01-08")
+        # Reporter board: the week's near miss was not named and
+        # converted, the hazard is Week Worker1629's and open;
+        # live 2, converted share 50.00%. Read at the app day
+        # 2027-04-15, since d5b245b2 counts a conversion from its
+        # own day and the conversion is recorded today.
+        status, _h, body = self.c.request("GET", "/reporter-board?asof=2027-04-15")
         self.assertTrue(status.startswith("200"), status)
         self.assertIn("reporters: 2", body)
         self.assertIn("live reports: 2", body)

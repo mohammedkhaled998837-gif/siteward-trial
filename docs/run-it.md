@@ -45,7 +45,10 @@ beside the database, or `SITEWARD_ERROR_LOG`)
 with the method, path and traceback; query strings and form fields
 are not logged, and recorded worker/injured-person names are
 redacted from the log. The screen itself only says nothing was
-saved. The operator also gets structured JSON logs on stderr: one
+saved. Error reporting to Sentry is off unless the owner
+installs the `sentry` extra and sets `SENTRY_DSN`; then only
+that same sanitized text is sent, with no local variables, no
+form data and no names. The operator also gets structured JSON logs on stderr: one
 `request_completed` line per request (method, path with record ids
 redacted, status, duration) and an `unexpected_error` line when a
 request fails; query strings, form fields and recorded names are

@@ -47,6 +47,11 @@ class VisitorsActionsCorrectMixin(ReasonErrorsMixin):
             else str(entry["person_name"])
         )
         host = f.get("host", "").strip()
+        # Absent fields (old form) keep the recorded kind and
+        # company; blank or unchosen ones sent are refused by
+        # name below, the same rule as recording the entry.
+        kind = f["kind"].strip() if "kind" in f else str(entry["kind"])
+        company = f["company"].strip() if "company" in f else str(entry["company"])
         # Absent field (old form) keeps the recorded purpose; a
         # blank one sent is refused by name below.
         purpose = f["purpose"].strip() if "purpose" in f else str(entry["purpose"])
@@ -91,6 +96,13 @@ class VisitorsActionsCorrectMixin(ReasonErrorsMixin):
             errors.append(
                 "person_name is empty; enter it — it is never filled in for you."
             )
+        if kind not in ("visitor", "contractor"):
+            errors.append(
+                f"kind '{kind}' is not chosen; choose visitor "
+                "or contractor — the kind is never assumed."
+            )
+        if not company:
+            errors.append("company is empty; enter it — it is never filled in for you.")
         if not host:
             errors.append("host is empty; enter it — it is never filled in for you.")
         if not purpose:
@@ -244,8 +256,8 @@ class VisitorsActionsCorrectMixin(ReasonErrorsMixin):
             # the same rule as recording it twice at create.
             corrected = {
                 "person_name": person_name,
-                "kind": entry["kind"],
-                "company": entry["company"],
+                "kind": kind,
+                "company": company,
                 "host": host,
                 "purpose": purpose,
                 "induction_by": induction_by,
@@ -278,6 +290,10 @@ class VisitorsActionsCorrectMixin(ReasonErrorsMixin):
             changes.append(f"person_name {entry['person_name']} -> {person_name}")
         if entry_text != entry["entry_at"]:
             changes.append(f"entry_at {entry['entry_at']} -> {entry_text}")
+        if kind != entry["kind"]:
+            changes.append(f"kind {entry['kind']} -> {kind}")
+        if company != entry["company"]:
+            changes.append(f"company {entry['company']} -> {company}")
         if host != entry["host"]:
             changes.append(f"host {entry['host']} -> {host}")
         if purpose != entry["purpose"]:
@@ -298,7 +314,8 @@ class VisitorsActionsCorrectMixin(ReasonErrorsMixin):
                 [
                     (
                         f"Entry {entry['entry_id']} already stands with "
-                        f"person {person_name}, entry time {entry_text}, "
+                        f"person {person_name}, kind {kind}, "
+                        f"company {company}, entry time {entry_text}, "
                         f"host {host}, purpose {purpose}, expected "
                         f"departure {expected_text}, induction "
                         f"confirmed by {induction_by} and departure "
@@ -311,14 +328,16 @@ class VisitorsActionsCorrectMixin(ReasonErrorsMixin):
             f" ({f['reason'].strip()}, {f['actor'].strip()}, {f['event_date'].strip()})"
         )
         conn.execute(
-            "UPDATE visitor_entries SET person_name=?, entry_at=?, host=?, "
-            "purpose=?, "
+            "UPDATE visitor_entries SET person_name=?, kind=?, company=?, "
+            "entry_at=?, host=?, purpose=?, "
             "expected_departure=?, induction_by=?, departed_at=?, "
             "departed_by=?, "
             "correction_note=CASE WHEN correction_note='' THEN ? "
             "ELSE correction_note || ' ' || ? END WHERE id=?",
             (
                 person_name,
+                kind,
+                company,
                 entry_text,
                 host,
                 purpose,

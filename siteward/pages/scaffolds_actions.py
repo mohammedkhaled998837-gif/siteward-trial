@@ -13,6 +13,7 @@ from .drills_actions import csv_cell
 from .scaffolds_correct import ScaffoldsCorrectMixin
 from .scaffolds_helpers import next_due as next_due
 from .scaffolds_helpers import scaffold_future_error as scaffold_future_error
+from .scaffolds_helpers import scaffold_site_life_errors
 from .scaffolds_helpers import scaffold_status as scaffold_status
 from .scaffolds_inspection import ScaffoldsInspectionMixin
 
@@ -176,31 +177,9 @@ class ScaffoldsActionsMixin(ScaffoldsInspectionMixin, ScaffoldsCorrectMixin):
             site = conn.execute(
                 "SELECT * FROM sites WHERE id=?", (scaffold["site_id"],)
             ).fetchone()
-            problem = self.lifecycle_error(
-                site, str(scaffold["erected_date"]), "scaffold"
+            errors += scaffold_site_life_errors(
+                self.lifecycle_error, conn, site, scaffold
             )
-            if problem:
-                errors.append(problem)
-            # Restoring the scaffold also revives its standing
-            # inspections, so each binds to the site's life
-            # like recording or restoring that inspection: one
-            # dated after the site closed (scaffold withdrawn
-            # before closure, so closure was not blocked)
-            # stays out with the scaffold.
-            for inspection in conn.execute(
-                "SELECT inspected_date FROM scaffold_inspections "
-                "WHERE scaffold_pk=? AND withdrawn=0 "
-                "ORDER BY inspected_date",
-                (scaffold["id"],),
-            ):
-                problem = self.lifecycle_error(
-                    site,
-                    str(inspection["inspected_date"]),
-                    "scaffold inspection",
-                )
-                if problem:
-                    errors.append(problem)
-                    break
         if errors:
             return self._scaffold_refusal(scaffold, errors)
         # The event stays in the correction history: restoring

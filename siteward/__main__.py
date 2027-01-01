@@ -14,6 +14,7 @@ from typing import NoReturn
 from wsgiref.simple_server import WSGIServer, make_server
 
 from . import store
+from .error_reporting import init_error_reporting
 from .observability import configure_logging, log
 from .web import SitewardApp, corrupt_database_message
 
@@ -105,6 +106,8 @@ arguments; settings come from the environment:
   SITEWARD_DB         database file (default siteward.db)
   SITEWARD_ERROR_LOG  error log file (default <database>.error.log
                       beside the database file)
+  SENTRY_DSN          optional; with the sentry extra installed,
+                      sanitized error text only is reported
 """
 
 
@@ -121,6 +124,7 @@ def main() -> None:
         )
         raise SystemExit(2)
     configure_logging()
+    init_error_reporting()
     host = _typed("SITEWARD_HOST", "127.0.0.1") or "127.0.0.1"
     port = _port()
     db_path = _typed("SITEWARD_DB", "siteward.db") or "siteward.db"

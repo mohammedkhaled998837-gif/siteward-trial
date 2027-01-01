@@ -61,8 +61,13 @@ class CommitteeDecisionsBoard3722Tests(unittest.TestCase):
         self.tag_action = self.convert(
             a, d5, "Tag ladder3722", "Omar3722", "2027-02-05"
         )
+        # SC-3722B is recorded on its day: a meeting dated after
+        # today is refused (9e505e21). Closures above stand on
+        # 2027-02-10, so the as-of board counts them closed.
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 20)))
         b = self.meeting("SC-3722B", "2", "2027-02-20")
         self.decision(b, "Later3722", "=Sara3722", "2027-03-05")
+        self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 2, 10)))
         gone = self.meeting("SC-3722C", "1", "2027-01-20")
         self.decision(gone, "Withdrawn3722", "Omar3722", "2027-02-01")
         self.post_ok(
@@ -80,7 +85,7 @@ class CommitteeDecisionsBoard3722Tests(unittest.TestCase):
 
     def post_ok(self, path, fields) -> None:
         status, _h, body = self.c.post(path, fields)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
 
     def last_id(self, table: str) -> int:
         conn = sqlite3.connect(self.db)

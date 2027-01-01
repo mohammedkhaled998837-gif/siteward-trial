@@ -65,7 +65,8 @@ class ReporterBoardRespelledWd108000Tests(unittest.TestCase):
 
     def post_ok(self, path, fields, files=None):
         status, headers, body = self.c.post(path, fields, files=files)
-        self.assertTrue(status.startswith(("200", "303")), (path, status, body[-300:]))
+        # A save redirects; 200 is the refusal page, not success.
+        self.assertTrue(status.startswith("303"), (path, status, body[-300:]))
         return headers
 
     def report(self, report_id, kind, site_id, when, reporter) -> int:
@@ -88,7 +89,13 @@ class ReporterBoardRespelledWd108000Tests(unittest.TestCase):
     def convert(self, report_pk: int) -> None:
         self.post_ok(
             f"/hazards/{report_pk}/convert",
-            {"title": "Fix108000", "owner": "Nadia108000", "due_date": "2027-02-20"},
+            # Distinct title per report: converting into an action
+            # identical to a standing open one is refused.
+            {
+                "title": f"Fix108000 report {report_pk}",
+                "owner": "Nadia108000",
+                "due_date": "2027-02-20",
+            },
         )
 
     def board(self) -> str:

@@ -87,6 +87,16 @@ class Scaffolds3007Tests(unittest.TestCase):
         }
         fields.update(over)
         self.post_ok("/scaffolds", fields)
+        # post_ok also accepts the 200 refusal page, so check
+        # the scaffold actually saved.
+        self.assertEqual(
+            self.sql(
+                "SELECT count(*) FROM scaffolds WHERE tag_id=?",
+                (fields["tag_id"],),
+            )[0][0],
+            1,
+            fields,
+        )
 
     def pk(self, tag_id: str) -> int:
         return int(self.sql("SELECT id FROM scaffolds WHERE tag_id=?", (tag_id,))[0][0])
@@ -279,7 +289,13 @@ class Scaffolds3007Tests(unittest.TestCase):
         self.assertIn("inspected_date 9999-12-31 is after today", body)
         for path in ("/scaffolds", f"/scaffolds/{self.pk('SC-1')}", "/scaffolds.csv"):
             self.get_ok(path)
-        self.add(tag_id="SC-2", inspection_interval_days="0" * 5000 + "7")
+        # Distinct location: an identical live scaffold under a
+        # new tag is refused as the same scaffold twice.
+        self.add(
+            tag_id="SC-2",
+            location="South elevation",
+            inspection_interval_days="0" * 5000 + "7",
+        )
         self.assertEqual(
             self.sql(
                 "SELECT inspection_interval_days FROM scaffolds WHERE tag_id='SC-2'"
