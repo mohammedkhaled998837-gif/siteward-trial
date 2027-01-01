@@ -153,10 +153,13 @@ class JhaLocationTypo2495Tests(unittest.TestCase):
         self.assertTrue(all(r["status"] == "signed" for r in rows))
 
         # Blank, same location and no reason refused, nothing stored.
-        for fields in (
-            {"location": "", "reason": "x"},
-            {"location": "Level 3 deck2495", "reason": "x"},
-            {"location": "Level 4 deck2495", "reason": ""},
+        for fields, refusal in (
+            ({"location": "", "reason": "x"}, "location is empty"),
+            (
+                {"location": "Level 3 deck2495", "reason": "x"},
+                "already the recorded location",
+            ),
+            ({"location": "Level 4 deck2495", "reason": ""}, "reason is empty"),
         ):
             _s, _h, body = self.c.post(
                 f"/jha/{self.pk}",
@@ -167,7 +170,7 @@ class JhaLocationTypo2495Tests(unittest.TestCase):
                     event_date="2027-01-11",
                 ),
             )
-            self.assertIn("location", body.lower())
+            self.assertIn(refusal, body)
             self.assertEqual(self.row(), tuple(after))
 
 
