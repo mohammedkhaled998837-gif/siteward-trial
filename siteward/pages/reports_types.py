@@ -63,7 +63,7 @@ class PlanSummary(TypedDict):
 # A report payload is the heterogeneous JSON document frozen into
 # issued_reports (and rebuilt identically for drafts).
 Payload = dict[str, Any]
-Causes = dict[str, list[str]]
+Causes = dict[str, dict[str, list[str]]]
 
 
 # Typed views of helpers whose home modules are not annotated yet;
@@ -90,10 +90,7 @@ plan_summary = cast(
     Callable[[Iterable[Mapping[str, Any] | Row], str], PlanSummary],
     rules.plan_summary,
 )
-figures_table = cast(
-    Callable[[str, Mapping[str, object], int | None, str], str],
-    formlib.figures_table,
-)
+figures_table = formlib.figures_table
 
 
 class _ReconciliationTable(Protocol):

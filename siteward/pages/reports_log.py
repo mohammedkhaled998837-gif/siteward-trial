@@ -8,6 +8,7 @@ inherits this.
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from .. import rules, store
+from ..forms_tables import display_hours
 from .common import Connection, Row, esc
 from .reports_base import ReportsBaseMixin
 from .reports_types import HoursBreakdown, incidence_rate
@@ -121,11 +122,11 @@ class ReportsLogMixin(ReportsBaseMixin):
     ) -> tuple[str, str, str, str]:
         """(total, allocated, unallocated, outside) at 2dp for print.
 
-        Parts are rounded half-up, then the largest part absorbs
+        Parts are rounded half-up, then the largest remainder absorbs
         any rounding difference so the printed parts sum to the
         printed total (53.125 + 46.875 prints 53.12 + 46.88 =
         100.00, never 53.13 + 46.88 = 100.01). Display only; the
-        breakdown and CSV keep full precision."""
+        breakdown keeps full precision."""
         cent = Decimal("0.01")
         with localcontext() as ctx:
             ctx.prec = max(28, (total.adjusted() + 10) if total else 28)
@@ -136,13 +137,15 @@ class ReportsLogMixin(ReportsBaseMixin):
             ]
             difference = printed_total - sum(parts, Decimal(0))
             if difference:
-                largest = max(range(3), key=lambda i: abs(parts[i]))
+                largest = max((1, 2), key=lambda i: abs(parts[i]))
                 parts[largest] += difference
 
-        def fmt(value: Decimal) -> str:
-            return f"{value if value else abs(value):.2f}"
-
-        return fmt(printed_total), fmt(parts[0]), fmt(parts[1]), fmt(parts[2])
+        return (
+            display_hours(printed_total),
+            display_hours(parts[0]),
+            display_hours(parts[1]),
+            display_hours(parts[2]),
+        )
 
     def _allocation_notice(self, breakdown: HoursBreakdown) -> str:
         """Report text naming the chosen allocation method and any

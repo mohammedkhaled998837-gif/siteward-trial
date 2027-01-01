@@ -77,9 +77,12 @@ class FirstAidMorningWd2347Tests(unittest.TestCase):
     def today_card(self) -> str:
         status, _h, body = self.c.request("GET", "/")
         self.assertTrue(status.startswith("200"), (status, body[-300:]))
-        start = body.find("First-aid kits needing attention")
-        self.assertNotEqual(start, -1, body[-2000:])
-        return body[start : body.find("</div>", start)]
+        # A check can have overdue, due-today and undated cards.
+        title = "First-aid kits needing attention"
+        cards = body.split(f"<h2>{title}</h2>")[1:]
+        if not cards:
+            self.assertIn(f"<li>{title}</li>", body)
+        return "".join(card.split("</div>", 1)[0] for card in cards)
 
     def test_overdue_and_incomplete_named_until_complete(self) -> None:
         card = self.today_card()
@@ -95,6 +98,7 @@ class FirstAidMorningWd2347Tests(unittest.TestCase):
             "gauze2347",
         ):
             self.assertIn(text, card)
+        self.assertLess(card.index("FA-2347"), card.index("FA2-2347"))
         self.assertNotIn("FA3-2347", card)
         # Reopening the app keeps both named.
         self.c = Client(SitewardApp(self.db, today_fn=lambda: date(2027, 1, 11)))

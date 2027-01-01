@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TypedDict, cast
 
 from .. import importing, store
+from ..forms_tables import display_hours
 from ..importing import site_hours_max as _site_hours_max
 from ..importing_hours import WorkerPeriod, connected_periods, worker_hours_violation
 from .common import Connection, Fields, Files, PageMixin, Response, esc
@@ -32,7 +33,7 @@ class CorrectHoursMixin(PageMixin):
         (e.g. the roster batch was reversed while hours stayed).
 
         Totals are summed as Decimal in Python, never as REAL:
-        1234567.89 + 0.11 prints 1234568.00, not 1.23457e+06."""
+        1234567.89 + 0.11 prints 1234568, not 1.23457e+06."""
         sql = (
             "SELECT h.employee_id, h.hours FROM hours_entries h WHERE "
             "h.employee_id IS NOT NULL AND h.employee_id != '' AND "
@@ -60,7 +61,7 @@ class CorrectHoursMixin(PageMixin):
         if not orphans:
             return ""
         named = ", ".join(
-            f"{esc(o['employee_id'])} ({o['total']}h in {o['n']} row(s))"
+            f"{esc(o['employee_id'])} ({display_hours(o['total'])}h in {o['n']} row(s))"
             for o in orphans
         )
         return (
@@ -155,13 +156,13 @@ class CorrectHoursMixin(PageMixin):
             <tr><td>{esc(h["employee_id"] or "(site)")}{orphan}</td>
             <td>{esc(h["site_name"])}</td>
             <td>{esc(h["period_start"])} to {esc(h["period_end"])}</td>
-            <td><span class='print-hours'>{esc(h["hours"])}</span>
+            <td><span class='print-hours'>{display_hours(h["hours"])}</span>
             <form method='post' action='/hours/{h["id"]}/edit'>
             <input name='hours' value='{esc(h["hours"])}' size='6'>
             <button>Save</button></form></td>
             <td><form method='post' action='/hours/{h["id"]}/delete'>
-            <button>Delete (cannot be undone; rates lose these "
-            "hours)</button></form></td></tr>"""
+            <button>Delete (cannot be undone; rates lose these hours)</button>
+            </form></td></tr>"""
         month_q = f"month={month}&" if month else ""
         nav = ""
         if page_no > 1:
@@ -289,7 +290,7 @@ class CorrectHoursMixin(PageMixin):
                         [
                             (
                                 f"This hours entry already stands at "
-                                f"{recorded} hours for "
+                                f"{display_hours(recorded)} hours for "
                                 f"{entry['period_start']} to "
                                 f"{entry['period_end']}; sending the "
                                 "same value changes nothing. "

@@ -6,6 +6,7 @@ from typing import cast
 from ..importing_common import identity_key
 from .board_equipment_common import equipment_status
 from .common import Connection, PageMixin, Row, esc
+from .dashboard_part1 import DashboardSections
 from .electrical_board_actions import KINDS as ELECTRICAL_KINDS
 from .gfci_actions import item_flags
 from .heat_plan_actions import gaps as heat_plan_gaps
@@ -15,7 +16,9 @@ from .tool_board_actions import KINDS as TOOL_KINDS
 
 
 class DashboardPart3Mixin(PageMixin):
-    def _dashboard_part3(self, conn: Connection, today: date, body: str) -> str:
+    def _dashboard_part3(
+        self, conn: Connection, today: date, sections: DashboardSections
+    ) -> None:
         open_entries = conn.execute(
             "SELECT e.entry_id, e.space, e.entrants, e.attendant, "
             "p.permit_id, p.ends_at FROM confined_entries e "
@@ -37,11 +40,9 @@ class DashboardPart3Mixin(PageMixin):
                 "unclosed</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Confined-space entries open past "
-            "permit end</h2>"
-            + ("".join(entry_line(r) for r in open_entries) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Confined-space entries open past permit end",
+            overdue="".join(entry_line(r) for r in open_entries),
         )
         # A GFCI / assured-grounding item due today, overdue for
         # its entered test interval, or do-not-use after a failed
@@ -118,18 +119,13 @@ class DashboardPart3Mixin(PageMixin):
                 f"{esc(flags['due'])}, due today</p>"
             )
 
-        body += (
-            "<div class='card'><h2>GFCI tests due today</h2>"
-            + (
-                "".join(gfci_due_line(i, fl) for i, fl in gfci_due_today)
-                or "<p>None.</p>"
-            )
-            + "</div>"
+        sections.section(
+            "GFCI tests due today",
+            due_today="".join(gfci_due_line(i, fl) for i, fl in gfci_due_today),
         )
-        body += (
-            "<div class='card'><h2>GFCI tests overdue or do not use</h2>"
-            + ("".join(gfci_line(i, fl) for i, fl in gfci_attention) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "GFCI tests overdue or do not use",
+            overdue="".join(gfci_line(i, fl) for i, fl in gfci_attention),
         )
         # An electrical installation past its entered inspection
         # interval, or do-not-use after a failed inspection,
@@ -177,16 +173,12 @@ class DashboardPart3Mixin(PageMixin):
                 electrical_due_today.append(line)
             else:
                 electrical_lines.append(line)
-        body += (
-            "<div class='card'><h2>Electrical inspections due today</h2>"
-            + ("".join(electrical_due_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Electrical inspections due today", due_today="".join(electrical_due_today)
         )
-        body += (
-            "<div class='card'><h2>Electrical inspections overdue "
-            "or do not use</h2>"
-            + ("".join(electrical_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Electrical inspections overdue or do not use",
+            overdue="".join(electrical_lines),
         )
         # A tool past its entered inspection interval, or
         # do-not-use after a failed inspection, stays named on
@@ -242,14 +234,11 @@ class DashboardPart3Mixin(PageMixin):
                 f"{esc(item['location'])}, {esc(item['site_name'])}, "
                 f"{detail}</p>"
             )
-        body += (
-            "<div class='card'><h2>Tool inspections due today</h2>"
-            + ("".join(tool_due_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Tool inspections due today", due_today="".join(tool_due_today)
         )
-        body += (
-            "<div class='card'><h2>Tool inspections overdue "
-            "or do not use</h2>" + ("".join(tool_lines) or "<p>None.</p>") + "</div>"
+        sections.section(
+            "Tool inspections overdue or do not use", overdue="".join(tool_lines)
         )
         # A live PPE issue at or past its entered replacement
         # interval stays named on the morning list, with its
@@ -286,16 +275,8 @@ class DashboardPart3Mixin(PageMixin):
                 f"{esc(due)}, <b class='overdue'>{days} "
                 f"day{'s' if days != 1 else ''} overdue</b></p>"
             )
-        body += (
-            "<div class='card'><h2>PPE replacements due today</h2>"
-            + ("".join(ppe_due_today) or "<p>None.</p>")
-            + "</div>"
-        )
-        body += (
-            "<div class='card'><h2>PPE replacements overdue</h2>"
-            + ("".join(ppe_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("PPE replacements due today", due_today="".join(ppe_due_today))
+        sections.section("PPE replacements overdue", overdue="".join(ppe_lines))
         # An open site with workers on its roster and no live
         # heat-plan check recorded for today stays named on the
         # morning list until today's check is recorded on the
@@ -331,11 +312,7 @@ class DashboardPart3Mixin(PageMixin):
                 )
                 + "none today</p>"
             )
-        body += (
-            "<div class='card'><h2>Heat-plan check missing today</h2>"
-            + ("".join(heat_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Heat-plan check missing today", due_today="".join(heat_lines))
         # A heat-plan check that found an element not ready
         # stays named on the morning list, like a fall area not
         # ready: recording today's check clears the missing card
@@ -379,11 +356,7 @@ class DashboardPart3Mixin(PageMixin):
                 )
                 + "</p>"
             )
-        body += (
-            "<div class='card'><h2>Heat-plan checks with gaps</h2>"
-            + ("".join(heat_gap_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Heat-plan checks with gaps", "".join(heat_gap_lines))
         # A fall-protection area whose latest standing check is
         # not ready stays named on the morning list, out of
         # service, until a passing check is recorded on its own
@@ -392,4 +365,3 @@ class DashboardPart3Mixin(PageMixin):
         # named the same way: board_state counts it never
         # checked from its opened date, so it must not read
         # clean here while the board counts it unchecked.
-        return body

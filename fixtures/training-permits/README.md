@@ -12,7 +12,7 @@ an OSHA period. Sources:
 | --- | ---: | --- |
 | `settings.csv` | 4 | owner-chosen alert horizon, fire-watch period, permit validity policy — asked, never preselected |
 | `companies.csv` | 3 | own company + 2 subcontractors |
-| `workers.csv` | 9 | 4 own + 3 SteelFix + 2 VoltEdge; Arabic + English names; two date formats |
+| `workers.csv` | 9 | 4 own + 3 SteelFix + 2 VoltEdge; names in Latin letters; two date formats |
 | `training.csv` | 10 | calendar-expiry, trigger-retraining, and card-expiry records side by side |
 | `permits.csv` | 9 | hot work 3, confined space 2, electrical 2, lifting 2 |
 | `hours-incidents.csv` | 3 | April hours and recordable cases by company |

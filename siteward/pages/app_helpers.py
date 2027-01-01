@@ -40,7 +40,12 @@ class AppHelpersMixin(PageMixin):
         return (
             status,
             [("Content-Type", "text/html; charset=utf-8")],
-            page(title, body, getattr(self, "_csrf", "")),
+            page(
+                title,
+                body,
+                getattr(self, "_csrf", ""),
+                getattr(self, "_page_path", "/"),
+            ),
         )
 
     def redirect(self, location: str) -> Response:

@@ -6,25 +6,12 @@ from typing import TYPE_CHECKING
 
 from .. import forms as formlib
 from .. import store
-from .common import Connection, Fields, Files, PageMixin, Response, esc
-from .companies_figures import CompanyFiguresData
+from .common import Connection, Fields, Files, Response, esc
+from .companies_figures import CompanyFiguresView
 
 
-class CompaniesPageMixin(PageMixin):
+class CompaniesPageMixin(CompanyFiguresView):
     if TYPE_CHECKING:
-
-        def _company_figures(
-            self,
-            conn: Connection,
-            start: str,
-            end: str,
-            site_id: int | None = None,
-            include_names: bool = True,
-        ) -> CompanyFiguresData: ...
-
-        def _companies_html(
-            self, data: CompanyFiguresData, heading: str, scope: str = "all sites"
-        ) -> str: ...
 
         def _company_errors(
             self, conn: Connection, f: Fields, exclude_id: object = None

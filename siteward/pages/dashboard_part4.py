@@ -3,13 +3,16 @@
 from datetime import date
 
 from .common import Connection, PageMixin, Row, esc
+from .dashboard_part1 import DashboardSections
 from .drills_csv import next_due as drill_next_due
 from .emergency_card_actions import next_review as card_next_review
 from .fall_board_actions import board_state as fall_board_state
 
 
 class DashboardPart4Mixin(PageMixin):
-    def _dashboard_part4(self, conn: Connection, today: date, body: str) -> str:
+    def _dashboard_part4(
+        self, conn: Connection, today: date, sections: DashboardSections
+    ) -> None:
         fall_latest: dict[int, Row] = {}
         for row in conn.execute(
             "SELECT * FROM fall_area_checks WHERE withdrawn=0 ORDER BY checked_date, id"
@@ -76,18 +79,13 @@ class DashboardPart4Mixin(PageMixin):
                 f"({days} day{'s' if days != 1 else ''} ago): "
                 f"{esc(latest['findings'])}</p>"
             )
-        body += (
-            "<div class='card'><h2>Fall-protection areas not ready</h2>"
-            + ("".join(fall_lines) or "<p>None.</p>")
-            + "</div>"
-            "<div class='card'><h2>Fall-protection areas "
-            "never checked</h2>" + ("".join(fall_never) or "<p>None.</p>") + "</div>"
-            "<div class='card'><h2>Fall-protection checks due today</h2>"
-            + ("".join(fall_due_today) or "<p>None.</p>")
-            + "</div>"
-            "<div class='card'><h2>Fall-protection checks overdue</h2>"
-            + ("".join(fall_overdue) or "<p>None.</p>")
-            + "</div>"
+        sections.section("Fall-protection areas not ready", "".join(fall_lines))
+        sections.section("Fall-protection areas never checked", "".join(fall_never))
+        sections.section(
+            "Fall-protection checks due today", due_today="".join(fall_due_today)
+        )
+        sections.section(
+            "Fall-protection checks overdue", overdue="".join(fall_overdue)
         )
         # A present chemical with no SDS file on record stays
         # named on the morning list until the SDS is attached or
@@ -108,10 +106,8 @@ class DashboardPart4Mixin(PageMixin):
                 "SDS missing</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Chemicals with no SDS on file</h2>"
-            + ("".join(sds_line(r) for r in sds_missing) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Chemicals with no SDS on file", "".join(sds_line(r) for r in sds_missing)
         )
         # A present chemical expiring today is named on the
         # morning list before it becomes past expiry tomorrow,
@@ -134,11 +130,9 @@ class DashboardPart4Mixin(PageMixin):
                 "expiring today, still present</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Chemical containers "
-            "expiring today</h2>"
-            + ("".join(expiring_line(r) for r in expiring_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Chemical containers expiring today",
+            due_today="".join(expiring_line(r) for r in expiring_today),
         )
         # A present chemical past the expiry date printed on its
         # container (copied in by the manager; no interval is
@@ -165,10 +159,9 @@ class DashboardPart4Mixin(PageMixin):
                 "still present</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Chemical containers past expiry</h2>"
-            + ("".join(expiry_line(r) for r in past_expiry) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Chemical containers past expiry",
+            overdue="".join(expiry_line(r) for r in past_expiry),
         )
         # A site whose next drill is due today, or past the
         # manager-entered drill cadence, stays named on the
@@ -205,16 +198,10 @@ class DashboardPart4Mixin(PageMixin):
                 f"{esc(drill['drill_date'])}, next due {esc(due)}, "
                 f"{days} day{'s' if days != 1 else ''} overdue</p>"
             )
-        body += (
-            "<div class='card'><h2>Emergency drill due today</h2>"
-            + ("".join(drill_today_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Emergency drill due today", due_today="".join(drill_today_lines)
         )
-        body += (
-            "<div class='card'><h2>Emergency drills overdue</h2>"
-            + ("".join(drill_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Emergency drills overdue", overdue="".join(drill_lines))
         # A drill finding at or past its entered due date that
         # was never converted (or whose action was withdrawn)
         # stays named on the morning list until a live
@@ -256,15 +243,12 @@ class DashboardPart4Mixin(PageMixin):
                     f"{days} day{'s' if days != 1 else ''} overdue, "
                     f"{state}</p>"
                 )
-        body += (
-            "<div class='card'><h2>Drill findings due today, "
-            "not yet converted</h2>"
-            + ("".join(finding_today_lines) or "<p>None.</p>")
-            + "</div>"
-            "<div class='card'><h2>Drill findings overdue, "
-            "not yet converted</h2>"
-            + ("".join(finding_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Drill findings due today, not yet converted",
+            due_today="".join(finding_today_lines),
+        )
+        sections.section(
+            "Drill findings overdue, not yet converted", overdue="".join(finding_lines)
         )
         # People still missing at a drill muster stay named on
         # the morning list until each is accounted for on the
@@ -301,11 +285,7 @@ class DashboardPart4Mixin(PageMixin):
                 + (f": {names}" if names else "")
                 + "</p>"
             )
-        body += (
-            "<div class='card'><h2>Drill muster missing</h2>"
-            + ("".join(muster_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Drill muster missing", "".join(muster_lines))
         # A live emergency card at or past its manager-entered
         # review interval stays named on the morning list,
         # assembly point included, until the card is re-verified
@@ -338,16 +318,10 @@ class DashboardPart4Mixin(PageMixin):
                 f"<p class='overdue'>{line}{days} "
                 f"day{'s' if days != 1 else ''} overdue</p>"
             )
-        body += (
-            "<div class='card'><h2>Assembly point review due today</h2>"
-            + ("".join(card_due_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Assembly point review due today", due_today="".join(card_due_today)
         )
-        body += (
-            "<div class='card'><h2>Assembly point review overdue</h2>"
-            + ("".join(card_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Assembly point review overdue", overdue="".join(card_lines))
         # An open site with no live emergency card at all stays
         # named on the morning list until a card is recorded on
         # its screen; a withdrawn card is not a live card, and a
@@ -370,15 +344,10 @@ class DashboardPart4Mixin(PageMixin):
                 f"day{'s' if days != 1 else ''} since opening, "
                 "no emergency card on file</p>"
             )
-        body += (
-            "<div class='card'><h2>Sites with no emergency card</h2>"
-            + ("".join(missing_card_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Sites with no emergency card", "".join(missing_card_lines))
         # A live card at an open site whose contacts are all
         # withdrawn (or never added) names nobody to call, so it
         # stays named here until a live contact stands on it;
         # withdrawing the card hands the site to the no-card line
         # above instead. A closed or not-yet-open site is not
         # named, matching that line.
-        return body

@@ -265,6 +265,7 @@ class HoursBreakdown(TypedDict):
     cross_month: list[CrossMonthEntry]
     partial: list[CrossMonthEntry]
     entries: dict[str, str]
+    entry_details: dict[str, CrossMonthEntry]
     allocation: str
     allocation_label: str
 
@@ -296,6 +297,7 @@ def hours_breakdown(
     cross_month: list[CrossMonthEntry] = []
     partial: list[CrossMonthEntry] = []
     entries: dict[str, str] = {}
+    details: dict[str, CrossMonthEntry] = {}
     start_d, end_d = date.fromisoformat(start), date.fromisoformat(end)
     for r in conn.execute(sql + " ORDER BY period_start, id", params):
         p_start = date.fromisoformat(r["period_start"])
@@ -325,6 +327,7 @@ def hours_breakdown(
             "unallocated": str(unalloc),
             "outside": str(entry_outside),
         }
+        details[str(r["id"])] = entry
         if crosses:
             cross_month.append(entry)
         if p_start < start_d or p_end > end_d:
@@ -337,6 +340,7 @@ def hours_breakdown(
         "cross_month": cross_month,
         "partial": partial,
         "entries": entries,
+        "entry_details": details,
         "allocation": allocation,
         "allocation_label": HOURS_ALLOCATION_LABELS[allocation],
     }

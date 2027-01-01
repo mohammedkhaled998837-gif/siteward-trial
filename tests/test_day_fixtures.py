@@ -15,6 +15,23 @@ DIRTY = ROOT / "fixtures" / "dirty"
 
 
 class FixtureDayTests(unittest.TestCase):
+    def test_worked_examples_use_latin_names(self):
+        for directory in (
+            "clean",
+            "dirty",
+            "quarter",
+            "inspection-plan",
+            "owner-report",
+            "training-permits",
+        ):
+            for path in (ROOT / "fixtures" / directory).glob("*.csv"):
+                self.assertTrue(path.read_bytes().decode("utf-8-sig").isascii(), path)
+        for path in (
+            CLEAN / "roster.csv",
+            ROOT / "fixtures/quarter/roster-january.csv",
+        ):
+            self.assertIn(",Adrian Bell,", path.read_text(encoding="utf-8"))
+
     def setUp(self):
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)

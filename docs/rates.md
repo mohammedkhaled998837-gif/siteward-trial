@@ -84,6 +84,17 @@ except that the printed DAFW and restricted parts are allocated in
 cents as described earlier so they sum to the printed DART rate.
 The report always shows hours and case counts beside the rates.
 
+## Reading hours
+
+Reports, printed copies and readable CSV files show whole hours without
+a decimal point and fractional hours to at most two decimal places.
+For example, 3 days of a 31-day period with 100 hours gives 9.68 hours
+on screen. With one case, the rate is 20,666.67 because the calculation
+uses 300 ÷ 31 hours. The allocation notice balances its rounded parts
+against the entry total. The Hours edit field keeps the original value
+so saving an entry cannot round it by accident. Previously issued copies
+and agency files keep their original formats.
+
 ## Sources
 
 <https://www.osha.gov/sites/default/files/OSHA-RK-Forms-Package.pdf> and

@@ -6,6 +6,7 @@ from typing import cast
 
 from .. import forms as formlib
 from .. import rules, store
+from ..forms_tables import display_hours
 from .common import Connection, Fields, Files, Response, Row, esc
 from .year_form300 import YearForm300Mixin
 from .year_forms_helpers import YearFormsHelpersMixin
@@ -304,7 +305,7 @@ class YearFormsMixin(YearFormsHelpersMixin, YearForm300Mixin):
         imported_parts = self._imported_hours_parts(conn, site, year)
         imported_hours = sum((part for _name, part in imported_parts), Decimal(0))
         imported_components = " + ".join(
-            f"{esc(name)}: {part}" for name, part in imported_parts
+            f"{esc(name)}: {display_hours(part)}" for name, part in imported_parts
         )
         avg = summary["annual_average_employees"] if summary else ""
         hours = summary["total_hours_worked"] if summary else ""
@@ -334,7 +335,7 @@ class YearFormsMixin(YearFormsHelpersMixin, YearForm300Mixin):
         <p>Annual average employees: <b>{esc(avg) or "(not entered)"}</b> ·
         Total hours worked: <b>{esc(hours) or "(not entered)"}</b>
         (imported hours for {year} on this log: {imported_components}
-        = {imported_hours}; add the site components, do not add
+        = {display_hours(imported_hours)}; add the site components, do not add
         the total again)</p>
         <p>Post this Summary page from February 1 to April 30 of the year
         following the year covered by the form. All establishments covered
@@ -426,7 +427,7 @@ class YearFormsMixin(YearFormsHelpersMixin, YearForm300Mixin):
         <label>Total hours worked by all employees in {year}</label>
         <input name='total_hours_worked' value='{esc(hours)}' required>
         <p class='small'>Imported hours for the year: {imported_components}
-        = {imported_hours} in total;
+        = {display_hours(imported_hours)} in total;
         enter the figure you certify. Annual average employees: sum of
         employees paid in each pay period divided by the number of pay
         periods, rounded up. Total hours: hours actually worked (exclude

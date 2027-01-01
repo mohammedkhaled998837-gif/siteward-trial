@@ -248,23 +248,23 @@ class SumLinesCoreTests(unittest.TestCase):
         csv_body = self.get(f"/reports.csv?site={site}&start=2026-03-01&end=2026-03-31")
         row = next(iter(csv.DictReader(io.StringIO(csv_body))))
         self.assertEqual(Decimal(row["hours_worked"]), Decimal(0))
-        self.assertEqual(Decimal(row["unallocated_hours"]), Decimal("53.125"))
-        self.assertEqual(Decimal(row["outside_period_hours"]), Decimal("46.875"))
+        self.assertEqual(Decimal(row["unallocated_hours"]), Decimal("53.12"))
+        self.assertEqual(Decimal(row["outside_period_hours"]), Decimal("46.88"))
         self.assertEqual(
             Decimal(row["hours_in_entries_overlapping_period"]), Decimal(100)
         )
         flat = self.owner_csv(month="2026-03", site=str(site))
-        self.assertEqual(Decimal(flat["Combined unallocated_hours"]), Decimal("53.125"))
+        self.assertEqual(Decimal(flat["Combined unallocated_hours"]), Decimal("53.12"))
         self.assertEqual(
-            Decimal(flat["Combined outside_period_hours"]), Decimal("46.875")
+            Decimal(flat["Combined outside_period_hours"]), Decimal("46.88")
         )
         owner = self.get(f"/reports/owner?month=2026-03&site={site}")
-        self.assertIn("46.875 outside", owner)
+        self.assertIn("46.88 outside", owner)
         # Non-cross-month partial: 310h Jan1-31 seen Jan10-20.
         self.hours(site, "2027-01-01", "2027-01-31", "310")
         body = self.get(f"/reports?site={site}&start=2027-01-10&end=2027-01-20")
-        self.assertIn("110.00 unallocated", body)
-        self.assertIn("200.00 outside", body)
+        self.assertIn("110 unallocated", body)
+        self.assertIn("200 outside", body)
 
     # 5 -----------------------------------------------------------------
     def test_companies_subtotal_unassigned_permits_once(self):
@@ -411,7 +411,7 @@ class SumLinesCoreTests(unittest.TestCase):
         self.hours(site, "2027-04-01", "2027-04-30", "1234567.89", "E9")
         self.hours(site, "2027-03-01", "2027-03-31", "0.11", "E9")
         body = self.get("/hours")
-        self.assertIn("1234568.00h", body)
+        self.assertIn("1234568h", body)
         # Printed hours value outside the (print-hidden) edit form.
         self.assertIn("<span class='print-hours'>1234567.89</span>", body)
         companies = self.get(f"/companies?site={site}&start=2027-04-01&end=2027-04-30")

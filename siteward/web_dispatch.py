@@ -179,6 +179,7 @@ class AppDispatchMixin(PageMixin):
             return [page("Forbidden", "<h1>Forbidden</h1><p>" + rejection + "</p>", "")]
         method = environ["REQUEST_METHOD"]
         path = environ.get("PATH_INFO", "/")
+        self._page_path = path
         parsed_query = parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True)
         query = {k: v[0] for k, v in parsed_query.items()}
         # A query parameter sent twice with different values is

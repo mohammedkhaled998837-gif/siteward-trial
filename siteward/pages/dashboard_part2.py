@@ -4,11 +4,14 @@ from datetime import date, timedelta
 from typing import cast
 
 from .common import Connection, PageMixin, Row, esc
+from .dashboard_part1 import DashboardSections
 from .first_aid_actions import kit_flags
 
 
 class DashboardPart2Mixin(PageMixin):
-    def _dashboard_part2(self, conn: Connection, today: date, body: str) -> str:
+    def _dashboard_part2(
+        self, conn: Connection, today: date, sections: DashboardSections
+    ) -> None:
         expired_training = conn.execute(
             "SELECT t.record_id, t.worker_id, t.topic, t.expiry_kind, "
             "t.expiry_or_review_date, w.full_name FROM "
@@ -82,15 +85,13 @@ class DashboardPart2Mixin(PageMixin):
                 f"{assignment}</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Training expiring today</h2>"
-            + ("".join(training_line(r) for r in expiring_training) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Training expiring today",
+            due_today="".join(training_line(r) for r in expiring_training),
         )
-        body += (
-            "<div class='card'><h2>Expired training</h2>"
-            + ("".join(training_line(r) for r in expired_training) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Expired training",
+            overdue="".join(training_line(r) for r in expired_training),
         )
         # A recorded trigger event makes retraining due now, the
         # same way training_state counts it trigger-due; it stays
@@ -141,10 +142,9 @@ class DashboardPart2Mixin(PageMixin):
                 f"{when}{assignment}</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Training retraining due (trigger)</h2>"
-            + ("".join(trigger_line(r) for r in trigger_training) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Training retraining due (trigger)",
+            "".join(trigger_line(r) for r in trigger_training),
         )
         missing_toolbox = conn.execute(
             "SELECT a.employee_id, a.full_name, t.id talk_id, "
@@ -164,10 +164,9 @@ class DashboardPart2Mixin(PageMixin):
                 "attendance still missing</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Toolbox attendance missing</h2>"
-            + ("".join(toolbox_line(r) for r in missing_toolbox) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Toolbox attendance missing",
+            "".join(toolbox_line(r) for r in missing_toolbox),
         )
         # A subcontractor worker who has not acknowledged the
         # orientation stays named on the morning list until the
@@ -198,13 +197,9 @@ class DashboardPart2Mixin(PageMixin):
                 "acknowledgement still pending</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Subcontractor orientation pending</h2>"
-            + (
-                "".join(orientation_line(r) for r in pending_orientation)
-                or "<p>None.</p>"
-            )
-            + "</div>"
+        sections.section(
+            "Subcontractor orientation pending",
+            "".join(orientation_line(r) for r in pending_orientation),
         )
         # A crane lift planned for today and neither completed
         # nor withdrawn is named on the morning list before the
@@ -218,19 +213,15 @@ class DashboardPart2Mixin(PageMixin):
             "ORDER BY l.plan_id",
             (today.isoformat(),),
         ).fetchall()
-        body += (
-            "<div class='card'><h2>Crane lifts planned today</h2>"
-            + (
-                "".join(
-                    f"<p><a href='/lifts/{r['id']}'>"
-                    f"{esc(r['plan_id'])}</a> — {esc(r['crane'])}, "
-                    f"{esc(r['site_name'])}, planned "
-                    f"{esc(r['planned_date'])}, still open</p>"
-                    for r in today_lifts
-                )
-                or "<p>None.</p>"
-            )
-            + "</div>"
+        sections.section(
+            "Crane lifts planned today",
+            due_today="".join(
+                f"<p><a href='/lifts/{r['id']}'>"
+                f"{esc(r['plan_id'])}</a> — {esc(r['crane'])}, "
+                f"{esc(r['site_name'])}, planned "
+                f"{esc(r['planned_date'])}, still open</p>"
+                for r in today_lifts
+            ),
         )
         # A crane lift past its planned date and neither
         # completed nor withdrawn stays named on the morning
@@ -256,10 +247,9 @@ class DashboardPart2Mixin(PageMixin):
                 "still open</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Crane lifts past planned date</h2>"
-            + ("".join(lift_line(r) for r in past_lifts) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Crane lifts past planned date",
+            overdue="".join(lift_line(r) for r in past_lifts),
         )
         # Excavations need a daily competent-person inspection
         # (1926.651(k)(1)); one not inspected today stays named
@@ -314,10 +304,9 @@ class DashboardPart2Mixin(PageMixin):
                 f"{detail}</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Excavations not inspected today or do-not-enter</h2>"
-            + ("".join(excavation_line(r) for r in due_excavations) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Excavations not inspected today or do-not-enter",
+            due_today="".join(excavation_line(r) for r in due_excavations),
         )
         # A scaffold whose entered inspection interval ends
         # today or earlier, whose latest standing inspection
@@ -337,7 +326,12 @@ class DashboardPart2Mixin(PageMixin):
             "WHERE sc.withdrawn=0 ORDER BY sc.erected_date, sc.tag_id"
         ).fetchall()
 
-        def scaffold_line(r: Row) -> str | None:
+        late_lines: list[str] = []
+        today_lines: list[str] = []
+
+        scaffold_lines: list[str] = []
+        for r in scaffold_rows:
+            priority = scaffold_lines
             if r["result"] == "fail":
                 detail = (
                     f"do not use — failed {esc(r['inspected_date'])}: "
@@ -345,7 +339,7 @@ class DashboardPart2Mixin(PageMixin):
                 )
             elif r["inspected_date"] is None:
                 if str(r["erected_date"]) > today.isoformat():
-                    return None
+                    continue
                 detail = f"never inspected, erected {esc(r['erected_date'])}"
             else:
                 start = date.fromisoformat(
@@ -354,30 +348,30 @@ class DashboardPart2Mixin(PageMixin):
                 try:
                     due = start + timedelta(days=int(r["inspection_interval_days"]))
                 except OverflowError:
-                    return None
+                    continue
                 if due > today:
-                    return None
+                    continue
                 if due == today:
+                    priority = today_lines
                     detail = f"inspection due today {due.isoformat()}"
                 else:
+                    priority = late_lines
                     days = (today - due).days
                     detail = (
                         f"inspection due {due.isoformat()}, {days} "
                         f"day{'s' if days != 1 else ''} overdue"
                     )
-            return (
+            priority.append(
                 f"<p class='overdue'><a href='/scaffolds/{r['id']}'>"
                 f"{esc(r['tag_id'])}</a> — {esc(r['location'])}, "
                 f"{esc(r['site_name'])}, {detail}</p>"
             )
 
-        scaffold_lines = [
-            line for r in scaffold_rows if (line := scaffold_line(r)) is not None
-        ]
-        body += (
-            "<div class='card'><h2>Scaffolds needing inspection</h2>"
-            + ("".join(scaffold_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Scaffolds needing inspection",
+            other="".join(scaffold_lines),
+            overdue="".join(late_lines),
+            due_today="".join(today_lines),
         )
         # A first-aid kit whose entered check falls due today
         # or earlier, incomplete after a missing-items check,
@@ -394,7 +388,12 @@ class DashboardPart2Mixin(PageMixin):
         ):
             checks_by_kit.setdefault(int(check["kit_pk"]), []).append(check)
 
-        def kit_line(kit: Row) -> str | None:
+        late_lines = []
+        today_lines = []
+
+        kit_lines: list[str] = []
+        for kit in kit_rows:
+            priority = kit_lines
             flags = kit_flags(
                 kit, checks_by_kit.get(int(kit["id"]), []), today.isoformat()
             )
@@ -409,28 +408,29 @@ class DashboardPart2Mixin(PageMixin):
                 )
             overdue_days = flags["overdue_days"]
             if isinstance(overdue_days, int) and overdue_days:
+                priority = late_lines
                 details.append(
                     f"check due {esc(flags['due'])}, {overdue_days} "
                     f"day{'s' if overdue_days != 1 else ''} overdue"
                 )
             elif str(flags["due"]) == today.isoformat():
+                priority = today_lines
                 details.append(f"check due today {esc(flags['due'])}")
             if not details:
-                return None
-            return (
+                continue
+            priority.append(
                 f"<p class='overdue'><a href='/first-aid/{kit['id']}'>"
                 f"{esc(kit['kit_id'])}</a> — {esc(kit['location'])}, "
                 f"{esc(kit['site_name'])}, responsible "
                 f"{esc(kit['responsible'])}, {', '.join(details)}</p>"
             )
 
-        kit_lines = [line for kit in kit_rows if (line := kit_line(kit)) is not None]
-        body += (
-            "<div class='card'><h2>First-aid kits needing attention</h2>"
-            + ("".join(kit_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "First-aid kits needing attention",
+            other="".join(kit_lines),
+            overdue="".join(late_lines),
+            due_today="".join(today_lines),
         )
         # An entry still open past its permit end stays named on
         # the morning list with who is inside; only a recorded
         # exit clears it, nothing auto-exits overnight.
-        return body

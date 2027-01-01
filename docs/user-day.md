@@ -43,21 +43,24 @@ The first screen answers "what is late?" before anything else:
 
 - Corrective actions past their due date, oldest first, each with site,
   owner, due date, and the inspection or case it came from.
-- Actions due today and this week.
+- Actions due today, followed by those due later this week.
 - Cases recorded but not yet entered on the log within the 7-calendar-day
   window (1904.29(b)(3)), and cases whose classification is still
   undecided.
 - Inspections planned for today, if the manager schedules them.
 
-Nothing on this screen needs a file. Clicking an item goes to the record
-itself. The point of the step: the manager starts the day from exceptions,
-not from a blank form.
+Open the count below the last item to see which checks are clear.
+With all 71 clear, Today says “Nothing is waiting today.” Setup reminders
+remain visible. Choose **Settings → Import** to load files, **Reports →
+Hours** to correct an entry or **Inspections and actions → Actions** to
+follow up. Each register groups its related boards above the heading.
 
 ## Step 2 — Import the worker roster and hours
 
 Two ordinary CSV files, the kind a spreadsheet or HR export produces.
-Arabic and English names, quoted fields containing commas, and the date
-format chosen in settings are all normal input, not errors.
+The worked examples use Latin letters. You can also import names in
+other alphabets, quoted fields containing commas and dates in the format
+chosen in Settings.
 
 **Roster file** (`fixtures/clean/roster.csv` is the worked example):
 

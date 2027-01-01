@@ -1,6 +1,7 @@
 """Monthly report pages."""
 
 from .. import rules, store
+from ..forms_tables import display_hours
 from .common import Connection, Fields, Files, Response, esc
 from .reports_common import hours_total, plan_summary, recordable_cases
 from .reports_monthly_csv import ReportsMonthlyCsvMixin
@@ -129,14 +130,15 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin, ReportsMonthlyIssuedMixin):
         near_misses = figures["near_misses"]
         median_days = figures["median_days"]
         mean_days = figures["mean_days"]
+        shown_hours = display_hours(hours)
         trir_count, trir_label = self._trir_count(conn, cases)
         if trir_count is None:
             trir_row = (
                 f"<tr><th>TRIR, columns H + I + J = {len(cases) - deaths} "
-                f"× 200,000 ÷ {hours}</th>"
+                f"× 200,000 ÷ {shown_hours}</th>"
                 f"<td><b>{self._rate_text(len(cases) - deaths, hours)}</b></td></tr>"
                 f"<tr><th>TRIR, columns G + H + I + J = {len(cases)} "
-                f"× 200,000 ÷ {hours}</th>"
+                f"× 200,000 ÷ {shown_hours}</th>"
                 f"<td><b>{self._rate_text(len(cases), hours)}</b></td></tr>"
                 "<tr><td colspan='2'>OSHA sources differ on whether deaths "
                 "are in the TRIR numerator; both are shown. Choose the "
@@ -145,23 +147,23 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin, ReportsMonthlyIssuedMixin):
         else:
             trir_row = (
                 f"<tr><th>TRIR ({trir_label}) = {trir_count} × 200,000 "
-                f"÷ {hours}</th>"
+                f"÷ {shown_hours}</th>"
                 f"<td><b>{self._rate_text(trir_count, hours)}</b></td></tr>"
             )
         if trir_count is None:
             trifr_row = (
                 f"<tr><th>TRIFR, columns H + I + J = {len(cases) - deaths} "
-                f"× 1,000,000 ÷ {hours}</th>"
+                f"× 1,000,000 ÷ {shown_hours}</th>"
                 f"<td><b>{self._trifr_text(len(cases) - deaths, hours)}</b>"
                 "</td></tr>"
                 f"<tr><th>TRIFR, columns G + H + I + J = {len(cases)} "
-                f"× 1,000,000 ÷ {hours}</th>"
+                f"× 1,000,000 ÷ {shown_hours}</th>"
                 f"<td><b>{self._trifr_text(len(cases), hours)}</b></td></tr>"
             )
         else:
             trifr_row = (
                 f"<tr><th>TRIFR ({trir_label}) = {trir_count} × 1,000,000 "
-                f"÷ {hours}</th>"
+                f"÷ {shown_hours}</th>"
                 f"<td><b>{self._trifr_text(trir_count, hours)}</b></td></tr>"
             )
         dart_rate_text, dafw_rate_text, restricted_rate_text = self._dart_rate_texts(
@@ -181,57 +183,58 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin, ReportsMonthlyIssuedMixin):
         (w_start, w_end, w_hours, w_cases, w_dart, w_trir, w_deaths) = self._rolling12(
             conn, end, site_id
         )
+        window_hours = display_hours(w_hours)
         if w_trir is None:
             rolling_trir_row = (
                 f"<tr><th>Rolling TRIR, columns H + I + J = "
-                f"{w_cases - w_deaths} × 200,000 ÷ {w_hours}</th>"
+                f"{w_cases - w_deaths} × 200,000 ÷ {window_hours}</th>"
                 f"<td><b>{self._rate_text(w_cases - w_deaths, w_hours)}</b>"
                 "</td></tr>"
                 f"<tr><th>Rolling TRIR, columns G + H + I + J = "
-                f"{w_cases} × 200,000 ÷ {w_hours}</th>"
+                f"{w_cases} × 200,000 ÷ {window_hours}</th>"
                 f"<td><b>{self._rate_text(w_cases, w_hours)}</b></td></tr>"
             )
         else:
             rolling_trir_row = (
                 f"<tr><th>Rolling TRIR = {w_trir} × 200,000 "
-                f"÷ {w_hours}</th>"
+                f"÷ {window_hours}</th>"
                 f"<td><b>{self._rate_text(w_trir, w_hours)}</b></td></tr>"
             )
         rolling_rows = (
             f"<tr><th>Rolling 12 months ({w_start} to {w_end}) "
-            f"hours</th><td>{w_hours}</td></tr>"
+            f"hours</th><td>{window_hours}</td></tr>"
             f"<tr><th>Rolling recordable cases</th><td>{w_cases}</td></tr>"
             f"<tr><th>Rolling DART cases</th><td>{w_dart}</td></tr>"
             f"{rolling_trir_row}"
             f"<tr><th>Rolling DART rate = {w_dart} × 200,000 "
-            f"÷ {w_hours}</th>"
+            f"÷ {window_hours}</th>"
             f"<td><b>{self._rate_text(w_dart, w_hours)}</b></td></tr>"
         )
         body += f"""
         <table>
-        <tr><th>Total hours worked (imported)</th><td>{hours}</td></tr>
+        <tr><th>Total hours worked (imported)</th><td>{shown_hours}</td></tr>
         {main_cases_row}
         {log_cases_row}
         <tr><th>Deaths (column G, shown separately)</th><td>{deaths}</td></tr>
         <tr><th>DART cases (days away / restriction / transfer)</th><td>{dart}</td></tr>
         {trir_row}
-        <tr><th>DART rate = {dart} × 200,000 ÷ {hours}</th>
+        <tr><th>DART rate = {dart} × 200,000 ÷ {shown_hours}</th>
         <td><b>{dart_rate_text}</b></td></tr>
         <tr><th>Days-away cases (column H, DAFW)</th>
         <td>{days_away_cases}</td></tr>
-        <tr><th>DAFW rate = {days_away_cases} × 200,000 ÷ {hours}</th>
+        <tr><th>DAFW rate = {days_away_cases} × 200,000 ÷ {shown_hours}</th>
         <td><b>{dafw_rate_text}</b></td></tr>
         <tr><th>Job transfer / restriction cases (column I)</th>
         <td>{restricted_cases}</td></tr>
-        <tr><th>Restricted rate = {restricted_cases} × 200,000 ÷ {hours}</th>
+        <tr><th>Restricted rate = {restricted_cases} × 200,000 ÷ {shown_hours}</th>
         <td><b>{restricted_rate_text}</b></td></tr>
         <tr><th>Lost-time cases (fatalities + days away,
         columns G + H)</th><td>{lost_time_cases}</td></tr>
-        <tr><th>LTIFR = {lost_time_cases} × 1,000,000 ÷ {hours}</th>
+        <tr><th>LTIFR = {lost_time_cases} × 1,000,000 ÷ {shown_hours}</th>
         <td><b>{self._ltifr_text(lost_time_cases, hours)}</b></td></tr>
         {trifr_row}
         <tr><th>Severity days (columns K + L)</th><td>{severity_days}</td></tr>
-        <tr><th>Severity rate = {severity_days} × 200,000 ÷ {hours}</th>
+        <tr><th>Severity rate = {severity_days} × 200,000 ÷ {shown_hours}</th>
         <td><b>{self._rate_text(severity_days, hours)}</b></td></tr>
         <tr><th>Median DART days per case (columns K + L, cases
         H + I)</th><td><b>{_median_text(median_days)}</b></td></tr>
@@ -239,7 +242,7 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin, ReportsMonthlyIssuedMixin):
         H + I)</th><td><b>{_mean_text(mean_days)}</b></td></tr>
         <tr><th>Near misses reported in period (live; not recordable
         cases)</th><td>{near_misses}</td></tr>
-        <tr><th>Near-miss rate = {near_misses} × 200,000 ÷ {hours}</th>
+        <tr><th>Near-miss rate = {near_misses} × 200,000 ÷ {shown_hours}</th>
         <td><b>{self._rate_text(near_misses, hours)}</b></td></tr>
         {rolling_rows}
         </table>
@@ -324,7 +327,7 @@ class ReportsMonthlyMixin(ReportsMonthlyCsvMixin, ReportsMonthlyIssuedMixin):
                     else "see above"
                 )
                 rows += (
-                    f"<tr><td>{esc(s['name'])}</td><td>{s_hours}{note}</td>"
+                    f"<tr><td>{esc(s['name'])}</td><td>{display_hours(s_hours)}{note}</td>"
                     f"<td>{len(s_cases)}</td><td>{s_dart}</td>"
                     f"<td>{s_trir_text}</td>"
                     f"<td>{self._rate_text(s_dart, s_hours)}</td></tr>"

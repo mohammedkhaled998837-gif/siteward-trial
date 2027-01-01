@@ -3,13 +3,13 @@
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from .common import Connection, Fields, PageMixin, Row
-from .companies_figures import CompanyFiguresData
+from .common import Connection, Fields, Row
+from .companies_figures import CompanyFiguresView
 from .correct_hours import OrphanHours
 from .reports_types import Causes, Figures, HoursBreakdown, Payload
 
 
-class ReportsBaseMixin(PageMixin):
+class ReportsBaseMixin(CompanyFiguresView):
     """Signatures shared across the report mixins.
 
     ReportsMixin combines the report mixins and the wider app
@@ -45,6 +45,11 @@ class ReportsBaseMixin(PageMixin):
 
         def _trifr_text(self, recordable_cases: int, hours: Decimal) -> str: ...
 
+        @staticmethod
+        def _printed_hours(
+            total: Decimal, allocated: Decimal, unallocated: Decimal, outside: Decimal
+        ) -> tuple[str, str, str, str]: ...
+
         def _allocation_notice(self, breakdown: HoursBreakdown) -> str: ...
 
         def _figures_trir(
@@ -59,13 +64,11 @@ class ReportsBaseMixin(PageMixin):
             self, conn: Connection, payload: Payload, start: str, end: str
         ) -> str: ...
 
-        def _reconciliation_by_site_html(
-            self,
-            issued_payloads: list[Payload],
-            payload: Payload,
-            causes: Causes,
-            **table_kwargs: str,
-        ) -> str: ...
+        def _reconciliation_data(
+            self, conn: Connection, issued: list[Row], noun: str
+        ) -> Payload: ...
+
+        def _reconciliation_html(self, baseline: Payload, payload: Payload) -> str: ...
 
         def _reconciliation_causes(
             self, conn: Connection, issued: list[Row], noun: str
@@ -116,7 +119,7 @@ class ReportsBaseMixin(PageMixin):
 
         def _owner_csv(self, payload: Payload) -> str: ...
 
-        # Helpers provided by other app mixins (companies/corrections).
+        # Helpers provided by other app mixins (corrections).
         def _orphan_hours(
             self,
             conn: Connection,
@@ -126,16 +129,3 @@ class ReportsBaseMixin(PageMixin):
         ) -> list[OrphanHours]: ...
 
         def _orphan_warning(self, orphans: list[OrphanHours]) -> str: ...
-
-        def _company_figures(
-            self,
-            conn: Connection,
-            start: str,
-            end: str,
-            site_id: int | None = None,
-            include_names: bool = True,
-        ) -> CompanyFiguresData: ...
-
-        def _companies_html(
-            self, data: CompanyFiguresData, heading: str, scope: str = "all sites"
-        ) -> str: ...

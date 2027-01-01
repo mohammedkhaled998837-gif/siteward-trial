@@ -5,8 +5,11 @@
 This page walks through one working day in Siteward, screen by
 screen, in the order the safety manager meets them.
 
-1. **Today** — overdue corrective actions (oldest first), actions due
-   today and this week, undecided cases, recordable cases learned of
+1. **Today** — overdue work comes first, then work due today, then
+   the remaining items. Open the count below the last item to see all
+   clear checks. An empty day says “Nothing is waiting today.”
+   The checks include overdue corrective actions (oldest first), actions
+   due today and later this week, undecided cases, recordable cases learned of
    more than 7 calendar days after the incident (entry is due within 7
    calendar days of receiving the information, 1904.29(b)(3),
    <https://www.osha.gov/laws-regs/regulations/standardnumber/1904/1904.29>),
@@ -20,7 +23,7 @@ screen, in the order the safety manager meets them.
    filter) is refused naming the parameter, with no Today lists
    shown, instead of being ignored while every site's lists are
    shown as if they were the filtered ones asked for.
-2. **Import** — roster CSV, then hours CSV (formats below). A
+2. **Settings → Import** — roster CSV, then hours CSV (formats below). A
    whitespace control character (VT, FF, NEL) at the start or end
    of any import cell — roster, hours, training or permits — is
    refused by line, naming the column and the character code,
@@ -320,6 +323,13 @@ screen, in the order the safety manager meets them.
    every difference is named with its cause (for example a case
    reclassified after its month was issued), and an unexplained
    difference is stated as unexplained, never absorbed silently.
+   Each site shows its own causes. The combined lines name each site,
+   including both sides of a transfer even if the net change is zero.
+   An hours correction shows the worker ID or site total, entry dates,
+   and hours allocated before and after the correction. A deleted entry
+   from an older report may lack identifying details. The same rules
+   apply to the annual reconciliation. Issuing either report preserves
+   these explanations with its figures for later viewing and printing.
    A quarter cannot be issued while any of its three monthlies is
    missing — the refusal names the missing months. A typed year or
    quarter that is not one is refused naming the typed value (both
@@ -333,14 +343,14 @@ screen, in the order the safety manager meets them.
    silence while another quarter is shown. When the TRIR
    numerator is unchosen and there is a death, both labelled rates
    (H + I + J and G + H + I + J) are shown, never a bare
-   "not chosen". **Annual** (from Month-end) is the same shape one
+   "not chosen". **Reports → Annual report** is the same shape one
    level up: per-site and combined year figures, a Q1–Q4 breakdown
    whose hours and cases sum to the annual line, TRIR/DART from
    annual cases and annual hours (never averaged from quarterly
    rates), and a line-by-line reconciliation against the four
    issued quarters with every difference named by cause. Issuing
-   the annual report freezes the figures and the quarters breakdown
-   under the safety manager's name with its SHA-256; a year cannot
+   the annual report freezes the figures, quarterly breakdown and
+   reconciliation under the safety manager's name with its SHA-256; a year cannot
    be issued while any quarter is missing, and a correction after
    issue is a new version beside the frozen one, only with a
    written reason. A typed annual year that is not one is refused

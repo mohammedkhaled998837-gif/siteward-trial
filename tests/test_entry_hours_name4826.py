@@ -81,8 +81,8 @@ class EntryHoursNameTests(unittest.TestCase):
             Decimal(row["hours_in_entries_overlapping_period"]), Decimal(200)
         )
         self.assertEqual(Decimal(row["hours_worked"]), Decimal(100))
-        self.assertEqual(Decimal(row["unallocated_hours"]), Decimal("53.125"))
-        self.assertEqual(Decimal(row["outside_period_hours"]), Decimal("46.875"))
+        self.assertEqual(Decimal(row["unallocated_hours"]), Decimal("53.12"))
+        self.assertEqual(Decimal(row["outside_period_hours"]), Decimal("46.88"))
 
         owner = self.get("/reports/owner.csv?month=2026-03&site=all")
         flat = {r["figure"]: r["value"] for r in csv.DictReader(io.StringIO(owner))}

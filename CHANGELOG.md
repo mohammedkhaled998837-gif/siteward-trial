@@ -3,6 +3,21 @@
 All notable changes to Siteward are recorded here. Dates are the
 real dates changes were made.
 
+## 0.2.1 — 2027-01-01
+
+- Today puts overdue work first, then work due today. Open the count
+  below the list to see which checks have nothing waiting.
+- Eight keyboard-accessible menus lead to the main pages. Open a page's
+  boards below the menu. The current page is underlined.
+- The Hours delete button now shows the warning in plain English.
+- Quarterly and annual reports identify the site for each correction.
+  A moved case leaves one site and enters the other. New issued copies
+  keep the reconciliation as it stood at issue.
+- Reports and readable CSV downloads show at most two decimal places
+  for hours. Rates still use the full amount. Earlier issued reports
+  keep their original figures and wording.
+- The worked examples use Latin letters for people and companies.
+
 ## 0.2.0 — 2027-01-01
 
 - Something that has already happened (an injury, a training, an

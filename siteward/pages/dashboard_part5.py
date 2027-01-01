@@ -4,12 +4,15 @@ from datetime import date
 
 from .committee_common import _next_due as committee_next_due
 from .common import Connection, PageMixin, esc, fmt_moment, parse_moment
+from .dashboard_part1 import DashboardSections
 from .lone_workers import lone_slots
 from .visitor_induction_actions import valid_through as induction_valid_through
 
 
 class DashboardPart5Mixin(PageMixin):
-    def _dashboard_part5(self, conn: Connection, today: date, body: str) -> str:
+    def _dashboard_part5(
+        self, conn: Connection, today: date, sections: DashboardSections
+    ) -> None:
         no_contact_lines: list[str] = []
         for card in conn.execute(
             "SELECT c.id, c.card_id, c.assembly_point, "
@@ -30,9 +33,8 @@ class DashboardPart5Mixin(PageMixin):
                 f"{esc(card['site_name'])}, assembly point "
                 f"{esc(card['assembly_point'])}, no live contact</p>"
             )
-        body += (
-            "<div class='card'><h2>Emergency cards with no live "
-            "contact</h2>" + ("".join(no_contact_lines) or "<p>None.</p>") + "</div>"
+        sections.section(
+            "Emergency cards with no live contact", "".join(no_contact_lines)
         )
         # A committee decision due today or overdue that was
         # never converted (or whose action was withdrawn) is
@@ -70,15 +72,11 @@ class DashboardPart5Mixin(PageMixin):
                 f"<p class='overdue'>{line}{days} "
                 f"day{'s' if days != 1 else ''} overdue</p>"
             )
-        body += (
-            "<div class='card'><h2>Committee decisions due today</h2>"
-            + ("".join(committee_due_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Committee decisions due today", due_today="".join(committee_due_today)
         )
-        body += (
-            "<div class='card'><h2>Committee decisions overdue</h2>"
-            + ("".join(committee_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Committee decisions overdue", overdue="".join(committee_lines)
         )
         # A site whose latest live committee meeting is past the
         # entered cadence is flagged on the committee list only,
@@ -120,16 +118,10 @@ class DashboardPart5Mixin(PageMixin):
                 f"{esc(due)}, {days} "
                 f"day{'s' if days != 1 else ''} overdue</p>"
             )
-        body += (
-            "<div class='card'><h2>Committee meeting due today</h2>"
-            + ("".join(meeting_due_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Committee meeting due today", due_today="".join(meeting_due_today)
         )
-        body += (
-            "<div class='card'><h2>Committee meeting overdue</h2>"
-            + ("".join(meeting_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Committee meeting overdue", overdue="".join(meeting_lines))
         # A lone shift that ended before today with missed
         # check-ins and no safe return is invisible on Today
         # unless named here: the worker stays on the morning
@@ -178,9 +170,8 @@ class DashboardPart5Mixin(PageMixin):
                 f"{'s' if len(missed) != 1 else ''}, last due "
                 f"{esc(fmt_moment(missed[-1]))}, not returned safe</p>"
             )
-        body += (
-            "<div class='card'><h2>Lone workers with missed "
-            "check-ins</h2>" + ("".join(lone_lines) or "<p>None.</p>") + "</div>"
+        sections.section(
+            "Lone workers with missed check-ins", overdue="".join(lone_lines)
         )
         # A visitor or contractor who was never signed out stays
         # named on the morning list, host included, once the
@@ -217,11 +208,7 @@ class DashboardPart5Mixin(PageMixin):
                 f"{esc(entry['entry_at'])}, expected departure "
                 f"{esc(entry['expected_departure'])}, {standing}</p>"
             )
-        body += (
-            "<div class='card'><h2>Visitors still signed in</h2>"
-            + ("".join(visitor_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Visitors still signed in", "".join(visitor_lines))
         # Work stopped for weather before today and never resumed
         # stays named on the morning list, like a lock left on
         # overnight: either the crew is still stood down or the
@@ -250,11 +237,7 @@ class DashboardPart5Mixin(PageMixin):
                 f"{row['workers_affected']} workers affected, "
                 "still stopped</p>"
             )
-        body += (
-            "<div class='card'><h2>Weather stops still stopped</h2>"
-            + ("".join(weather_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Weather stops still stopped", "".join(weather_lines))
         # A live induction still awaiting acknowledgement past
         # its induction date stays named on the morning list
         # until the acknowledgement is recorded on its screen.
@@ -280,10 +263,7 @@ class DashboardPart5Mixin(PageMixin):
                 f"{esc(row['induction_date'])}, pending "
                 f"{days} day{'s' if days != 1 else ''}</p>"
             )
-        body += (
-            "<div class='card'><h2>Induction acknowledgement "
-            "pending</h2>" + ("".join(induction_lines) or "<p>None.</p>") + "</div>"
-        )
+        sections.section("Induction acknowledgement pending", "".join(induction_lines))
         # An acknowledged induction past the validity entered
         # for it is expired on its register; it stays named on
         # the morning list too, expiring today named that
@@ -322,19 +302,14 @@ class DashboardPart5Mixin(PageMixin):
                 expiring_induction_lines.append(line)
             else:
                 expired_induction_lines.append(line)
-        body += (
-            "<div class='card'><h2>Visitor inductions expiring "
-            "today</h2>"
-            + ("".join(expiring_induction_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Visitor inductions expiring today",
+            due_today="".join(expiring_induction_lines),
         )
-        body += (
-            "<div class='card'><h2>Visitor inductions expired</h2>"
-            + ("".join(expired_induction_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Visitor inductions expired", overdue="".join(expired_induction_lines)
         )
         # An open safety-walk finding due today, or past the due
         # date set on the walk, stays named on the morning list
         # until it is closed with evidence on the walk screen;
         # due today is named before it turns overdue.
-        return body

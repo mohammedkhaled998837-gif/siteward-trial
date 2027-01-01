@@ -247,12 +247,18 @@ class ReportsOwnerMixin(ReportsBaseMixin):
                         - Decimal(c["unallocated"])
                     ),
                 )
+                total, allocated, unallocated, remainder = self._printed_hours(
+                    Decimal(c["hours"]),
+                    Decimal(c["allocated"]),
+                    Decimal(c["unallocated"]),
+                    Decimal(outside),
+                )
                 warnings.append(
                     f"{s['name']}: partial/cross-month hours period "
                     f"{c['period_start']} to {c['period_end']} "
-                    f"({c['hours']} hours = {c['allocated']} allocated "
-                    f"to this month + {c['unallocated']} unallocated "
-                    f"+ {outside} outside this period); allocation: "
+                    f"({total} hours = {allocated} allocated "
+                    f"to this month + {unallocated} unallocated "
+                    f"+ {remainder} outside this period); allocation: "
                     f"{s['hours_allocation_label']}."
                 )
         companies_data = self._company_figures(

@@ -52,6 +52,7 @@ class ReportsIssuedMixin(ReportsBaseMixin):
         reason = reason.strip()
         manager = store.current_manager(conn)
         errors: list[str] = []
+        sources: list[Row] = []
         if control:
             errors.append(control)
         if not manager:
@@ -121,6 +122,8 @@ class ReportsIssuedMixin(ReportsBaseMixin):
                     withdrawn.append(problem)
                 elif report is None:
                     missing.append(f"{ms} to {me}")
+                else:
+                    sources.append(report)
             if missing:
                 errors.append(
                     "No issued monthly report for: "
@@ -158,6 +161,8 @@ class ReportsIssuedMixin(ReportsBaseMixin):
                         withdrawn.append(problem)
                     elif report is None:
                         missing.append(f"Q{quarter} {start[:4]} ({qs} to {qe})")
+                    else:
+                        sources.append(report)
                 if missing:
                     errors.append(
                         "No issued quarterly report for: "
@@ -188,6 +193,10 @@ class ReportsIssuedMixin(ReportsBaseMixin):
         payload = self._period_payload(conn, start, end)
         if kind == "annual":
             payload["quarters"] = self._annual_quarters(conn, int(start[:4]))
+        if sources:
+            payload["reconciliation"] = self._reconciliation_data(
+                conn, sources, "month" if kind == "quarterly" else "quarter"
+            )
         version = (previous["version"] + 1) if previous else 1
         payload_text = json.dumps(payload)
         payload_hash = hashlib.sha256(payload_text.encode()).hexdigest()
@@ -298,6 +307,7 @@ class ReportsIssuedMixin(ReportsBaseMixin):
             payload["combined"],
             payload["trir_count"],
             payload["trir_label"],
+            legacy="hours_display" not in payload,
         )
         for site in payload["sites"]:
             figures = site["figures"]
@@ -310,9 +320,17 @@ class ReportsIssuedMixin(ReportsBaseMixin):
                 note = f" (opened {site['opened_date']})"
             if site["closed_date"]:
                 note += f" (closed {site['closed_date']})"
-            body += figures_table(site["name"] + note, figures, trir_count, trir_label)
+            body += figures_table(
+                site["name"] + note,
+                figures,
+                trir_count,
+                trir_label,
+                legacy="hours_display" not in payload,
+            )
         if payload.get("quarters"):
             body += self._quarters_breakdown_html(payload["quarters"], payload)
+        if "reconciliation" in payload:
+            body += self._reconciliation_html(payload["reconciliation"], payload)
         if not report["withdrawn"]:
             body += f"""
         <form method='post' action='/reports/issued/{report["id"]}/withdraw'

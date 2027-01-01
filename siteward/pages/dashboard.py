@@ -1,7 +1,7 @@
 """Today dashboard page."""
 
 from .common import Connection, Fields, Files, PageMixin, Response, esc
-from .dashboard_part1 import DashboardPart1Mixin
+from .dashboard_part1 import DashboardPart1Mixin, DashboardSections
 from .dashboard_part2 import DashboardPart2Mixin
 from .dashboard_part3 import DashboardPart3Mixin
 from .dashboard_part4 import DashboardPart4Mixin
@@ -25,8 +25,6 @@ class DashboardMixin(
         return "Privacy Case" if privacy else esc(str(name or ""))
 
     # -- dashboard --------------------------------------------------------
-
-    # -- dashboard --------------------------------------------------------
     def dashboard(
         self,
         conn: Connection,
@@ -35,10 +33,11 @@ class DashboardMixin(
         f: Fields,
         files: Files,
     ) -> Response:
-        body, today, undecided, late, planned = self._dashboard_part1(conn)
-        body = self._dashboard_part2(conn, today, body)
-        body = self._dashboard_part3(conn, today, body)
-        body = self._dashboard_part4(conn, today, body)
-        body = self._dashboard_part5(conn, today, body)
-        body = self._dashboard_part6(conn, today, body, undecided, late, planned)
-        return self.html("Today", body)
+        sections = DashboardSections()
+        body, today, undecided, late, planned = self._dashboard_part1(conn, sections)
+        self._dashboard_part2(conn, today, sections)
+        self._dashboard_part3(conn, today, sections)
+        self._dashboard_part4(conn, today, sections)
+        self._dashboard_part5(conn, today, sections)
+        self._dashboard_part6(conn, today, sections, undecided, late, planned)
+        return self.html("Today", body + sections.render())

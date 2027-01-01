@@ -1,6 +1,5 @@
 """Quarterly report pages."""
 
-import json
 from datetime import date, timedelta
 
 from .. import forms as formlib
@@ -8,8 +7,6 @@ from .common import Connection, Fields, Files, Response, esc
 from .reports_common import (
     ReportsBaseMixin,
     figures_table,
-    reconciliation_table,
-    sum_figures,
 )
 
 
@@ -123,9 +120,6 @@ class ReportsQuarterMixin(ReportsBaseMixin):
                     "against the superseded version.</div>"
                 )
         else:
-            issued_payloads = [json.loads(r["payload"]) for r in issued]
-            issued_sum = sum_figures([p["combined"] for p in issued_payloads])
-            causes = self._reconciliation_causes(conn, issued, "month")
             body += (
                 "<p>Issued monthlies: "
                 + "; ".join(
@@ -135,10 +129,8 @@ class ReportsQuarterMixin(ReportsBaseMixin):
                 )
                 + ".</p>"
             )
-            body += reconciliation_table(issued_sum, payload["combined"], causes)
-            # Per-site reconciliation: a case/hours move between sites
-            # reconciles to zero combined but must be named per site.
-            body += self._reconciliation_by_site_html(issued_payloads, payload, causes)
+            baseline = self._reconciliation_data(conn, issued, "month")
+            body += self._reconciliation_html(baseline, payload)
         body += f"""
         <form method='post' action='/reports/quarter/issue'
         class='card noprint'><h2>Issue this quarterly report</h2>

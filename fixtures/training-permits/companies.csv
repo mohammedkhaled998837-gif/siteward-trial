@@ -1,4 +1,4 @@
 company_id,name_ar,name_en,kind,contact_name,contact_phone
-OWN,الشركة الرئيسية,Own Company,own,Layla Mansour,512-555-0100
-SUB-A,ستيل فيكس,SteelFix,subcontractor,حسام عادل,512-555-0111
-SUB-B,فولت إيدج,VoltEdge,subcontractor,Mina Samir,512-555-0122
+OWN,Own Company,Own Company,own,Layla Mansour,512-555-0100
+SUB-A,SteelFix,SteelFix,subcontractor,Hossam Adel,512-555-0111
+SUB-B,VoltEdge,VoltEdge,subcontractor,Mina Samir,512-555-0122

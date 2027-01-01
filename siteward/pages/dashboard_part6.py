@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from .. import rules
 from .common import Connection, PageMixin, Row, esc
+from .dashboard_part1 import DashboardSections
 from .exposure_io import _percent as exposure_percent
 from .exposure_io import _status as exposure_status
 from .incident_followups_common import incident_label
@@ -20,11 +21,11 @@ class DashboardPart6Mixin(PageMixin):
         self,
         conn: Connection,
         today: date,
-        body: str,
+        sections: DashboardSections,
         undecided: list[Row],
         late: list[Row],
         planned: list[Row],
-    ) -> str:
+    ) -> None:
         walk_lines: list[str] = []
         walk_due_today: list[str] = []
         for row in conn.execute(
@@ -55,16 +56,10 @@ class DashboardPart6Mixin(PageMixin):
                 walk_lines.append(
                     line + f", {days} day{'s' if days != 1 else ''} overdue</p>"
                 )
-        body += (
-            "<div class='card'><h2>Safety walk actions due today</h2>"
-            + ("".join(walk_due_today) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Safety walk actions due today", due_today="".join(walk_due_today)
         )
-        body += (
-            "<div class='card'><h2>Safety walk actions overdue</h2>"
-            + ("".join(walk_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Safety walk actions overdue", overdue="".join(walk_lines))
         # An open incident follow-up past its entered due date
         # stays named on the morning list, with its owner, until
         # it is completed with evidence on its own screen; the
@@ -102,16 +97,10 @@ class DashboardPart6Mixin(PageMixin):
                 f"{esc(row['due_date'])}, <b class='overdue'>{days} "
                 f"day{'s' if days != 1 else ''} overdue</b></p>"
             )
-        body += (
-            "<div class='card'><h2>Incident follow-ups due today</h2>"
-            + ("".join(followup_today_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Incident follow-ups due today", due_today="".join(followup_today_lines)
         )
-        body += (
-            "<div class='card'><h2>Incident follow-ups overdue</h2>"
-            + ("".join(followup_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Incident follow-ups overdue", overdue="".join(followup_lines))
         # A live exposure sample over the limit entered on it,
         # with no live corrective action linked (never
         # converted, or its action withdrawn), stays named on
@@ -151,13 +140,11 @@ class DashboardPart6Mixin(PageMixin):
                     else "no corrective action linked yet</p>"
                 )
             )
-        body += (
-            "<div class='card'><h2>Exposure over entered limit "
-            "without corrective action</h2>"
-            + ("".join(exposure_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Exposure over entered limit without corrective action",
+            "".join(exposure_lines),
         )
-        body += "<div class='card'><h2>Cases needing attention</h2>"
+        body = ""
         if undecided:
             body += (
                 "<p><b>Classification undecided:</b></p><ul>"
@@ -184,10 +171,7 @@ class DashboardPart6Mixin(PageMixin):
                 )
                 + "</ul>"
             )
-        if not undecided and not late:
-            body += "<p>None.</p>"
-        body += "</div>"
-        body += "<div class='card'><h2>Inspections planned today</h2>"
+        sections.section("Cases needing attention", body)
 
         def planned_line(i: Row) -> str:
             days = (today - date.fromisoformat(str(i["inspection_date"]))).days
@@ -204,8 +188,19 @@ class DashboardPart6Mixin(PageMixin):
                 f"{esc(i['area'])} ({esc(i['inspector'])}){past}</p>"
             )
 
-        body += "".join(planned_line(i) for i in planned) or "<p>None.</p>"
-        body += "</div>"
+        sections.section(
+            "Inspections planned today",
+            overdue="".join(
+                planned_line(r)
+                for r in planned
+                if r["inspection_date"] < today.isoformat()
+            ),
+            due_today="".join(
+                planned_line(r)
+                for r in planned
+                if r["inspection_date"] == today.isoformat()
+            ),
+        )
         due_plan = conn.execute(
             "SELECT o.*,i.title,i.owner,i.item_type,s.name site_name "
             "FROM plan_occurrences o JOIN plan_items i ON i.id=o.item_id "
@@ -213,7 +208,6 @@ class DashboardPart6Mixin(PageMixin):
             "AND o.due_date<=? ORDER BY o.due_date,o.id",
             (today.isoformat(),),
         ).fetchall()
-        body += "<div class='card'><h2>Inspection plan due / overdue</h2>"
 
         def due_line(r: Row) -> str:
             floor = (
@@ -229,8 +223,15 @@ class DashboardPart6Mixin(PageMixin):
                 f"<a href='/plan?month={r['due_date'][:7]}'>plan</a></p>"
             )
 
-        body += "".join(due_line(r) for r in due_plan) or "<p>None.</p>"
-        body += "</div>"
+        sections.section(
+            "Inspection plan due / overdue",
+            overdue="".join(
+                due_line(r) for r in due_plan if r["due_date"] < today.isoformat()
+            ),
+            due_today="".join(
+                due_line(r) for r in due_plan if r["due_date"] == today.isoformat()
+            ),
+        )
         # A job hazard analysis at or past the review-due date
         # its manager entered (no review period is assumed)
         # stays named on the morning list, same overdue rule as
@@ -262,16 +263,8 @@ class DashboardPart6Mixin(PageMixin):
                 f"revision {esc(item['revision'])}</p>"
             )
             (jha_today_lines if days == 0 else jha_lines).append(line)
-        body += (
-            "<div class='card'><h2>JHA reviews due today</h2>"
-            + ("".join(jha_today_lines) or "<p>None.</p>")
-            + "</div>"
-        )
-        body += (
-            "<div class='card'><h2>JHA reviews overdue</h2>"
-            + ("".join(jha_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("JHA reviews due today", due_today="".join(jha_today_lines))
+        sections.section("JHA reviews overdue", overdue="".join(jha_lines))
         # An observation still open from an earlier day stays
         # named on the morning list until it is closed with a
         # closure note (or withdrawn) on its inspection screen;
@@ -309,11 +302,7 @@ class DashboardPart6Mixin(PageMixin):
                 f"open {days} day{'s' if days != 1 else ''}, "
                 f"still open</p>"
             )
-        body += (
-            "<div class='card'><h2>Open observations</h2>"
-            + ("".join(observation_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Open observations", "".join(observation_lines))
         # A hazard or near-miss report still unconverted from an
         # earlier day stays named on the morning list until it is
         # converted to a corrective action (or withdrawn) on its
@@ -347,11 +336,7 @@ class DashboardPart6Mixin(PageMixin):
                     else "not yet converted to a corrective action</p>"
                 )
             )
-        body += (
-            "<div class='card'><h2>Open hazard and near-miss reports</h2>"
-            + ("".join(hazard_lines) or "<p>None.</p>")
-            + "</div>"
-        )
+        sections.section("Open hazard and near-miss reports", "".join(hazard_lines))
         # A round submitted for review, or returned for rework,
         # stays named on the morning list until the reviewer
         # returns it or the author resubmits it on its own page;
@@ -398,9 +383,4 @@ class DashboardPart6Mixin(PageMixin):
                     f"{action} {esc(since)} by {esc(item[by_col])}{reason}, "
                     f"{verb} {days} day{'s' if days != 1 else ''}</p>"
                 )
-            body += (
-                f"<div class='card'><h2>{title}</h2>"
-                + ("".join(round_lines) or "<p>None.</p>")
-                + "</div>"
-            )
-        return body
+            sections.section(title, "".join(round_lines))

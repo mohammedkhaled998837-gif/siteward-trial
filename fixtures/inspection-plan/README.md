@@ -8,7 +8,7 @@ days under the owner's named calendar in the fixture).
 
 ## Files
 
-- `plan-items.csv` — 5 plan items (P1–P5), Arabic + English owner names,
+- `plan-items.csv` — 5 plan items (P1–P5), owner names in Latin letters,
   each with its basis: a cited standard or `owner` (the safety manager's
   own named decision — no frequency is invented by the program).
 - `expected-occurrences.csv` — the 27 occurrences those items generate in

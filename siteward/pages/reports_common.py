@@ -7,6 +7,7 @@ from typing import Any
 
 from .. import forms as formlib
 from .. import store
+from ..forms_tables import display_hours
 from .common import Connection, Fields, Row
 from .reports_base import ReportsBaseMixin
 from .reports_log import ReportsLogMixin
@@ -186,6 +187,7 @@ class ReportsCommonMixin(ReportsLogMixin):
                     "trir_count": site_trir,
                     "trir_label": site_label,
                     "hours_entries": entries,
+                    "hours_details": breakdown["entry_details"],
                     "hours_allocation": breakdown["allocation"],
                     "hours_allocation_label": breakdown["allocation_label"],
                     "cross_month_hours": breakdown["cross_month"],
@@ -200,6 +202,7 @@ class ReportsCommonMixin(ReportsLogMixin):
         combined = sum_figures([s["figures"] for s in sites])
         trir_count, trir_label = self._figures_trir(conn, combined)
         return {
+            "hours_display": 2,
             "start": start,
             "end": end,
             "sites": sites,
@@ -224,25 +227,59 @@ class ReportsCommonMixin(ReportsLogMixin):
             body += figures_table(site["name"] + note, figures, trir_count, trir_label)
         return body
 
-    def _reconciliation_by_site_html(
-        self,
-        issued_payloads: list[Payload],
-        payload: Payload,
-        causes: Causes,
-        **table_kwargs: str,
-    ) -> str:
-        """Per-site reconciliation of issued figures to current."""
-        body = ""
+    def _reconciliation_data(
+        self, conn: Connection, issued: list[Row], noun: str
+    ) -> Payload:
+        """Freeze the baseline and explanations, never live HTML or database links."""
+        issued_payloads = [json.loads(r["payload"]) for r in issued]
         issued_by_site: dict[int, dict[str, Any]] = {}
         for issued_payload in issued_payloads:
             for site in issued_payload["sites"]:
                 key = site["site_id"]
                 issued_by_site.setdefault(key, {"name": site["name"], "figures": []})
                 issued_by_site[key]["figures"].append(site["figures"])
+        return {
+            "noun": noun,
+            "combined": sum_figures([p["combined"] for p in issued_payloads]),
+            "sites": [
+                {
+                    "site_id": key,
+                    "name": site["name"],
+                    "figures": sum_figures(site["figures"]),
+                }
+                for key, site in issued_by_site.items()
+            ],
+            "causes": self._reconciliation_causes(conn, issued, noun),
+        }
+
+    def _reconciliation_html(self, baseline: Payload, payload: Payload) -> str:
+        causes = baseline["causes"]
+        table_kwargs = {}
+        title = None
+        if baseline["noun"] == "quarter":
+            title = "Reconciliation against issued quarters"
+            table_kwargs = {
+                "issued_label": "Sum of issued quarters",
+                "current_label": "Year (current)",
+                "frozen_text": "Issued quarterly reports are frozen as "
+                "issued; a later correction appears here "
+                "as a named, caused difference instead "
+                "of rewriting the issued quarter.",
+            }
+        body = reconciliation_table(
+            baseline["combined"],
+            payload["combined"],
+            causes.get("all", {}),
+            title=title,
+            **table_kwargs,
+        )
+        issued_by_site = {s["site_id"]: s for s in baseline["sites"]}
         current_by_site = {s["site_id"]: s for s in payload["sites"]}
         for site_id in sorted(set(issued_by_site) | set(current_by_site)):
-            issued_site = sum_figures(
-                issued_by_site.get(site_id, {}).get("figures", [])
+            issued_site = (
+                issued_by_site[site_id]["figures"]
+                if site_id in issued_by_site
+                else sum_figures([])
             )
             current_site = (
                 current_by_site[site_id]["figures"]
@@ -257,7 +294,7 @@ class ReportsCommonMixin(ReportsLogMixin):
             body += reconciliation_table(
                 issued_site,
                 current_site,
-                causes,
+                causes.get(str(site_id), {}),
                 title=f"Reconciliation — {name}",
                 **table_kwargs,
             )
@@ -273,17 +310,6 @@ class ReportsCommonMixin(ReportsLogMixin):
         """
         causes: Causes = {}
 
-        def add_cause(label: str, text: str) -> None:
-            causes.setdefault(label, [])
-            if text not in causes[label]:
-                causes[label].append(text)
-
-        outcome_labels = {
-            "G": "deaths",
-            "H": "days-away cases",
-            "I": "restriction cases",
-            "J": "other cases",
-        }
         for report in issued:
             issued_payload = json.loads(report["payload"])
             if noun == "month":
@@ -296,95 +322,157 @@ class ReportsCommonMixin(ReportsLogMixin):
             current = self._period_payload(
                 conn, report["period_start"], report["period_end"]
             )
-            issued_cases: dict[str, Any] = {}
-            current_cases: dict[str, Any] = {}
-            for site in issued_payload["sites"]:
-                issued_cases.update(site["cases"])
-            for site in current["sites"]:
-                current_cases.update(site["cases"])
-            for case_id in sorted(set(issued_cases) | set(current_cases), key=int):
-                old: Any = issued_cases.get(case_id)
-                new: Any = current_cases.get(case_id)
-                if old == new:
-                    continue
-                ref = new or old
-                name = (
-                    f"case {ref['case_number'] or '#' + case_id} "
-                    f"({ref['description']}, incident "
-                    f"{ref['incident_date']})"
-                )
-                if old is None:
-                    text = (
-                        f"{name} entered the {period_label} figures "
-                        f"after that {noun} was issued"
-                    )
-                    add_cause(
-                        f"{new['outcome']} " + outcome_labels[new["outcome"]], text
-                    )
-                    add_cause("Total cases", text)
-                    if new["outcome"] in ("H", "I"):
-                        add_cause("DART cases (H+I)", text)
-                    if new["K"]:
-                        add_cause("K days away", text)
-                    if new["L"]:
-                        add_cause("L restricted days", text)
-                    add_cause(f"{new['type']} cases", text)
-                elif new is None:
-                    text = (
-                        f"{name} left the {period_label} figures "
-                        f"after that {noun} was issued (withdrawn "
-                        "or re-decided not recordable)"
-                    )
-                    add_cause(
-                        f"{old['outcome']} " + outcome_labels[old["outcome"]], text
-                    )
-                    add_cause("Total cases", text)
-                    if old["outcome"] in ("H", "I"):
-                        add_cause("DART cases (H+I)", text)
-                    if old["K"]:
-                        add_cause("K days away", text)
-                    if old["L"]:
-                        add_cause("L restricted days", text)
-                    add_cause(f"{old['type']} cases", text)
-                else:
-                    text = (
-                        f"{name} reclassified {old['outcome']} -> "
-                        f"{new['outcome']} after {period_label} was "
-                        f"issued (K {old['K']} -> {new['K']}, "
-                        f"L {old['L']} -> {new['L']})"
-                    )
-                    if old["outcome"] != new["outcome"]:
-                        for outcome in (old["outcome"], new["outcome"]):
-                            add_cause(f"{outcome} " + outcome_labels[outcome], text)
-                        if (old["outcome"] in ("H", "I")) != (
-                            new["outcome"] in ("H", "I")
-                        ):
-                            add_cause("DART cases (H+I)", text)
-                    if old["K"] != new["K"]:
-                        add_cause("K days away", text)
-                    if old["L"] != new["L"]:
-                        add_cause("L restricted days", text)
-                    if old["type"] != new["type"]:
-                        add_cause(f"{old['type']} cases", text)
-                        add_cause(f"{new['type']} cases", text)
-            issued_entries: dict[str, Any] = {}
-            current_entries: dict[str, Any] = {}
-            for site in issued_payload["sites"]:
-                issued_entries.update(site["hours_entries"])
-            for site in current["sites"]:
-                current_entries.update(site["hours_entries"])
-            if issued_entries != current_entries:
-                changed = [
-                    eid
-                    for eid in sorted(
-                        set(issued_entries) | set(current_entries), key=int
-                    )
-                    if issued_entries.get(eid) != current_entries.get(eid)
-                ]
-                add_cause(
-                    "Hours",
-                    f"hours entries {', '.join(changed)} in "
-                    f"{period_label} were added, corrected, or reversed "
-                    f"after that {noun} was issued",
+            before = {s["site_id"]: s for s in issued_payload["sites"]}
+            after = {s["site_id"]: s for s in current["sites"]}
+            if "hours_display" not in issued_payload:
+                self._legacy_hours_details(conn, report, before, after)
+            for site_id in sorted(before.keys() | after.keys()):
+                self._site_causes(
+                    causes,
+                    before.get(site_id, {}),
+                    after.get(site_id, {}),
+                    period_label,
+                    noun,
                 )
         return causes
+
+    @staticmethod
+    def _legacy_hours_details(
+        conn: Connection,
+        report: Row,
+        before: dict[int, Payload],
+        after: dict[int, Payload],
+    ) -> None:
+        """Identify removed pre-0.2.1 entries without rewriting a snapshot."""
+        missing = set()
+        for site_id, site in before.items():
+            details = {str(e["id"]): e for e in site.get("cross_month_hours", [])}
+            site["hours_details"] = details
+            live = after.get(site_id, {}).get("hours_entries", {})
+            for eid in site["hours_entries"]:
+                if eid not in live and eid not in details:
+                    missing.add((site_id, eid))
+        if not missing:
+            return
+        # Reversed imports keep the original employee and period. SQLite
+        # can reuse an ID, so avoid guessing between conflicting matches.
+        matches: dict[tuple[int, str], set[tuple[str, str, str]]] = {}
+        for batch in conn.execute(
+            "SELECT reversal FROM applied_files WHERE kind='hours' AND applied_date<=?",
+            (report["issued_date"],),
+        ):
+            for entry in json.loads(batch["reversal"] or "{}").get("hours_entries", []):
+                key = (entry["site_id"], str(entry["id"]))
+                if (
+                    key in missing
+                    and entry["period_start"] <= report["period_end"]
+                    and entry["period_end"] >= report["period_start"]
+                ):
+                    matches.setdefault(key, set()).add(
+                        (
+                            entry["employee_id"],
+                            entry["period_start"],
+                            entry["period_end"],
+                        )
+                    )
+        for (site_id, eid), candidates in matches.items():
+            if len(candidates) == 1:
+                employee, start, end = candidates.pop()
+                before[site_id]["hours_details"][eid] = {
+                    "employee_id": employee,
+                    "period_start": start,
+                    "period_end": end,
+                }
+
+    @staticmethod
+    def _site_causes(
+        causes: Causes,
+        previous: Payload,
+        current: Payload,
+        period_label: str,
+        noun: str,
+    ) -> None:
+        site = current or previous
+
+        def add_cause(label: str, text: str) -> None:
+            for scope in ("all", str(site["site_id"])):
+                lines = causes.setdefault(scope, {}).setdefault(label, [])
+                lines.append(f"{site['name']}: {text}")
+
+        outcome_labels = {
+            "G": "deaths",
+            "H": "days-away cases",
+            "I": "restriction cases",
+            "J": "other cases",
+        }
+        issued_cases = previous.get("cases", {})
+        current_cases = current.get("cases", {})
+        for case_id in sorted(set(issued_cases) | set(current_cases), key=int):
+            old: Any = issued_cases.get(case_id)
+            new: Any = current_cases.get(case_id)
+            if old == new:
+                continue
+            ref = new or old
+            name = (
+                f"case {ref['case_number'] or '#' + case_id} "
+                f"({ref['description']}, incident "
+                f"{ref['incident_date']})"
+            )
+            if old is None or new is None:
+                direction = "entered" if old is None else "left"
+                text = (
+                    f"{name} {direction} the {period_label} figures "
+                    f"after that {noun} was issued"
+                )
+                outcome = ref["outcome"]
+                add_cause(f"{outcome} {outcome_labels[outcome]}", text)
+                add_cause("Total cases", text)
+                if outcome in ("H", "I"):
+                    add_cause("DART cases (H+I)", text)
+                if ref["K"]:
+                    add_cause("K days away", text)
+                if ref["L"]:
+                    add_cause("L restricted days", text)
+                add_cause(f"{ref['type']} cases", text)
+            else:
+                text = (
+                    f"{name} reclassified {old['outcome']} -> "
+                    f"{new['outcome']} after {period_label} was "
+                    f"issued (K {old['K']} -> {new['K']}, "
+                    f"L {old['L']} -> {new['L']})"
+                )
+                if old["outcome"] != new["outcome"]:
+                    for outcome in (old["outcome"], new["outcome"]):
+                        add_cause(f"{outcome} " + outcome_labels[outcome], text)
+                    if (old["outcome"] in ("H", "I")) != (new["outcome"] in ("H", "I")):
+                        add_cause("DART cases (H+I)", text)
+                if old["K"] != new["K"]:
+                    add_cause("K days away", text)
+                if old["L"] != new["L"]:
+                    add_cause("L restricted days", text)
+                if old["type"] != new["type"]:
+                    add_cause(f"{old['type']} cases", text)
+                    add_cause(f"{new['type']} cases", text)
+
+        issued_entries = previous.get("hours_entries", {})
+        current_entries = current.get("hours_entries", {})
+        for eid in sorted(issued_entries.keys() | current_entries.keys(), key=int):
+            before = Decimal(issued_entries.get(eid, "0"))
+            after = Decimal(current_entries.get(eid, "0"))
+            if before == after:
+                continue
+            entry = current.get("hours_details", {}).get(eid) or previous.get(
+                "hours_details", {}
+            ).get(eid)
+            if entry:
+                who = entry["employee_id"] or "site total"
+                period = f"{entry['period_start']} to {entry['period_end']}"
+            else:
+                # A deleted entry in a pre-0.2.1 snapshot may have only an ID.
+                who, period = "worker or site total unknown", period_label
+            add_cause(
+                "Hours",
+                f"hours entry #{eid} ({who}, {period}): "
+                f"{display_hours(before)} -> {display_hours(after)} hours "
+                f"allocated in {period_label}",
+            )

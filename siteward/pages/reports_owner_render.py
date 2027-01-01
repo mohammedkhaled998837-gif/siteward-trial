@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 from ..forms import CERTIFIED_TOTAL_KEYS
+from ..forms_tables import display_hours
 from .common import esc
 from .reports_common import Payload, ReportsBaseMixin, figures_table
 
@@ -12,12 +13,17 @@ from .reports_common import Payload, ReportsBaseMixin, figures_table
 class ReportsOwnerRenderMixin(ReportsBaseMixin):
     def _owner_flat(self, payload: Payload) -> dict[str, str]:
         flat: dict[str, str] = {}
+        hours_label = display_hours if "hours_display" in payload else str
 
         def add(
             prefix: str, figures: Mapping[str, Any], trir_count: int | None
         ) -> None:
             for key in ("hours", *CERTIFIED_TOTAL_KEYS, "dart_cases"):
-                flat[f"{prefix} {key}"] = str(figures.get(key, ""))
+                flat[f"{prefix} {key}"] = (
+                    hours_label(figures[key])
+                    if key == "hours"
+                    else str(figures.get(key, ""))
+                )
             hours = Decimal(str(figures.get("hours", "0")))
             flat[f"{prefix} TRIR"] = (
                 self._rate_text(trir_count, hours)
@@ -37,32 +43,42 @@ class ReportsOwnerRenderMixin(ReportsBaseMixin):
                 ("Combined", payload["sites"]),
                 *[(s["name"], [s]) for s in payload["sites"]],
             ):
-                for key, field in (
-                    ("unallocated_hours", "unallocated_hours"),
-                    ("outside_period_hours", "outside_hours"),
+                unallocated = sum(
+                    (Decimal(s.get("unallocated_hours", "0")) for s in sites),
+                    Decimal(0),
+                )
+                outside = sum(
+                    (Decimal(s.get("outside_hours", "0")) for s in sites), Decimal(0)
+                )
+                # Earlier copies used overlapping_hours for the same total.
+                total = sum(
                     (
-                        "hours_in_entries_overlapping_period",
-                        "entry_hours_overlapping_period",
-                    ),
-                ):
-                    # Issued payloads saved before the rename carry
-                    # the same total as overlapping_hours; read it
-                    # rather than reporting a false drop to zero.
-                    flat[f"{prefix} {key}"] = str(
-                        sum(
-                            Decimal(
-                                str(
-                                    s.get(
-                                        field,
-                                        s.get("overlapping_hours", "0")
-                                        if field == "entry_hours_overlapping_period"
-                                        else "0",
-                                    )
-                                )
+                        Decimal(
+                            s.get(
+                                "entry_hours_overlapping_period",
+                                s.get("overlapping_hours", "0"),
                             )
-                            for s in sites
                         )
+                        for s in sites
+                    ),
+                    Decimal(0),
+                )
+                if "hours_display" in payload:
+                    allocated = sum(
+                        (Decimal(str(s["figures"]["hours"])) for s in sites), Decimal(0)
                     )
+                    entries, _, inside, remainder = self._printed_hours(
+                        total, allocated, unallocated, outside
+                    )
+                else:
+                    entries, inside, remainder = (
+                        str(total),
+                        str(unallocated),
+                        str(outside),
+                    )
+                flat[f"{prefix} unallocated_hours"] = inside
+                flat[f"{prefix} outside_period_hours"] = remainder
+                flat[f"{prefix} hours_in_entries_overlapping_period"] = entries
         flat["Inspections in period"] = str(len(payload["inspections"]))
         comp = payload.get("inspection_completion")
         if comp:
@@ -203,10 +219,15 @@ class ReportsOwnerRenderMixin(ReportsBaseMixin):
             payload["combined"],
             payload["trir_count"],
             payload["trir_label"],
+            legacy="hours_display" not in payload,
         )
         for s in payload["sites"]:
             body += figures_table(
-                s["name"], s["figures"], s.get("trir_count"), s.get("trir_label", "")
+                s["name"],
+                s["figures"],
+                s.get("trir_count"),
+                s.get("trir_label", ""),
+                legacy="hours_display" not in payload,
             )
             if Decimal(str(s["figures"]["hours"])) <= 0:
                 body += (
@@ -343,6 +364,7 @@ class ReportsOwnerRenderMixin(ReportsBaseMixin):
                 "all sites"
                 if payload.get("scope_name") in ("ALL", "", None)
                 else f"{payload['scope_name']} site",
+                legacy="hours_display" not in payload,
             )
         for title, text in payload.get("recorded_sections", []):
             body += f"<div class='card'><h2>{esc(title)}</h2><p>{esc(text)}</p></div>"

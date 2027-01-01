@@ -72,10 +72,12 @@ class EquipmentDueMorningWd2349Tests(unittest.TestCase):
     def due_card(self) -> str:
         status, _h, body = self.c.request("GET", "/")
         self.assertTrue(status.startswith("200"), status)
-        start = body.find("Equipment inspections due")
-        self.assertGreaterEqual(start, 0, body[-500:])
-        end = body.find("<div class='card'>", start)
-        return body[start : end if end > start else len(body)]
+        # A check can have overdue, due-today and undated cards.
+        title = "Equipment inspections due"
+        cards = body.split(f"<h2>{title}</h2>")[1:]
+        if not cards:
+            self.assertIn(f"<li>{title}</li>", body)
+        return "".join(card.split("</div>", 1)[0] for card in cards)
 
     def test_due_items_named_on_today_until_pass(self) -> None:
         h = self.add_item("H-2349", "harness", "days", "7")
@@ -92,6 +94,7 @@ class EquipmentDueMorningWd2349Tests(unittest.TestCase):
         self.assertIn("H-2349", card)
         self.assertIn("2027-01-09", card)
         self.assertIn("2 days overdue", card)
+        self.assertLess(card.index("H-2349"), card.index("L-2349"))
         self.assertIn("L-2349", card)
         self.assertIn("before next use", card)
         self.assertIn("N-2349", card)

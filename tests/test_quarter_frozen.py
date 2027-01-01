@@ -1,10 +1,12 @@
 """Frozen round/issued tests, split from test_quarter_review_fixes (move-only)."""
 
+import calendar
 import hashlib
 import json
 import re
+import sqlite3
 
-from tests.test_quarter_month import QuarterBase
+from tests.test_quarter_month import QuarterBase, without_tokens
 
 
 class RoundImmutabilityTests(QuarterBase):
@@ -315,3 +317,149 @@ class IssuedFrozenTests(QuarterBase):
         self.assertIn("G + H + I + J", body)
         self.assertNotIn("not chosen — see Settings", body)
         self.assertNotIn('computed "', body)
+
+
+class SiteReconciliationTests(QuarterBase):
+    def test_same_number_moves_and_hours_in_live_and_frozen_reports(self):
+        for name in ("Alpha", "Beta"):
+            self.make_site(name, opened_date="2026-01-01")
+        alpha, beta = self.site_id("Alpha"), self.site_id("Beta")
+        conn = sqlite3.connect(self.db)
+        for site, description, employee, hours in (
+            (alpha, "Cut", "W1", 100),
+            (beta, "Sprain", "W2", 200),
+        ):
+            conn.execute(
+                "INSERT INTO incidents(site_id,case_number,employee_name,"
+                "incident_date,description,recordable,outcome) "
+                "VALUES(?,'2026-01',?,'2026-01-10',?,1,'J')",
+                (site, employee, description),
+            )
+            conn.execute(
+                "INSERT INTO hours_entries(site_id,employee_id,period_start,"
+                "period_end,hours) VALUES(?,?,'2026-01-01','2026-01-31',?)",
+                (site, employee, hours),
+            )
+        conn.execute(
+            "INSERT INTO incidents(site_id,case_number,employee_name,"
+            "incident_date,description,recordable,outcome) "
+            "VALUES(?,'2026-02','W3','2026-01-12','Moved',1,'J')",
+            (alpha,),
+        )
+        conn.commit()
+        conn.close()
+        for month in range(1, 13):
+            prefix = f"2026-{month:02d}"
+            end = calendar.monthrange(2026, month)[1]
+            self.assertEqual(
+                self.issue_month(prefix + "-01", f"{prefix}-{end}")[0][:3], "303"
+            )
+        quarter = "/reports/quarter"
+        annual = "/reports/annual"
+        for number in range(1, 5):
+            self.assertEqual(
+                self.c.post(
+                    quarter + "/issue", {"year": "2026", "quarter": str(number)}
+                )[0][:3],
+                "303",
+            )
+        original = self.c.request("GET", "/reports/issued/13")[2]
+        conn = sqlite3.connect(self.db)
+        conn.execute(
+            "UPDATE incidents SET outcome='H', days_away=2 WHERE case_number='2026-01'"
+        )
+        conn.execute(
+            "UPDATE incidents SET site_id=? WHERE description='Moved'", (beta,)
+        )
+        conn.execute("UPDATE hours_entries SET hours='110' WHERE employee_id='W1'")
+        conn.execute("UPDATE hours_entries SET hours='190' WHERE employee_id='W2'")
+        conn.commit()
+        conn.close()
+
+        def check(body):
+            tables = re.findall(r"<h2>Reconciliation [^<]*</h2>(.*?)</table>", body)
+            self.assertEqual(len(tables), 3)
+            combined, first, second = tables
+            for table, name, other, description, worker, change, movement in (
+                (first, "Alpha", "Beta", "Cut", "W1", "100 -&gt; 110", "left"),
+                (second, "Beta", "Alpha", "Sprain", "W2", "200 -&gt; 190", "entered"),
+            ):
+                self.assertNotIn(other, table)
+                for phrase in (
+                    f"{name}: case 2026-01 ({description},",
+                    f"{name}: case 2026-02 (Moved, incident 2026-01-12) {movement}",
+                    f"{name}: hours entry",
+                    f"{worker}, 2026-01-01 to 2026-01-31): {change} hours",
+                ):
+                    self.assertIn(phrase, table)
+                    self.assertIn(phrase, combined)
+
+        check(self.c.request("GET", quarter + "?year=2026&quarter=1")[2])
+        check(self.c.request("GET", annual + "?year=2026")[2])
+        saved = {}
+        for path, fields in (
+            (annual, {}),
+            (quarter, {"quarter": "1", "reason": "Correction"}),
+        ):
+            status, headers, _ = self.c.post(
+                path + "/issue", {"year": "2026", **fields}
+            )
+            self.assertEqual(status[:3], "303")
+            url = headers["Location"]
+            body = self.c.request("GET", url)[2]
+            check(body)
+            saved[url] = body
+        self.assertEqual(self.c.post("/hours/1/delete", {})[0][:3], "303")
+        live = self.c.request("GET", quarter + "?year=2026&quarter=1")[2]
+        self.assertIn("W1, 2026-01-01 to 2026-01-31): 100 -&gt; 0 hours", live)
+        saved["/reports/issued/13"] = original
+        for url, body in saved.items():
+            self.assertEqual(
+                without_tokens(body), without_tokens(self.c.request("GET", url)[2])
+            )
+
+    def test_legacy_month_retains_precision_after_a_reversal(self):
+        self.make_site("Alpha")
+        site = self.site_id("Alpha")
+        conn = sqlite3.connect(self.db)
+        conn.row_factory = sqlite3.Row
+        entry = {
+            "id": 5,
+            "site_id": site,
+            "employee_id": "A5",
+            "hours": "7.125",
+            "period_start": "2027-01-04",
+            "period_end": "2027-01-10",
+        }
+        # A pre-0.2.1 snapshot has no per-entry worker or dates.
+        app = self.c.app
+        payload = app._period_payload(conn, "2027-01-01", "2027-01-31")
+        payload.pop("hours_display")
+        old_site = payload["sites"][0]
+        old_site.pop("hours_details")
+        old_site["hours_entries"] = {"5": "7.125"}
+        old_site["figures"]["hours"] = payload["combined"]["hours"] = "7.125"
+        frozen = json.dumps(payload)
+        conn.execute(
+            "INSERT INTO applied_files(kind,content_hash,applied_date,"
+            "rows_imported,reversal,reversed_date) "
+            "VALUES('hours','test','2027-01-11',1,?,'2027-02-05')",
+            (json.dumps({"hours_entries": [entry]}),),
+        )
+        conn.execute(
+            "INSERT INTO issued_reports(kind, period_start, period_end, "
+            "issued_by,issued_date,version,payload) VALUES('monthly',"
+            "'2027-01-01','2027-01-31','Lead','2027-02-01',1,?)",
+            (frozen,),
+        )
+        conn.commit()
+        conn.close()
+        self.issue_month("2027-02-01", "2027-02-28")
+        self.issue_month("2027-03-01", "2027-03-31")
+        live = self.c.request("GET", "/reports/quarter?year=2027&quarter=1")[2]
+        self.assertIn("A5, 2027-01-04 to 2027-01-10): 7.13 -&gt; 0 hours", live)
+        self.assertNotIn("7.125", live)
+        self.assertIn(">7.125</td>", self.c.request("GET", "/reports/issued/1")[2])
+        self.assertEqual(
+            self.sql("SELECT payload FROM issued_reports WHERE id=1"), [(frozen,)]
+        )

@@ -82,14 +82,18 @@ class FirstAidDueTodayWd2440Tests(unittest.TestCase):
 
     def today_card(self) -> str:
         body = self.get_ok("/")
-        start = body.find("First-aid kits needing attention")
-        self.assertNotEqual(start, -1, body[-2000:])
-        return body[start : body.find("</div>", start)]
+        # A check can have overdue, due-today and undated cards.
+        title = "First-aid kits needing attention"
+        cards = body.split(f"<h2>{title}</h2>")[1:]
+        if not cards:
+            self.assertIn(f"<li>{title}</li>", body)
+        return "".join(card.split("</div>", 1)[0] for card in cards)
 
     def test_due_today_named_until_checked(self) -> None:
         card = self.today_card()
         for text in ("FA-2440", "Alpha2440", "Ana2440", "check due today 2027-01-11"):
             self.assertIn(text, card)
+        self.assertLess(card.index("FA3-2440"), card.index("FA-2440"))
         self.assertIn("FA3-2440", card)
         self.assertIn("1 day overdue", card)
         self.assertNotIn("FA2-2440", card)

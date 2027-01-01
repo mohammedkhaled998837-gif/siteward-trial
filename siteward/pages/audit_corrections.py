@@ -1,7 +1,9 @@
 """Corrections page: the audit log of screen-made changes."""
 
+import re
 from typing import TYPE_CHECKING
 
+from ..forms_tables import display_hours
 from .common import Connection, Fields, Files, PageMixin, Response, Row, esc
 
 
@@ -39,6 +41,22 @@ class AuditCorrectionsMixin(PageMixin):
 
         def detail(r: Row) -> str:
             text: str = r["detail"]
+            # The audit record retains the exact inputs.
+            if r["entity"] == "hours entry":
+                if r["event"] == "edited" and re.fullmatch(
+                    r"\d+(?:\.\d+)? -> \d+(?:\.\d+)?", text
+                ):
+                    return " -> ".join(display_hours(v) for v in text.split(" -> "))
+                if r["event"] == "deleted":
+                    return re.sub(
+                        r"(\d+(?:\.\d+)?)h$", lambda m: display_hours(m[1]) + "h", text
+                    )
+            if r["entity"] == "worker" and r["event"] == "deleted":
+                return re.sub(
+                    r"(\d+(?:\.\d+)?) hours removed(?=;|$)",
+                    lambda m: display_hours(m[1]) + " hours removed",
+                    text,
+                )
             closed_at: str = permit_closed.get(r["entity_id"], "")
             if (
                 r["entity"] == "permit"

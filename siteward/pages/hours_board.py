@@ -26,9 +26,9 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
 
+from ..forms_tables import display_hours
 from .boards_common import (
     BoardCommonMixin,
-    decimal_text,
     exact_decimal_sum,
     exact_share_text,
 )
@@ -130,7 +130,7 @@ class HoursBoardMixin(BoardCommonMixin):
             intro + f"<p>As of {asof.isoformat()}.</p>"
             f"<div class='card'><b>sites: {len(sites)}</b>"
             f" · complete entries: {entries}"
-            f" · total hours: {decimal_text(total)}"
+            f" · total hours: {display_hours(total)}"
             f" · workers: {workers} (distinct across sites, "
             "counted once — do not add the per-site worker counts)"
             f" · in progress: {in_progress}"
@@ -154,7 +154,7 @@ class HoursBoardMixin(BoardCommonMixin):
                 state = "complete hours" if site.entries else "no complete hours"
                 counts = (
                     f"{site.entries} complete entries · "
-                    f"{decimal_text(site.total)} hours · "
+                    f"{display_hours(site.total)} hours · "
                     f"{len(site.workers)} workers at this site · "
                     f"{site.in_progress} in progress"
                 )
@@ -201,7 +201,7 @@ class HoursBoardMixin(BoardCommonMixin):
                 asof.isoformat(),
                 site.name,
                 site.entries,
-                decimal_text(site.total),
+                display_hours(site.total),
                 len(site.workers),
                 exact_share_text(site.total, total),
                 site.in_progress,

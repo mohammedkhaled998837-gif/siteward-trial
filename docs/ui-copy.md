@@ -226,46 +226,54 @@ empty every year; last year's certifier is never prefilled.
 > [Certify the {year} summary for {establishment}]
 > [Cancel — the summary is not certified]
 
-## 3. First screen: overdue actions first
+## 3. Today
 
-### 3.1 Empty state
+The header has a **Today** link and eight groups. Open **People**,
+**Inspections and actions**, **Incidents**, **Permits and high-risk work**,
+**Equipment**, **Site and emergency**, **Reports** or **Settings**.
+The current group and page are underlined. Each register with boards
+has a line above its heading, for example **Equipment boards**.
+Use Tab to reach a group and Enter or Space to open or close it.
 
-**When:** nothing overdue, undecided, or due.
+### 3.1 Empty day
 
-> **Nothing is overdue.**
->
-> No corrective actions are past their due date, no cases are
-> waiting for a recordability decision, and no inspections are
-> planned for today.
->
-> [Import roster or hours] [Start an inspection] [Record an injury
-> or illness]
+Setup reminders stay visible above the checks.
 
-### 3.2 Overdue and due lists
+> **Today — {date}**
+>
+> Nothing is waiting today.
+>
+> ▸ 71 checks with nothing waiting
 
-**When:** items exist. Headings always carry counts; each line names
-site, owner, due date, and source.
+Opening the last line shows the names of the checks.
 
-> **Overdue corrective actions ({count})**
->
-> - **{action}** — {site}, owner {owner}, due {due date}
->   ({days} days overdue). From: {inspection observation / case
->   {case number}}.
->
-> **Due today and this week ({count})**
->
-> - **{action}** — {site}, owner {owner}, due {due date}.
->
-> **Cases waiting** ({count})
->
-> - {employee}, {site}, {incident date}: recordability not yet
->   decided. [Decide now]
-> - Case {case number}, {site}: enter on the 300 Log by {deadline}
->   (7 calendar days, 1904.29(b)(3)).
->
-> **Inspections planned for today ({count})**
+### 3.2 A day with work waiting
 
-**Next step:** each line opens the record itself.
+Overdue work appears first, then work due today, then the other items.
+Only checks with results have a card. A check can have items in more
+than one group. The following example has four active checks.
+
+> **Overdue corrective actions**
+>
+> Action | Site | Owner | Due | Source
+>
+> **Corrective actions due today**
+>
+> **Heat-plan check missing today**
+>
+> **Corrective actions due later this week**
+>
+> **Sites with no emergency card**
+>
+> ▸ 67 checks with nothing waiting
+
+On a phone the action fields stack under their labels. Follow the
+action title to its record.
+
+### 3.3 Hours
+
+Choose **Reports → Hours**. Each row has a **Save** button and a second
+button labelled **Delete (cannot be undone; rates lose these hours)**.
 
 ## 4. Import: choosing the file, encoding, and delimiter
 
@@ -782,9 +790,9 @@ shows no flag and no wording suggesting one.
 > **No decision yet — {employee}, {site}, {incident date}**
 >
 > The recordability decision needs: {missing answers or facts}.
-> Siteward does not assume an answer. The case stays in "Cases
-> waiting" on the first screen, and it is counted in no rate or
-> form total until it is decided.
+> Siteward does not assume an answer. The case stays in “Cases
+> needing attention” on Today. It counts toward rates and form
+> totals only after a decision.
 >
 > [Answer the remaining questions]
 
@@ -894,6 +902,13 @@ Reopened:
 > is typed in here.
 
 ### 9.2 Report with inputs and labelled numerator
+
+Hours have at most two decimal places. The rate uses the full allocation.
+Quarterly and annual reconciliation tables show a **Cause** for each
+change. For example, a combined line might show “Alpha: hours entry #1
+(W1, 2026-01-01 to 2026-01-31): 100 -> 110 hours allocated in 2026-01”.
+That entry also appears on the Alpha line. A transferred case appears
+as “left” on its former site and “entered” on its new site.
 
 > **{Site / All sites} — {period}**
 >

@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from .. import store
+from ..forms_tables import display_hours
 from ..rules import period_figures as _period_figures
 from ..rules import sum_figures as _sum_figures
 from ..store import allocated_hours as _allocated_hours
@@ -68,6 +69,30 @@ allocated_hours = cast(
 recordable_cases = cast(
     Callable[[Connection, str, str, int | None], list[Row]], _recordable_cases
 )
+
+
+class CompanyFiguresView(PageMixin):
+    """Company figures shared by the register and report pages."""
+
+    if TYPE_CHECKING:
+
+        def _company_figures(
+            self,
+            conn: Connection,
+            start: str,
+            end: str,
+            site_id: int | None = None,
+            include_names: bool = True,
+        ) -> CompanyFiguresData: ...
+
+        def _companies_html(
+            self,
+            data: CompanyFiguresData,
+            heading: str,
+            scope: str = "all sites",
+            *,
+            legacy: bool = False,
+        ) -> str: ...
 
 
 class CompaniesFiguresMixin(PageMixin):
@@ -259,7 +284,12 @@ class CompaniesFiguresMixin(PageMixin):
         )
 
     def _companies_html(
-        self, data: CompanyFiguresData, heading: str, scope: str = "all sites"
+        self,
+        data: CompanyFiguresData,
+        heading: str,
+        scope: str = "all sites",
+        *,
+        legacy: bool = False,
     ) -> str:
         def line(row: CompanyRow, bold: bool = False) -> str:
             f = row["figures"]
@@ -273,7 +303,7 @@ class CompaniesFiguresMixin(PageMixin):
             return (
                 f"<tr><{tag}>{esc(row['name'])}{ended}</{tag}>"
                 f"<td>{esc(row['kind'])}</td><td>{row['workers']}</td>"
-                f"<td>{esc(f['hours'])}</td>"
+                f"<td>{esc(f['hours']) if legacy else display_hours(f['hours'])}</td>"
                 f"<td>{f['total_cases']}</td>"
                 f"<td>{f['dart_cases']}</td>"
                 f"<td>{self._company_trir_text(row)}</td>"

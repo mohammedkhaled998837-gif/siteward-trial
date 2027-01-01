@@ -61,17 +61,23 @@ class ReportsMonthlyIssuedMixin:
             return ""
         causes = self._reconciliation_causes(conn, [issued], "month")
         reasons = []
-        for texts in causes.values():
+        for texts in causes.get(str(site_id) if site_id else "all", {}).values():
             for text in texts:
                 if text not in reasons:
                     reasons.append(text)
+        relevant_cases = {str(c["id"]) for c in cases}
+        for site in payload["sites"]:
+            if site_id is None or site["site_id"] == site_id:
+                relevant_cases.update(site["cases"])
         dated = []
         for row in conn.execute(
-            "SELECT event, event_date, detail FROM audit_log "
+            "SELECT entity_id, event, event_date, detail FROM audit_log "
             "WHERE entity='incident' AND event_date>? "
             "ORDER BY event_date, id",
             (issued["issued_date"],),
         ):
+            if str(row["entity_id"]) not in relevant_cases:
+                continue
             entry = f"{row['event']} on {row['event_date']}"
             if row["detail"]:
                 entry += f" ({row['detail']})"

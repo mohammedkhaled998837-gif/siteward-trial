@@ -148,4 +148,5 @@ class ToolMorningWd2366Tests(unittest.TestCase):
         self.inspect(2, inspection_id="TI-2366-5", inspected_date="2027-01-11")
         card = self.card()
         self.assertNotIn("TL2-2366", card)
-        self.assertIn("None.", card)
+        self.assertTrue(card.startswith("Tool inspections overdue or do not use</li>"))
+        self.assertNotIn("None.", card)

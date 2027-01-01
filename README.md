@@ -56,6 +56,20 @@ Tests:
 python3 -m unittest discover -s tests
 ```
 
+## Finding a page
+
+**Today** opens first. Overdue work comes before work due today. Open the
+count at the bottom to see the names of all checks with nothing waiting.
+On a clear day the screen says “Nothing is waiting today.”
+
+Open **Settings** for setup, imports and corrections. Create sites under
+**Site and emergency**. Find workers and training under **People**,
+and hours, month-end, quarterly and annual reports under **Reports**.
+Open a register and expand its **boards** line for related views.
+For example, **People → Workers → Workers boards** leads to the Worker
+board. Tab moves between controls. Enter or Space opens a group, then
+Tab and Enter follow a link. No script is required.
+
 ## First setup
 
 Nothing is hidden behind a default. On first run, choose in **Settings**:
@@ -124,6 +138,10 @@ issued report. Re-issuing creates the next version beside the old one
 with a written reason; withdrawing marks it withdrawn with the figures
 preserved. Quarters reconcile line by line against the three issued
 monthlies, and the annual report against the four issued quarters.
+Each cause names its site. A moved case appears on both sites, even
+when the combined count stays the same. New issued reports preserve the
+reconciliation for printing. Hours display to at most two decimal places.
+Rates use the full hours.
 Year-end prints the 300 Log, the certified 300A Summary, a 301 per case,
 and the two ITA CSV files per establishment. Details:
 [docs/the-day.md](docs/the-day.md),

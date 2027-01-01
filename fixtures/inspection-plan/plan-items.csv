@@ -1,6 +1,6 @@
 plan_item,site,area,inspection,basis,frequency,calendar,owner,competence,active_from,active_to,plan_version
 P1,Riverside Tower,Whole site,General site inspection,owner,weekly on Monday,Mon-Fri working days,Layla Mansour,designated competent person (1926.20(b)(2)),2027-02-01,2027-02-28,1
 P2,Riverside Tower,Excavation E1,Excavation and protective systems,29 CFR 1926.651(k)(1),daily before work,Mon-Fri working days,Omar Haddad,competent person,2027-02-01,2027-02-12,1
-P3,North Depot,Scaffold S1,Scaffold and components,29 CFR 1926.451(f)(3),before each work shift,one shift per working day,منى سامح,competent person,2027-02-15,2027-02-26,1
+P3,North Depot,Scaffold S1,Scaffold and components,29 CFR 1926.451(f)(3),before each work shift,one shift per working day,Mona Sameh,competent person,2027-02-15,2027-02-26,1
 P4,North Depot,Crane C1,Crane monthly inspection,29 CFR 1926.1412(e),monthly while in service,due 2027-02-19,Omar Haddad,competent person,2027-02-01,2027-02-28,1
 P5,Riverside Tower,Materials yard,Housekeeping and materials,owner,every 14 days from 2027-02-03,calendar days,Layla Mansour,designated competent person (1926.20(b)(2)),2027-02-01,2027-02-28,1

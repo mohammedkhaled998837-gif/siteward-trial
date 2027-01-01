@@ -2,7 +2,7 @@
 
 import html
 from collections.abc import Iterable, Mapping
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 from .rules import incidence_rate, reconciliation_lines
@@ -17,11 +17,24 @@ def _rate(cases: int, hours: Decimal) -> str:
     return "—" if rate is None else f"{rate:.2f}"
 
 
+def display_hours(value: object, *, legacy: bool = False) -> str:
+    """Round only at the presentation boundary. Preserve old issued copies."""
+    hours = Decimal(str(value))
+    if legacy:
+        return f"{hours:.0f}" if hours == hours.to_integral_value() else str(hours)
+    with localcontext() as ctx:
+        ctx.rounding = ROUND_HALF_UP
+        text = f"{hours:.2f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
 def figures_table(
     title: str,
     figures: Mapping[str, Any],
     trir_count: int | None,
     trir_label: str,
+    *,
+    legacy: bool = False,
 ) -> str:
     """One period's figures with inputs and labelled rates on the face.
 
@@ -29,7 +42,7 @@ def figures_table(
     never from averaging monthly rates.
     """
     hours = Decimal(str(figures.get("hours", "0")))
-    hours_text = f"{hours:.0f}" if hours == hours.to_integral_value() else str(hours)
+    hours_text = display_hours(hours, legacy=legacy)
     if trir_count is not None:
         trir_rows = (
             f"<th>TRIR ({_esc(trir_label)})</th>"
@@ -93,16 +106,16 @@ def reconciliation_table(
 
         def fmt(value: int | Decimal) -> str:
             if isinstance(value, Decimal):
-                return (
-                    f"{value:.0f}" if value == value.to_integral_value() else str(value)
-                )
+                return display_hours(value)
             return str(value)
 
+        named = causes.get(label) or []
         if diff == 0:
             diff_text, cause = "0", "— reconciles"
+            if named:
+                cause += "; " + "; ".join(named)
         else:
             diff_text = ("+" if diff > 0 else "") + fmt(diff)
-            named = causes.get(label) or []
             cause = (
                 "; ".join(named)
                 if named

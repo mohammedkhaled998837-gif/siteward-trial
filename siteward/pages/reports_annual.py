@@ -1,6 +1,5 @@
 """Annual report pages."""
 
-import json
 import unicodedata
 from collections.abc import Mapping
 from decimal import Decimal
@@ -8,13 +7,12 @@ from typing import Any
 
 from .. import forms as formlib
 from .. import store
+from ..forms_tables import display_hours
 from .common import Connection, Fields, Files, Response, esc
 from .reports_common import (
     Payload,
     ReportsBaseMixin,
     figures_table,
-    reconciliation_table,
-    sum_figures,
 )
 
 
@@ -63,9 +61,7 @@ class ReportsAnnualMixin(ReportsBaseMixin):
             rates: bool = True,
         ) -> str:
             hours = Decimal(str(figures["hours"]))
-            hours_text = (
-                f"{hours:.0f}" if hours == hours.to_integral_value() else str(hours)
-            )
+            hours_text = display_hours(hours, legacy="hours_display" not in annual)
             if not rates:
                 trir = "— (difference line; no rate)"
             elif trir_count is not None:
@@ -257,9 +253,6 @@ class ReportsAnnualMixin(ReportsBaseMixin):
                     "against the superseded version.</div>"
                 )
         else:
-            issued_payloads = [json.loads(r["payload"]) for r in issued]
-            issued_sum = sum_figures([p["combined"] for p in issued_payloads])
-            causes = self._reconciliation_causes(conn, issued, "quarter")
             body += (
                 "<p>Issued quarters: "
                 + "; ".join(
@@ -269,24 +262,8 @@ class ReportsAnnualMixin(ReportsBaseMixin):
                 )
                 + ".</p>"
             )
-            annual_kwargs = {
-                "issued_label": "Sum of issued quarters",
-                "current_label": "Year (current)",
-                "frozen_text": "Issued quarterly reports are frozen as "
-                "issued; a later correction appears here "
-                "as a named, caused difference instead "
-                "of rewriting the issued quarter.",
-            }
-            body += reconciliation_table(
-                issued_sum,
-                payload["combined"],
-                causes,
-                title="Reconciliation against issued quarters",
-                **annual_kwargs,
-            )
-            body += self._reconciliation_by_site_html(
-                issued_payloads, payload, causes, **annual_kwargs
-            )
+            baseline = self._reconciliation_data(conn, issued, "quarter")
+            body += self._reconciliation_html(baseline, payload)
         body += f"""
         <form method='post' action='/reports/annual/issue'
         class='card noprint'><h2>Issue this annual report</h2>

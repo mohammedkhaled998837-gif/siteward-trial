@@ -8,6 +8,48 @@ from .equipment_common import equipment_state
 from .fire_watch_actions import _until, _until_text
 
 
+class DashboardSections:
+    """Keep every check accounted for, even when it has no results."""
+
+    def __init__(self) -> None:
+        self.overdue: list[str] = []
+        self.due_today: list[str] = []
+        self.other: list[str] = []
+        self.empty: list[str] = []
+
+    def section(
+        self,
+        title: str,
+        other: str = "",
+        *,
+        overdue: str = "",
+        due_today: str = "",
+        later_title: str = "",
+    ) -> None:
+        if not (overdue or due_today or other):
+            self.empty.append(f"<li>{esc(title)}</li>")
+        for cards, content, heading in (
+            (self.overdue, overdue, title),
+            (self.due_today, due_today, title),
+            (self.other, other, later_title or title),
+        ):
+            if content:
+                cards.append(
+                    f"<div class='card'><h2>{esc(heading)}</h2>{content}</div>"
+                )
+
+    def render(self) -> str:
+        body = "".join(self.overdue + self.due_today + self.other)
+        if not body:
+            body = "<p>Nothing is waiting today.</p>"
+        if self.empty:
+            body += (
+                f"<details class='card'><summary>{len(self.empty)} checks with "
+                f"nothing waiting</summary><ul>{''.join(self.empty)}</ul></details>"
+            )
+        return body
+
+
 class DashboardPart1Mixin(PageMixin):
     if TYPE_CHECKING:
 
@@ -15,7 +57,7 @@ class DashboardPart1Mixin(PageMixin):
         def _case_name(privacy: object, name: object) -> str: ...
 
     def _dashboard_part1(
-        self, conn: Connection
+        self, conn: Connection, sections: DashboardSections
     ) -> tuple[str, date, list[Row], list[Row], list[Row]]:
         today = self.today_fn()
         week = today + timedelta(days=7)
@@ -64,9 +106,10 @@ class DashboardPart1Mixin(PageMixin):
 
         def action_rows(rows: list[Row], css: str = "") -> str:
             if not rows:
-                return "<p>None.</p>"
+                return ""
             out = (
-                "<table><tr><th>Action</th><th>Site</th><th>Owner</th>"
+                "<table class='today-actions'><tr><th>Action</th>"
+                "<th>Site</th><th>Owner</th>"
                 "<th>Due</th><th>Source</th></tr>"
             )
             for a in rows:
@@ -110,23 +153,29 @@ class DashboardPart1Mixin(PageMixin):
                     else ""
                 )
                 out += (
-                    f"<tr><td><a href='/actions/{a['id']}'>{esc(a['title'])}</a></td>"
-                    f"<td>{esc(a['site_name'])}</td><td>{esc(a['owner'])}</td>"
-                    f"<td class='{css}'>{esc(a['due_date'])}{late}</td>"
-                    f"<td>{source}</td></tr>"
+                    "<tr><td data-label='Action'>"
+                    f"<a href='/actions/{a['id']}'>{esc(a['title'])}</a></td>"
+                    f"<td data-label='Site'>{esc(a['site_name'])}</td>"
+                    f"<td data-label='Owner'>{esc(a['owner'])}</td>"
+                    f"<td data-label='Due' class='{css}'>{esc(a['due_date'])}"
+                    f"{late}</td>"
+                    f"<td data-label='Source'>{source}</td></tr>"
                 )
             return out + "</table>"
 
         body = f"<h1>Today — {today.isoformat()}</h1>" + self.setup_warnings(conn)
-        body += (
-            "<div class='card'><h2>Overdue corrective actions</h2>"
-            + action_rows(overdue, "overdue")
-            + "</div>"
+        sections.section(
+            "Overdue corrective actions", overdue=action_rows(overdue, "overdue")
         )
-        body += (
-            "<div class='card'><h2>Due today and this week</h2>"
-            + action_rows(due_soon)
-            + "</div>"
+        sections.section(
+            "Corrective actions due today",
+            later_title="Corrective actions due later this week",
+            due_today=action_rows(
+                [r for r in due_soon if r["due_date"] == today.isoformat()]
+            ),
+            other=action_rows(
+                [r for r in due_soon if r["due_date"] > today.isoformat()]
+            ),
         )
         # A permit whose entered end falls today is named on
         # the morning list before it becomes expired-unclosed
@@ -141,20 +190,16 @@ class DashboardPart1Mixin(PageMixin):
             "ORDER BY ends_at, permit_id",
             (today.isoformat(),),
         ).fetchall()
-        body += (
-            "<div class='card'><h2>Permits ending today</h2>"
-            + (
-                "".join(
-                    f"<p><a href='/permits'>{esc(p['permit_id'])}</a> — "
-                    f"{esc(p['type'])}, {esc(p['site'])}, "
-                    f"{esc(p['location'])}, entered end "
-                    f"{esc(p['ends_at'])}, still {esc(p['state'])}, "
-                    "ends today</p>"
-                    for p in ending_permits
-                )
-                or "<p>None.</p>"
-            )
-            + "</div>"
+        sections.section(
+            "Permits ending today",
+            due_today="".join(
+                f"<p><a href='/permits'>{esc(p['permit_id'])}</a> — "
+                f"{esc(p['type'])}, {esc(p['site'])}, "
+                f"{esc(p['location'])}, entered end "
+                f"{esc(p['ends_at'])}, still {esc(p['state'])}, "
+                "ends today</p>"
+                for p in ending_permits
+            ),
         )
         # An expired-unclosed permit stays on the morning list
         # until an outcome is recorded on the permits screen;
@@ -198,10 +243,9 @@ class DashboardPart1Mixin(PageMixin):
                 f"unclosed{watch}</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Expired-unclosed permits</h2>"
-            + ("".join(permit_line(p) for p in expired_permits) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Expired-unclosed permits",
+            overdue="".join(permit_line(p) for p in expired_permits),
         )
         # A company whose engagement has ended can still hold a
         # permit that started before the end and was never
@@ -218,21 +262,17 @@ class DashboardPart1Mixin(PageMixin):
             "ORDER BY c.ended_date, p.permit_id",
             (today.isoformat(),),
         ).fetchall()
-        body += (
-            "<div class='card'><h2>Ended companies with open permits</h2>"
-            + (
-                "".join(
-                    f"<p class='overdue'><a href='/permits'>"
-                    f"{esc(p['permit_id'])}</a> — {esc(p['type'])}, "
-                    f"{esc(p['site'])}, {esc(p['location'])}, "
-                    f"company {esc(p['company_name'])} engagement "
-                    f"ended {esc(p['ended_date'])}, entered end "
-                    f"{esc(p['ends_at'])}, still {esc(p['state'])}</p>"
-                    for p in ended_open
-                )
-                or "<p>None.</p>"
-            )
-            + "</div>"
+        sections.section(
+            "Ended companies with open permits",
+            "".join(
+                f"<p class='overdue'><a href='/permits'>"
+                f"{esc(p['permit_id'])}</a> — {esc(p['type'])}, "
+                f"{esc(p['site'])}, {esc(p['location'])}, "
+                f"company {esc(p['company_name'])} engagement "
+                f"ended {esc(p['ended_date'])}, entered end "
+                f"{esc(p['ends_at'])}, still {esc(p['state'])}</p>"
+                for p in ended_open
+            ),
         )
         # A fire watch past its entered watch-until with no
         # sign-off stays named even when the permit window has
@@ -283,15 +323,8 @@ class DashboardPart1Mixin(PageMixin):
                 f"{days} day{'s' if days != 1 else ''} "
                 f"past watch-until, not signed off{last}</p>"
             )
-        body += (
-            "<div class='card'><h2>Fire watches past watch-until</h2>"
-            + ("".join(watch_lines) or "<p>None.</p>")
-            + "</div>"
-        )
-        body += (
-            "<div class='card'><h2>Fire watches with smoke or fire "
-            "found</h2>" + ("".join(smoke_lines) or "<p>None.</p>") + "</div>"
-        )
+        sections.section("Fire watches past watch-until", overdue="".join(watch_lines))
+        sections.section("Fire watches with smoke or fire found", "".join(smoke_lines))
         # A failed item is out of service until a passing
         # inspection; it stays named on the morning list, not
         # only on the equipment screen.
@@ -319,15 +352,15 @@ class DashboardPart1Mixin(PageMixin):
                 "a passing inspection</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Out of service equipment</h2>"
-            + ("".join(failed_line(r) for r in failed_items) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Out of service equipment", "".join(failed_line(r) for r in failed_items)
         )
         # Inspection due is not failed, but the item is not
         # cleared either; it stays named on the morning list
         # until a passing inspection is recorded. Failed items
         # are named once, in the card above.
+        late_items: list[str] = []
+        today_items: list[str] = []
         due_lines: list[str] = []
         for item in conn.execute(
             "SELECT * FROM equipment_items WHERE retired_reason='' ORDER BY item_id"
@@ -342,19 +375,27 @@ class DashboardPart1Mixin(PageMixin):
             if cleared or (latest is not None and latest["result"] == "fail"):
                 continue
             overdue_note = ""
-            if label.startswith("overdue"):
+            if next_due == today.isoformat():
+                label = "inspection due today"
+            elif label.startswith("overdue"):
                 days = (today - date.fromisoformat(next_due)).days
                 overdue_note = f", {days} day{'s' if days != 1 else ''} overdue"
-            due_lines.append(
+            items = (
+                late_items
+                if overdue_note
+                else (today_items if next_due == today.isoformat() else due_lines)
+            )
+            items.append(
                 f"<p class='overdue'><a href='/equipment'>"
                 f"{esc(item['item_id'])}</a> — {esc(item['kind'])}, "
                 f"{esc(item['site'])}, {esc(label)}, due "
                 f"{esc(next_due)}{overdue_note}</p>"
             )
-        body += (
-            "<div class='card'><h2>Equipment inspections due</h2>"
-            + ("".join(due_lines) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Equipment inspections due",
+            other="".join(due_lines),
+            overdue="".join(late_items),
+            due_today="".join(today_items),
         )
         # A lock or tag applied before today and not released is
         # still isolating equipment this morning; it stays named
@@ -378,10 +419,9 @@ class DashboardPart1Mixin(PageMixin):
                 f"{esc(r['applied_at'])}, still locked</p>"
             )
 
-        body += (
-            "<div class='card'><h2>Lockout/tagout still locked</h2>"
-            + ("".join(lock_line(r) for r in overnight_locks) or "<p>None.</p>")
-            + "</div>"
+        sections.section(
+            "Lockout/tagout still locked",
+            "".join(lock_line(r) for r in overnight_locks),
         )
         # Expired training and missing toolbox attendance stay
         # named on the morning list until an outcome is recorded

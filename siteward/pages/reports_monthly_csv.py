@@ -5,6 +5,7 @@ import io
 from decimal import ROUND_FLOOR, ROUND_HALF_EVEN, Decimal
 
 from .. import rules
+from ..forms_tables import display_hours
 from .common import Connection, Fields, Files, Response
 from .reports_monthly_rates import (
     ReportsMonthlyRatesMixin,
@@ -111,6 +112,12 @@ class ReportsMonthlyCsvMixin(ReportsMonthlyRatesMixin):
             if w_trir is not None
             else "not chosen - see report"
         )
+        entry_total, _, unallocated, outside = self._printed_hours(
+            breakdown["entry_hours"],
+            hours,
+            breakdown["unallocated"],
+            breakdown["outside"],
+        )
         # Real CSV quoting (a site name carrying a quote, comma or
         # newline must stay one field) and the same formula
         # neutralisation as the owner CSV.
@@ -160,7 +167,7 @@ class ReportsMonthlyCsvMixin(ReportsMonthlyRatesMixin):
                 self._csv_safe(site_name),
                 start,
                 end,
-                hours,
+                display_hours(hours),
                 len(cases),
                 deaths,
                 dart,
@@ -182,16 +189,16 @@ class ReportsMonthlyCsvMixin(ReportsMonthlyRatesMixin):
                 self._rate_text(near_misses, hours),
                 w_start,
                 w_end,
-                w_hours,
+                display_hours(w_hours),
                 w_cases,
                 w_dart,
                 self._csv_safe(rolling_trir_text),
                 self._rate_text(w_dart, w_hours),
                 self._csv_safe(breakdown["allocation_label"]),
                 len(breakdown["cross_month"]),
-                breakdown["unallocated"],
-                breakdown["outside"],
-                breakdown["entry_hours"],
+                unallocated,
+                outside,
+                entry_total,
             ]
         )
         return self.download(f"siteward-report-{start}-{end}.csv", buf.getvalue())

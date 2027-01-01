@@ -140,7 +140,8 @@ class HeatMorningWd2375Tests(unittest.TestCase):
         self.check("HP-A2-2375", "1", "2027-07-12")
         card = self.card()
         self.assertNotIn("Alpha Yard2375", card)
-        self.assertIn("None.", card)
+        self.assertTrue(card.startswith("Heat-plan check missing today</li>"))
+        self.assertNotIn("None.", card)
 
 
 if __name__ == "__main__":
